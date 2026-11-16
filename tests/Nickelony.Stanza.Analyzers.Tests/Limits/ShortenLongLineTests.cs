@@ -39,6 +39,27 @@ public sealed class ShortenLongLineTests
 		["a URL in a block comment", "/* See https://example.com/" + new string('a', 60) + " */"],
 		["an http URL", "// See http://example.com/" + new string('a', 60)],
 		["a URL after code", "var s = 1; // See https://example.com/" + new string('a', 60)],
+		["an ftp URL", "// See ftp://example.com/" + new string('a', 60)],
+		["a file URL", "// See file:///C:/" + new string('a', 60)],
+		["a scheme in capitals", "// See HTTPS://example.com/" + new string('a', 60)],
+
+		[
+			"a scheme with a plus, a minus and a dot",
+			"// See git+ssh-v2.x://example.com/" + new string('a', 60),
+		],
+
+		["a scheme with a digit", "// See s3://bucket/" + new string('a', 60)],
+		["a URL in a documentation comment", "/// See https://example.com/" + new string('a', 60)],
+
+		[
+			"a URL in a block documentation comment",
+			"/** See https://example.com/" + new string('a', 60) + " */",
+		],
+
+		[
+			"a URL in a comment of a directive",
+			"#pragma warning disable CS0000 // See https://example.com/" + new string('a', 60),
+		],
 	];
 
 	// Each source is one line, whose overflow no string and no URL covers from before the width.
@@ -54,9 +75,21 @@ public sealed class ShortenLongLineTests
 		],
 
 		[
-			"a comment whose scheme is in capitals",
-			"// See HTTPS://example.com/" + new string('a', 60),
+			"a comment whose scheme starts with a digit",
+			"// See 1http://example.com/" + new string('a', 60),
 		],
+
+		[
+			"a comment whose scheme holds an underscore",
+			"// See a_b://example.com/" + new string('a', 60),
+		],
+
+		[
+			"a comment with a token that has no scheme",
+			"// See ://example.com/" + new string('a', 60),
+		],
+
+		["a comment with a scheme and no slashes", "// See mailto:" + new string('a', 60)],
 
 		[
 			"a comment whose URL follows an opening bracket",
@@ -114,6 +147,74 @@ public sealed class ShortenLongLineTests
 
 		Assert.IsEmpty(atWidth.Diagnostics);
 		Assert.HasCount(1, pastWidth.Diagnostics);
+	}
+
+	// A code point is written as its number, so no file holds the character itself.
+	private static string Text(params int[] codePoints) =>
+		string.Concat(codePoints.Select(char.ConvertFromUtf32));
+
+	[TestMethod]
+	public async Task AWideCharacterCountsTwoColumnsSoAShortLineOfUnitsCanRunPastTheWidth()
+	{
+		// 75 code units: the 45 of the marker and the filler count one column each, and CSharpier lists the 30 ideographs as two, so 105 columns.
+		string comment =
+			"// " + new string('a', 42) + string.Concat(Enumerable.Repeat(Text(0x6771), 30));
+
+		Assert.AreEqual(75, comment.Length);
+
+		AnalyzerRunResult result = await ReportAsync(comment + "\n", width: null);
+
+		Assert.HasCount(1, result.Diagnostics);
+
+		// The overflow starts at column 100, where the 28th ideograph ends past it, so three ideographs are left.
+		Assert.AreEqual(Text(0x6771, 0x6771, 0x6771), LimitFixtures.Text(result.Diagnostics[0]));
+	}
+
+	[TestMethod]
+	public async Task ALineOfWideCharactersEndingAtTheWidthPasses()
+	{
+		AnalyzerRunResult atWidth = await ReportAsync(
+			"// " + string.Concat(Enumerable.Repeat(Text(0x6771), 18)) + "\n"
+		);
+
+		AnalyzerRunResult pastWidth = await ReportAsync(
+			"// " + string.Concat(Enumerable.Repeat(Text(0x6771), 19)) + "\n"
+		);
+
+		// Width 40 holds the marker, its space and 18 ideographs, 39 columns, and the 19th ends at column 41.
+		Assert.IsEmpty(atWidth.Diagnostics);
+		Assert.HasCount(1, pastWidth.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task ACombiningMarkAndAZeroWidthCharacterCountOneColumnEachLikeAnyCodeUnit()
+	{
+		// A letter, a combining accent, a zero width space and a joiner, over and over: 4 columns for each 4 code units.
+		string unit = "a" + Text(0x0301, 0x200B, 0x200D);
+
+		AnalyzerRunResult fits = await ReportAsync(
+			"// " + string.Concat(Enumerable.Repeat(unit, 9)) + "a\n"
+		);
+
+		AnalyzerRunResult past = await ReportAsync(
+			"// " + string.Concat(Enumerable.Repeat(unit, 9)) + "aa\n"
+		);
+
+		Assert.IsEmpty(fits.Diagnostics, "The marker, its space and 37 code units are 40 columns.");
+		Assert.HasCount(1, past.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task ATabAfterWideCharactersCountsOneColumn()
+	{
+		// The marker, its space and 17 ideographs end at column 37, so the tab ends at 38 and the letter at 39, where a tab stop of 8 would put them at 40 and 41.
+		string source = string.Concat(Enumerable.Repeat(Text(0x6771), 17)) + "\ta\n";
+
+		AnalyzerRunResult fits = await ReportAsync("// " + source, width: "39", tabWidth: "8");
+		AnalyzerRunResult oneShort = await ReportAsync("// " + source, width: "38", tabWidth: "8");
+
+		Assert.IsEmpty(fits.Diagnostics);
+		Assert.HasCount(1, oneShort.Diagnostics);
 	}
 
 	[TestMethod]
@@ -182,15 +283,36 @@ public sealed class ShortenLongLineTests
 	}
 
 	[TestMethod]
-	public async Task ATabAfterTextReachesTheNextTabStopAndTheOverflowStartsAfterIt()
+	public async Task ATabAfterTextCountsOneColumnAndTheOverflowStartsAfterIt()
 	{
-		// Four columns of text, a tab to column 8, then 14 letters: the width of 20 ends after the first 12 of them.
-		string source = "int " + "\t" + new string('a', 14) + ";\n";
+		// Four columns of text, a tab that counts one, then 16 letters: the width of 20 ends after the first 15 of them.
+		string source = "int " + "\t" + new string('a', 16) + ";\n";
 
 		AnalyzerRunResult result = await ReportAsync(source, width: "20", tabWidth: "8");
 
 		Assert.HasCount(1, result.Diagnostics);
-		Assert.AreEqual("aa;", LimitFixtures.Text(result.Diagnostics[0]));
+		Assert.AreEqual("a;", LimitFixtures.Text(result.Diagnostics[0]));
+	}
+
+	[TestMethod]
+	public async Task TabsInATrailingCommentCountOneColumnEach()
+	{
+		// The code and the marker take 9 columns and the five tabs 5, so six letters end at the width of 20, where a tab stop of 8 would pass it.
+		AnalyzerRunResult fits = await ReportAsync(
+			"int x; //" + new string('\t', 5) + "abcdef\n",
+			width: "20",
+			tabWidth: "8"
+		);
+
+		AnalyzerRunResult oneShort = await ReportAsync(
+			"int x; //" + new string('\t', 5) + "abcdefg\n",
+			width: "20",
+			tabWidth: "8"
+		);
+
+		Assert.IsEmpty(fits.Diagnostics);
+		Assert.HasCount(1, oneShort.Diagnostics);
+		Assert.AreEqual("g", LimitFixtures.Text(oneShort.Diagnostics[0]));
 	}
 
 	[TestMethod]
@@ -402,11 +524,11 @@ public sealed class ShortenLongLineTests
 	}
 
 	[TestMethod]
-	public async Task ACharacterOutsideTheBasicPlaneTakesTwoColumns()
+	public async Task ACharacterOutsideTheBasicPlaneTakesTwoCodeUnitsAndSoTwoColumns()
 	{
 		string emoji = char.ConvertFromUtf32(0x1F600);
 
-		// Each one is two UTF-16 code units, so 19 of them take 38 columns and pass the width of 40 by one with the marker.
+		// Each one is two UTF-16 code units of one column each, so 19 of them take 38 columns and pass the width of 40 by one with the marker.
 		AnalyzerRunResult fits = await ReportAsync(
 			"// " + string.Concat(Enumerable.Repeat(emoji, 18)) + "\n"
 		);
@@ -417,6 +539,31 @@ public sealed class ShortenLongLineTests
 
 		Assert.IsEmpty(fits.Diagnostics);
 		Assert.HasCount(1, past.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task AnEmojiOfTheBasicPlaneThatCSharpierDoesNotListWideTakesOneColumn()
+	{
+		// U+2705 is one code unit, so CSharpier counts it one column, though a terminal shows it in two.
+		string check = Text(0x2705);
+
+		AnalyzerRunResult fits = await ReportAsync(
+			"// " + string.Concat(Enumerable.Repeat(check, 97)) + "\n",
+			width: null
+		);
+
+		AnalyzerRunResult past = await ReportAsync(
+			"// " + string.Concat(Enumerable.Repeat(check, 98)) + "\n",
+			width: null
+		);
+
+		Assert.IsEmpty(
+			fits.Diagnostics,
+			"The marker, its space and 97 check marks are 100 columns."
+		);
+
+		Assert.HasCount(1, past.Diagnostics);
+		Assert.AreEqual(check, LimitFixtures.Text(past.Diagnostics[0]));
 	}
 
 	[TestMethod]
@@ -462,7 +609,35 @@ public sealed class ShortenLongLineTests
 			);
 		}
 
+		// The bytes allocated cannot see a lookup that walks more of the tree for each line, so the time is pinned below.
 		AssertLinear(Many(5_000), Many(20_000));
+	}
+
+	[TestMethod]
+	[DoNotParallelize]
+	public void ManyLongLinesAreJudgedInUnderASecond()
+	{
+		// Sixteen thousand lines take about a tenth of a second, and a lookup that grows with the file takes about two and a half.
+		string source = string.Concat(
+			Enumerable
+				.Range(0, 16_000)
+				.Select(i =>
+					$"var v{i} = M({i}, other, another, yetAnother, andMore, stillMore, last);{(char)10}"
+				)
+		);
+
+		LinearCost.AssertWalkEndsWithin(
+			1_000,
+			source,
+
+			root =>
+				LongLines.CollectOverflows(
+					syntaxTree: root.SyntaxTree,
+					maxColumns: 40,
+					tabColumns: 4,
+					cancellationToken: default
+				)
+		);
 	}
 
 	[TestMethod]

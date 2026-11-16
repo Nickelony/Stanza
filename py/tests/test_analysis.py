@@ -57,7 +57,7 @@ def test_a_trailing_comment_belongs_to_the_unit_above() -> None:
 
 
 def test_units_that_share_a_line_are_joined() -> None:
-    assert all(gap.is_joined for gap in _module("a = 1; b = 2; c = 3\n").gaps)
+    assert [gap.is_joined for gap in _module("a = 1; b = 2; c = 3\n").gaps] == [True, True]
     assert not _module("a = 1\nb = 2\n").gaps[0].is_joined
 
 
@@ -162,14 +162,24 @@ def test_the_levels_hold_the_levels_below_them() -> None:
 
     assert rules_of_level("none") == ()
     assert minimal < moderate < strong
-    assert {rule.code for rule in rules_of_level("minimal")} == {"ZA3015", "ZA3017", "ZA3113", "ZA3202", "ZA3203"}
+    assert {rule.code for rule in rules_of_level("minimal")} == {"ZA3019", "ZA3021", "ZA3113", "ZA3202", "ZA3203"}
     assert PAIR_RULE in moderate
 
     assert {rule.code for rule in ALL_RULES if rule.level == "opt-in"} == {
-        "ZA3054",
         "ZA3055",
+        "ZA3056",
+        "ZA3057",
+        "ZA3058",
+        "ZA3063",
+        "ZA3059",
+        "ZA3060",
+        "ZA3062",
         "ZA3112",
         "ZA3201",
+        "ZA3012",
+        "ZA3010",
+        "ZA3064",
+        "ZA3061",
     }
 
     assert {rule.code for rule in ALL_RULES if rule.level != "opt-in"} == {rule.code for rule in strong}
@@ -187,18 +197,25 @@ def test_the_first_enabled_rule_in_the_owner_order_reports_a_gap() -> None:
     assert fix_with(text, "ZA3001") == fix_with(text, "ZA3002") == "x = 1\ny = 2\n\nif z:\n    pass\n"
 
 
+def test_the_run_rules_own_a_gap_in_the_order_of_the_csharp_run_rules() -> None:
+    text = "def f(self):\n    saved.connect(h)\n    saved.connect(h)\n    self.q = 3\n    self.r = 4\n"
+
+    assert [f.code for f in findings_with(text, "ZA3009", "ZA3008")] == ["ZA3008"]
+    assert [f.code for f in findings_with(text, "ZA3009")] == ["ZA3009"]
+
+
 def test_a_rule_that_is_off_hands_its_gap_to_the_next_rule() -> None:
     text = "print(a)\n# note\nb = 2\nc = 3\n"
 
-    assert [f.code for f in findings_with(text, "ZA3012", "ZA3002")] == ["ZA3012"]
+    assert [f.code for f in findings_with(text, "ZA3016", "ZA3002")] == ["ZA3016"]
     assert [f.code for f in findings_with(text, "ZA3002")] == ["ZA3002"]
 
 
 def test_the_jump_rule_ends_its_stanza_at_a_gap_another_rule_asks_for() -> None:
     text = "def f():\n    a = 1\n    b = 2\n    print(a)\n    return b\n"
 
-    assert fix_with(text, "ZA3009") == "def f():\n    a = 1\n    b = 2\n    print(a)\n\n    return b\n"
-    assert fix_with(text, "ZA3009", "ZA3002") == "def f():\n    a = 1\n    b = 2\n\n    print(a)\n    return b\n"
+    assert fix_with(text, "ZA3013") == "def f():\n    a = 1\n    b = 2\n    print(a)\n\n    return b\n"
+    assert fix_with(text, "ZA3013", "ZA3002") == "def f():\n    a = 1\n    b = 2\n\n    print(a)\n    return b\n"
 
 
 def test_a_configuration_with_no_rule_finds_nothing() -> None:

@@ -3,7 +3,7 @@ import type { TSESTree } from '@typescript-eslint/utils';
 type Node = TSESTree.Node;
 
 /** Strips the wrappers that change a type or a chain but not what a statement does. */
-function unwrapExpression(node: Node): Node {
+export function unwrapExpression(node: Node): Node {
 	let current = node;
 
 	while (
@@ -36,26 +36,39 @@ export function readKeyName(node: Node, computed: boolean): string | undefined {
 	return undefined;
 }
 
-/** Reads the names along a callee from left to right, such as `expect`, `rejects` and `toThrow`; undefined when a link has no name. */
-function readCalleeNames(callee: Node): string[] | undefined {
+interface CalleeReading {
+	readonly names: string[];
+	readonly path: string;
+}
+
+/**
+ * Reads the names along a callee from left to right, such as `expect`, `rejects` and `toThrow`, and the path that tells two callees apart.
+ * The names skip a call in the chain; the path keeps it, so `a().b` and `a.b` differ.
+ * A segment is one key, so `x['a.b']` and `x.a.b` differ, and a private name is tagged, so `this.#x` and `this['#x']` differ.
+ * Returns undefined when a link has no name.
+ */
+function readCallee(callee: Node): CalleeReading | undefined {
 	const names: string[] = [];
+	const path: (string | string[] | null)[] = [];
+
 	let current: Node = callee;
 
 	for (;;) {
 		current = unwrapExpression(current);
 
-		if (current.type === 'Identifier') {
-			names.unshift(current.name);
-			return names;
-		}
+		if (current.type === 'Identifier' || current.type === 'ThisExpression' || current.type === 'Super') {
+			const name = current.type === 'Identifier' ? current.name : current.type === 'Super' ? 'super' : 'this';
 
-		if (current.type === 'ThisExpression' || current.type === 'Super') {
-			names.unshift(current.type === 'Super' ? 'super' : 'this');
-			return names;
+			names.unshift(name);
+			path.unshift(name);
+
+			return { names, path: JSON.stringify(path) };
 		}
 
 		if (current.type === 'CallExpression') {
+			path.unshift(null);
 			current = current.callee;
+
 			continue;
 		}
 
@@ -70,12 +83,20 @@ function readCalleeNames(callee: Node): string[] | undefined {
 		}
 
 		names.unshift(name);
+		path.unshift(current.property.type === 'PrivateIdentifier' ? [name] : name);
 		current = current.object;
 	}
 }
 
 export interface StatementCall {
+	/** The names along the callee, without its calls: `expect(x).rejects.toThrow` reads `expect`, `rejects`, `toThrow`. */
 	readonly names: readonly string[];
+
+	/**
+	 * The callee as one key that keeps its calls and tells `a().b` from `a.b`, `x['a.b']` from `x.a.b` and `this.#x` from `this['#x']`.
+	 * `a?.b` and `a['b']` read as `a.b`.
+	 */
+	readonly path: string;
 	readonly isAwaited: boolean;
 }
 
@@ -96,9 +117,14 @@ export function readStatementCall(statement: Node): StatementCall | 'await' | un
 		return isAwaited ? 'await' : undefined;
 	}
 
-	const names = readCalleeNames(expression.callee);
+	const callee = readCallee(expression.callee);
 
-	return names === undefined ? (isAwaited ? 'await' : undefined) : { names, isAwaited };
+	return callee === undefined ? (isAwaited ? 'await' : undefined) : { ...callee, isAwaited };
+}
+
+/** Tells whether a statement is a yield statement: `yield value;`, `yield* values;` or a bare `yield;`. */
+export function isYieldStatement(node: Node): boolean {
+	return node.type === 'ExpressionStatement' && unwrapExpression(node.expression).type === 'YieldExpression';
 }
 
 /** Tells whether a statement is a call, awaited or not, through a chain that starts at `super`, such as `super(a)` and `super.load()`. */
@@ -167,4 +193,67 @@ export function unwrapExport(node: Node): Node {
 	}
 
 	return node;
+}
+
+/** Reads the owner path of a direct call or, when requested, a member write. */
+export function readDirectReceiver(statement: Node, includeWrites = false): readonly string[] | undefined {
+	if (statement.type !== 'ExpressionStatement') {
+		return undefined;
+	}
+
+	let expression = unwrapExpression(statement.expression);
+
+	if (expression.type === 'AwaitExpression') {
+		expression = unwrapExpression(expression.argument);
+	}
+
+	let target: Node;
+
+	if (expression.type === 'CallExpression' && !expression.optional) {
+		target = unwrapExpression(expression.callee);
+	} else if (includeWrites && expression.type === 'AssignmentExpression') {
+		target = unwrapExpression(expression.left);
+	} else if (includeWrites && expression.type === 'UpdateExpression') {
+		target = unwrapExpression(expression.argument);
+	} else {
+		return undefined;
+	}
+
+	if (target.type !== 'MemberExpression' || target.computed || target.optional) {
+		return undefined;
+	}
+
+	let receiver: Node = target.object;
+	const names: string[] = [];
+
+	for (;;) {
+		receiver = unwrapExpression(receiver);
+
+		if (receiver.type !== 'MemberExpression') {
+			break;
+		}
+
+		if (receiver.computed || receiver.optional) {
+			return undefined;
+		}
+
+		const name = readKeyName(receiver.property, false);
+
+		if (name === undefined) {
+			return undefined;
+		}
+
+		names.push(name);
+		receiver = receiver.object;
+	}
+
+	if (receiver.type === 'Identifier') {
+		names.push(receiver.name);
+	} else if (receiver.type === 'ThisExpression' || receiver.type === 'Super') {
+		names.push(receiver.type === 'ThisExpression' ? 'this' : 'super');
+	} else {
+		return undefined;
+	}
+
+	return names.reverse();
 }

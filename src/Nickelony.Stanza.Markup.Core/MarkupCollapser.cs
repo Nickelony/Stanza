@@ -3,7 +3,8 @@ using System.Text;
 namespace Nickelony.Stanza.Markup.Core;
 
 /// <summary>
-/// Collapses whitespace and line breaks to single spaces, except spaces and tabs inside quoted attribute values.
+/// Collapses whitespace and line breaks to single spaces, except inside quoted attribute values, which keep their
+/// spaces and tabs and write each line break as one space, as an XML reader reads it.
 /// </summary>
 internal sealed class MarkupCollapser
 {
@@ -14,6 +15,7 @@ internal sealed class MarkupCollapser
 
 	private char _quote;
 	private char _lastSignificant;
+	private char _previous;
 
 	public static string Collapse(string text, int start, int end)
 	{
@@ -32,10 +34,13 @@ internal sealed class MarkupCollapser
 		for (int offset = start; offset < end; offset++)
 		{
 			char character = text[offset];
+			char previous = _previous;
+
+			_previous = character;
 
 			if (character is '\r' or '\n')
 			{
-				_pendingSpace = _builder.Length > 0;
+				AppendLineBreak(endsPair: character == '\n' && previous == '\r');
 				continue;
 			}
 
@@ -81,6 +86,16 @@ internal sealed class MarkupCollapser
 			_lastSignificant = character;
 			_builder.Append(character);
 		}
+	}
+
+	/// <summary>Writes a line break as an XML reader reads it, as one space inside a quoted value.</summary>
+	/// <param name="endsPair">Whether the break ends a CRLF pair, which a reader reads as one break.</param>
+	private void AppendLineBreak(bool endsPair)
+	{
+		if (_quote == '\0')
+			_pendingSpace = _builder.Length > 0;
+		else if (!endsPair)
+			_builder.Append(' ');
 	}
 
 	public override string ToString() => _builder.ToString();

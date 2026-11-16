@@ -64,13 +64,36 @@ The rule leaves these calls alone, because it cannot tell which parameter each a
   a call result or a subscript, or a name assigned a value such as a lambda.
 - A name bound more than once, bound inside an `if`, `try`, `with`, loop or `match`, declared `global` elsewhere,
   or bound by no statement the rule reads.
+- A name rebound by a `:=`, even one in a default, a decorator, an annotation or a class base.
+- A name of a project module that writes `globals()`, as in `globals()["f"] = g` or `globals().update(...)`,
+  or hands it to code the rule cannot follow.
+  A read is no write: `globals()["f"]`, `globals().get("f")`, `"f" in globals()`, a loop over it,
+  or passing it to `__import__`, `dir`, `sorted`, `list`, `dict`, `set`, `len` or `iter`.
+- A name of a project module that runs `exec` in its own namespace,
+  or a module-level `eval` of a text that is not a constant or holds `:=`.
+- A name of a project module that reaches `exec`, `eval`, `locals`, `vars` or `globals` by an alias,
+  by `getattr` on `builtins` or `__builtins__`, or by a `builtins` that an `import` binds.
+  The standard library and installed packages are not checked, because `typing` and `dataclasses` write their own namespaces.
 - A callee wrapped by a decorator the rule does not see through, such as `functools.lru_cache` or a decorator of the project,
   because the wrapper may take other arguments.
 - A module that is missing, compiled, sourceless, unparsable or shadowed, or that a `.pyi` stub stands beside.
-- A class whose constructor or metaclass the rule does not model, and a method that a class of the project which inherits it overrides.
+- A class whose constructor or metaclass the rule does not model,
+  such as a dataclass or a named tuple whose body touches `__annotations__`,
+  or reads `exec`, `eval`, `vars`, `locals` or `__builtins__` by a name, an attribute or `getattr`.
+- A method that a class of the project which inherits it overrides.
 - A callee that a project module replaces with a test double, as in `lib.f = other`, `setattr(lib, "f", fake)`,
   `monkeypatch.setattr(lib, "f", fake)`, `monkeypatch.setattr("lib.f", fake)`, `mock.patch("lib.f")` or `mock.patch.object(C, "m")`,
   because the double may take other names.
+- A callee whose `__code__` a project module assigns or deletes, as in `f.__code__ = g.__code__`,
+  or copies with `functools.update_wrapper(f, g, assigned=("__code__",))`.
+  The rule matches the last name of the callee, as for a double,
+  when the write is to a `def` or `class` the module binds or to a method of such a class.
+- Every call in the project, when a module writes a `__code__` it cannot tie to such a `def` or `class`:
+  a subscript, a parameter, a loop variable, an alias or a computed `assigned`.
+- Every call in the project, when the write is to a `def` that a decorator other than `staticmethod` or `classmethod` wraps,
+  or to a name that another statement rebinds, as `K.f = target` does.
+- Every call in the project, when the write is to a method whose name the module sets or deletes on any object, as `cls.f = target` does,
+  or when the module calls `setattr` with a computed name.
 - Every callee with the same last name as a double, because the rule matches the last name of the callee against the names any project module patches.
 - `typing.cast`, `NewType`, `TypeVar`, `ParamSpec`, `TypeVarTuple`, `TypeAliasType`, `NamedTuple` and `TypedDict`, also from `typing_extensions`,
   and `collections.namedtuple`, because a type checker reads their arguments positionally.
@@ -79,8 +102,21 @@ The rule leaves these calls alone, because it cannot tell which parameter each a
 - A call that unpacks `*args` or `**kwargs`, or that passes more positional arguments than the callee takes.
 - A call inside a `# fmt: off` region, or on a line that a trailing `# fmt: skip` comment trails,
   or in a simple statement whose last line it trails, because the formatter keeps that text as written.
-- A call inside an f-string before Python 3.12, or with an argument that is a generator or a `:=` expression without parentheses of its own.
-- Any call, when the project holds more than 20,000 files or 64 MB of source, because the checks for test doubles and subclasses need every module.
+- A call inside an f-string before Python 3.12, or inside a self-documenting field such as `f"{call(1)=}"` whose text a name would change.
+- A call inside a template string (`t"..."`, Python 3.14 and later).
+- A call with an argument that is a generator or a `:=` expression without parentheses of its own.
+- Any call, when the project holds more than 20,000 files or 64 MB of source,
+  or when the scan cannot read a project directory or source file,
+  because the checks for test doubles and subclasses need every module.
+
+These stay named: `exec(code, namespace)` with a namespace of its own, a constant `eval("1 + 1")`, a variable named `builtins`,
+and a callee whose `__defaults__`, `__kwdefaults__` or `__signature__` a module sets, because only a code object renames a parameter.
+
+The rule does not see a rewrite through a frame (`sys._getframe(...).f_globals` or `f_locals`), through the `__globals__` of a function,
+through `object.__setattr__`, through `sys.modules[__name__]`,
+as in `sys.modules[__name__].__dict__[...] = ...` or `exec(..., sys.modules[__name__].__dict__)`,
+or through an alias of `__import__("builtins")`, as in `b = __import__("builtins"); b.exec(...)`.
+A project that relies on such rewrites should disable `ZA3501` and `ZA3502` for that code.
 
 The first call this rule resolves makes a run read the whole project up front, so a run at `strong` pays that cost before it names a call.
 

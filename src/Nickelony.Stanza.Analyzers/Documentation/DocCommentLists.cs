@@ -25,7 +25,8 @@ internal static class DocCommentLists
 		if (DocCommentLines.FindCommentPrefix(sourceText, trivia) is not { } prefix)
 			return [];
 
-		if (DocCommentSyntax.IsDamaged(comment))
+		// The layout leaves a comment whose attribute value spans lines as written, and so does the list layout.
+		if (DocCommentSyntax.IsDamaged(comment) || DocCommentEdits.HoldsValueAcrossLines(comment))
 			return [];
 
 		List<XmlElementSyntax> lists = [];

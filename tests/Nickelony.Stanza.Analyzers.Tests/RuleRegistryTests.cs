@@ -1,9 +1,11 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -11,6 +13,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.CodeFixes;
+using Nickelony.Stanza.Analyzers.Configuration;
 using Nickelony.Stanza.Markup.Core;
 using Nickelony.Stanza.Markup.Core.DocComments;
 using Nickelony.Stanza.Markup.Core.Options;
@@ -22,6 +25,26 @@ namespace Nickelony.Stanza.Analyzers.Tests;
 [TestClass]
 public sealed partial class RuleRegistryTests
 {
+	// A run rule reads a later one only where that rule's state says which statements are runs:
+	// the await, yield and local function rules, and the receivers of the invocation rule.
+	// So an earlier run rule leaves out the later assertion, subscription and assignment rules, which decide no such thing.
+	private static readonly string[] s_runRulesLeftOut =
+	[
+		"ZA0002 ZA0005",
+		"ZA0002 ZA0008",
+		"ZA0002 ZA0009",
+		"ZA0004 ZA0005",
+		"ZA0004 ZA0008",
+		"ZA0004 ZA0009",
+		"ZA0005 ZA0008",
+		"ZA0005 ZA0009",
+		"ZA0006 ZA0008",
+		"ZA0006 ZA0009",
+		"ZA0007 ZA0008",
+		"ZA0007 ZA0009",
+		"ZA0008 ZA0009",
+	];
+
 	// The codes only the tool reports, so no descriptor of the analyzer backs them.
 	private static readonly string[] s_toolOnlyIds = ["ZA2901", "ZA2902"];
 
@@ -178,8 +201,16 @@ public sealed partial class RuleRegistryTests
 		{
 			Type type = analyzer.GetType();
 
-			if (!bases.Any(baseType => baseType.IsAssignableFrom(type)))
+			// A configuration check judges the whole compilation, so it derives from StanzaAnalyzer itself.
+			bool isConfigurationCheck = type.Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace;
+
+			if (
+				!bases.Any(baseType => baseType.IsAssignableFrom(type))
+				&& !(isConfigurationCheck && type.BaseType == typeof(StanzaAnalyzer))
+			)
+			{
 				offenders.Add($"{type.Name} derives from none of the analyzer bases");
+			}
 
 			string id = analyzer.SupportedDiagnostics[0].Id;
 
@@ -210,10 +241,13 @@ public sealed partial class RuleRegistryTests
 
 			string message = descriptor.MessageFormat.ToString(CultureInfo.InvariantCulture);
 
+			bool isConfigurationCheck =
+				analyzer.GetType().Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace;
+
 			Assert.AreEqual(
-				"Formatting",
+				isConfigurationCheck ? "Configuration" : "Formatting",
 				descriptor.Category,
-				$"{descriptor.Id} is not a Formatting rule."
+				$"{descriptor.Id} is not in the category of its kind of rule."
 			);
 
 			Assert.IsTrue(
@@ -428,6 +462,61 @@ public sealed partial class RuleRegistryTests
 	}
 
 	[TestMethod]
+	public void TheDescriptorsAreDeclaredInIdOrder()
+	{
+		// The metadata token follows the order of the source, which `GetFields` does not promise.
+		string[] declared =
+		[
+			.. typeof(DiagnosticDescriptors)
+				.GetFields(BindingFlags.Public | BindingFlags.Static)
+				.Where(static field => field.FieldType == typeof(DiagnosticDescriptor))
+				.OrderBy(static field => field.MetadataToken)
+				.Select(static field => ((DiagnosticDescriptor)field.GetValue(null)!).Id),
+		];
+
+		Assert.IsNotEmpty(declared);
+
+		Assert.IsEmpty(
+			[
+				.. declared
+					.Skip(1)
+					.Where((id, index) => string.CompareOrdinal(id, declared[index]) < 0),
+			],
+
+			"DiagnosticDescriptors declares these descriptors below a lower ID"
+		);
+	}
+
+	[TestMethod]
+	public void TheKeeperListIsInIdOrder()
+	{
+		// The order is no priority, since every read asks whether any rule claims a gap, so the list stays sorted.
+		FieldInfo field = typeof(Nickelony.Stanza.Analyzers.BlankLines.BlankLineKeptPairs).GetField(
+			"s_rules",
+			BindingFlags.Static | BindingFlags.NonPublic
+		)!;
+
+		string[] keepers =
+		[
+			.. ((ImmutableArray<StanzaRule>)field.GetValue(null)!).Select(static rule =>
+				rule.Descriptor.Id
+			),
+		];
+
+		Assert.IsNotEmpty(keepers);
+
+		Assert.IsEmpty(
+			[
+				.. keepers
+					.Skip(1)
+					.Where((id, index) => string.CompareOrdinal(id, keepers[index]) < 0),
+			],
+
+			"BlankLineKeptPairs lists these keepers below a lower ID"
+		);
+	}
+
+	[TestMethod]
 	public void EveryDeclaredDescriptorIsReportedByAnAnalyzer()
 	{
 		HashSet<string> reported = new(
@@ -483,6 +572,160 @@ public sealed partial class RuleRegistryTests
 				+ string.Join(Environment.NewLine, orphans)
 		);
 	}
+
+	[TestMethod]
+	public void EverySeparatingRuleOfAFileLeavesTheGapBelowTheImportsToTheImportSectionRule()
+	{
+		// The import section rule asks for the gap below the last import, so a rule that also writes blank lines
+		// at the top level of a file defers to it, and one gap has one claimant.
+		StanzaRule[] separators = [.. StanzaRules.All.Where(IsTopLevelSeparator)];
+
+		string[] claimants =
+		[
+			.. separators
+				.Where(static rule => !rule.Defers(DiagnosticDescriptors.SeparateImportSection))
+				.Select(static rule => rule.Descriptor.Id),
+		];
+
+		Assert.IsNotEmpty(separators, "No rule writes blank lines at the top level of a file, so the check reads nothing.");
+
+		Assert.IsEmpty(
+			claimants,
+			$"These rules claim the gap below the imports too: {string.Join(", ", claimants)}."
+		);
+	}
+
+	[TestMethod]
+	public void NoTwoRulesDeferToEachOther()
+	{
+		// Two rules may read each other's state, but a gap that each yields to the other has no owner.
+		string[] mutual =
+		[
+			.. StanzaRules
+				.All.Where(static rule => !rule.DefersTo.IsDefault)
+				.SelectMany(static rule =>
+					rule
+						.DefersTo.Where(target => IsMutual(rule, target))
+						.Select(target => JoinPair(rule.Descriptor.Id, target.Id))
+				)
+				.Distinct()
+				.Order(StringComparer.Ordinal),
+		];
+
+		GuardAssert.None(
+			mutual,
+			"These pairs of rules defer each to the other, so neither owns the gap; let one only read the other"
+		);
+	}
+
+	[TestMethod]
+	public void AnEntryThatNamesARunRuleNamesEachOrLeavesItOutByName()
+	{
+		// The lists are written by hand and encode real decisions, so a new run rule is added to each list or left out here.
+		DiagnosticDescriptor[] runRules =
+		[
+			.. Enum.GetValues<Nickelony.Stanza.Analyzers.BlankLines.BlankLineGrouping.RunFamily>()
+				.Select(Nickelony.Stanza.Analyzers.BlankLines.BlankLineOwnership.GetRunRule),
+		];
+
+		string[] missing =
+		[
+			.. from rule in StanzaRules.All
+			let named = (rule.DefersTo.IsDefault ? [] : rule.DefersTo).Concat(rule.Reads.IsDefault ? [] : rule.Reads).ToArray()
+			where named.Any(runRules.Contains)
+			from runRule in runRules
+			where runRule != rule.Descriptor && !named.Contains(runRule)
+			orderby rule.Descriptor.Id, runRule.Id
+			select $"{rule.Descriptor.Id} {runRule.Id}",
+		];
+
+		Assert.AreSequenceEqual(
+			s_runRulesLeftOut,
+			missing,
+			"An entry that names a run rule leaves out another one; name it in the entry, or list it as left out with the reason."
+		);
+	}
+
+	// The deferral loops of BlankLineOwnership walk the run rules up to the asking rule,
+	// so a read of an earlier run rule, or a read of one from outside the run order, would be missed there.
+	[TestMethod]
+	public void OnlyARunRuleReadsARunRuleAndOnlyOneThatComesAfterIt()
+	{
+		// The order is the private list the loops walk, read by reflection so that no accessor exists for the test alone.
+		FieldInfo? order = typeof(Nickelony.Stanza.Analyzers.BlankLines.BlankLineOwnership).GetField(
+			"s_runRules",
+			BindingFlags.NonPublic | BindingFlags.Static
+		);
+
+		Assert.IsNotNull(order, "BlankLineOwnership.s_runRules was renamed; point this guard at the run order.");
+
+		ImmutableArray<DiagnosticDescriptor> runRules =
+		[
+			.. ((IEnumerable)order.GetValue(null)!).Cast<ITuple>().Select(static pair => (DiagnosticDescriptor)pair[1]!),
+		];
+
+		// A read that yields no rules would let every entry pass, so the order must hold a rule of each run family.
+		Assert.HasCount(Enum.GetValues<Nickelony.Stanza.Analyzers.BlankLines.BlankLineGrouping.RunFamily>().Length, runRules);
+
+		string[] misplaced =
+		[
+			.. from rule in StanzaRules.All
+			from target in rule.Reads.IsDefault ? [] : rule.Reads
+			let place = runRules.IndexOf(rule.Descriptor)
+			let targetPlace = runRules.IndexOf(target)
+			where targetPlace >= 0 && (place < 0 || targetPlace <= place)
+			orderby rule.Descriptor.Id, target.Id
+			select $"{rule.Descriptor.Id} reads {target.Id}",
+		];
+
+		GuardAssert.None(
+			misplaced,
+			"These entries read a run rule that is not a later one of the run order; defer to an earlier run rule instead"
+		);
+	}
+
+	[TestMethod]
+	public void NoRuleListsARuleBothAsADeferralAndAsARead()
+	{
+		string[] doubled =
+		[
+			.. StanzaRules
+				.All.Where(static rule => !rule.Reads.IsDefault)
+				.SelectMany(static rule =>
+					rule
+						.Reads.Where(target => target == rule.Descriptor || (!rule.DefersTo.IsDefault && rule.DefersTo.Contains(target)))
+						.Select(target => $"{rule.Descriptor.Id} {target.Id}")
+				),
+		];
+
+		GuardAssert.None(doubled, "A rule reads itself, or reads a rule it also defers to");
+	}
+
+	// The import rules themselves, and a rule the import section rule defers to, are no claimants.
+	private static bool IsTopLevelSeparator(StanzaRule rule)
+	{
+		StanzaRule imports = StanzaRules.SeparateImportSection;
+
+		bool judgesFiles =
+			!rule.Kinds.IsDefault && rule.Kinds.Contains(Microsoft.CodeAnalysis.CSharp.SyntaxKind.CompilationUnit);
+
+		bool isImportRule =
+			rule == imports || rule.Descriptor == DiagnosticDescriptors.SeparateImportGroups;
+
+		return rule.Fix == GapFix.SiblingInsertion
+			&& judgesFiles
+			&& !isImportRule
+			&& !imports.Defers(rule.Descriptor);
+	}
+
+	private static bool IsMutual(StanzaRule rule, DiagnosticDescriptor target)
+	{
+		ImmutableArray<DiagnosticDescriptor> deferrals = StanzaRules.Get(target).DefersTo;
+		return target != rule.Descriptor && !deferrals.IsDefault && deferrals.Contains(rule.Descriptor);
+	}
+
+	private static string JoinPair(string first, string second) =>
+		string.CompareOrdinal(first, second) < 0 ? $"{first} {second}" : $"{second} {first}";
 
 	private static string Describe(
 		DiagnosticDescriptor separate,

@@ -26,13 +26,14 @@ public sealed partial class RuleDocumentationGuardTests
 			["Delimited lists"] = ("ZA0101", "ZA0199"),
 			["Clauses and braces"] = ("ZA0201", "ZA0299"),
 			["Member bodies"] = ("ZA0301", "ZA0399"),
-			["Regions and conditional blocks"] = ("ZA0401", "ZA0499"),
+			["Directives"] = ("ZA0401", "ZA0499"),
 			["Argument names"] = ("ZA0501", "ZA0599"),
 			["Statement simplification"] = ("ZA0601", "ZA0650"),
 			["Expression style"] = ("ZA0651", "ZA0699"),
 			["Documentation comments"] = ("ZA0901", "ZA0950"),
 			["Plain comments"] = ("ZA0951", "ZA0999"),
 			["Limits"] = ("ZA1001", "ZA1099"),
+			["Configuration checks"] = ("ZA1101", "ZA1199"),
 			["Markup rules"] = ("ZA2001", "ZA2899"),
 		};
 
@@ -865,7 +866,36 @@ public sealed partial class RuleDocumentationGuardTests
 				? "keywords"
 				: "bool",
 
-			["stanza_assignment_targets"] = options.SplitsAssignmentTargets ? "split" : "mixed",
+			["stanza_assignment_targets"] = options.SplitsAssignmentTargets ? "split" : "merge",
+			["stanza_declaration_shapes"] = options.SplitsDeclarationShapes ? "split" : "merge",
+			["stanza_declaration_typing"] = options.SplitsDeclarationTyping ? "split" : "merge",
+
+			["stanza_local_function_modifiers"] = options.SplitsLocalFunctionModifiers
+				? "split"
+				: "merge",
+
+			["stanza_receiver_comparison"] = options.ComparesReceiverPaths ? "path" : "root",
+			["stanza_region_padding"] = options.PadsRegions ? "padded" : "tight",
+
+			["stanza_conditional_block_padding"] = options.PadsConditionalBlocks
+				? "padded"
+				: "tight",
+
+			["stanza_suppression_block_padding"] = options.PadsSuppressionBlocks
+				? "padded"
+				: "tight",
+
+			["stanza_commented_sibling_scope"] = options.SeparatesCommentedListElements
+				? "all"
+				: "blocks",
+
+			["stanza_receiver_roots"] = options.ReceiverRoots.IsEmpty
+				? "none"
+				: string.Join(
+					",",
+					options.ReceiverRoots.OrderBy(root => root, StringComparer.Ordinal)
+				),
+
 			["stanza_multi_line_member_part"] = ReadMultiLineMemberPart(options),
 			["stanza_markup_scope"] = options.Markup.Policy.ContainersOnly ? "containers" : "all",
 			["stanza_markup_max_blank_lines"] = $"{options.Markup.MaxBlankLines}",

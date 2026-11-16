@@ -49,21 +49,25 @@ public sealed class RulePageExampleGuardTests
 			+ "\tstring path;\n\n",
 
 		// The split reads the symbol each assignment writes, so the option page needs fields, properties and an array to bind.
-		["ZA0008"] =
+		["ZA0009"] =
 			"\tint _count;\n\tstring _name;\n\tstring[] _items = new string[2];\n\n"
 			+ "\tstring Title { get; set; }\n\n\tint Size { get; set; }\n\n",
 
 		// The subscription rule reads the symbol of the event, so the example needs one to bind.
-		["ZA0007"] =
+		["ZA0008"] =
 			"\tevent Action Saved;\n\tevent Action Closed;\n\n"
 			+ "\tvoid OnSaved() { }\n\tvoid OnClosed() { }\n\n",
 	};
+
+	// A configuration check shows configuration, not source, so no example of it runs through the harness: its tests drive the same keys.
+	private static readonly IReadOnlySet<string> s_configurationPages =
+		PresetFiles.ConfigurationChecks;
 
 	// The option pages whose examples are run, with the rule each page's examples show.
 	private static readonly Dictionary<string, string> s_optionPages = new(StringComparer.Ordinal)
 	{
 		["stanza_markup_max_blank_lines"] = "ZA2006",
-		["stanza_max_blank_lines"] = "ZA0056",
+		["stanza_max_blank_lines"] = "ZA0051",
 		["stanza_max_ternary_operators"] = "ZA1007",
 		["stanza_max_logical_operators"] = "ZA1005",
 		["stanza_max_nesting_depth"] = "ZA1004",
@@ -74,10 +78,19 @@ public sealed class RulePageExampleGuardTests
 		["stanza_comment_banner_min_run"] = "ZA0951",
 		["stanza_max_line_length"] = "ZA0302",
 		["stanza_max_loose_run_size"] = "ZA0052",
-		["stanza_min_lines_to_name_endif"] = "ZA0404",
+		["stanza_min_lines_to_name_endif"] = "ZA0406",
 		["stanza_named_argument_min_arguments"] = "ZA0501",
 		["stanza_named_argument_literals"] = "ZA0502",
-		["stanza_assignment_targets"] = "ZA0008",
+		["stanza_assignment_targets"] = "ZA0009",
+		["stanza_declaration_shapes"] = "ZA0002",
+		["stanza_declaration_typing"] = "ZA0002",
+		["stanza_local_function_modifiers"] = "ZA0015",
+		["stanza_receiver_roots"] = "ZA0055",
+		["stanza_receiver_comparison"] = "ZA0010",
+		["stanza_region_padding"] = "ZA0401",
+		["stanza_conditional_block_padding"] = "ZA0402",
+		["stanza_suppression_block_padding"] = "ZA0403",
+		["stanza_commented_sibling_scope"] = "ZA0016",
 	};
 
 	// An option an example needs beyond the defaults, keyed by its page and a part of its marker.
@@ -87,6 +100,45 @@ public sealed class RulePageExampleGuardTests
 		IReadOnlyDictionary<string, string> Options
 	)[] s_options =
 	[
+		(
+			"ZA0010",
+			string.Empty,
+
+			new Dictionary<string, string>
+			{
+				["stanza_receiver_roots"] = "item",
+				["stanza_receiver_comparison"] = "path",
+			}
+		),
+
+		(
+			"ZA0064",
+			string.Empty,
+			new Dictionary<string, string> { ["stanza_receiver_roots"] = "db" }
+		),
+
+		(
+			"stanza_receiver_comparison",
+			"with path",
+
+			new Dictionary<string, string>
+			{
+				["stanza_receiver_roots"] = "item",
+				["stanza_receiver_comparison"] = "path",
+			}
+		),
+
+		(
+			"stanza_receiver_comparison",
+			"with root",
+
+			new Dictionary<string, string>
+			{
+				["stanza_receiver_roots"] = "item",
+				["stanza_receiver_comparison"] = "root",
+			}
+		),
+
 		// The page sets the width to 60, because its member fits at the default.
 		(
 			"ZA0305",
@@ -175,6 +227,60 @@ public sealed class RulePageExampleGuardTests
 		),
 
 		(
+			"stanza_declaration_shapes",
+			"with split",
+			new Dictionary<string, string> { ["stanza_declaration_shapes"] = "split" }
+		),
+
+		(
+			"stanza_declaration_typing",
+			"with merge",
+			new Dictionary<string, string> { ["stanza_declaration_typing"] = "merge" }
+		),
+
+		(
+			"stanza_local_function_modifiers",
+			"with split",
+			new Dictionary<string, string> { ["stanza_local_function_modifiers"] = "split" }
+		),
+
+		(
+			"stanza_receiver_roots",
+			string.Empty,
+			new Dictionary<string, string> { ["stanza_receiver_roots"] = "db" }
+		),
+
+		(
+			"stanza_region_padding",
+			"with tight",
+			new Dictionary<string, string> { ["stanza_region_padding"] = "tight" }
+		),
+
+		(
+			"stanza_conditional_block_padding",
+			"with padded",
+			new Dictionary<string, string> { ["stanza_conditional_block_padding"] = "padded" }
+		),
+
+		(
+			"stanza_suppression_block_padding",
+			"with padded",
+			new Dictionary<string, string> { ["stanza_suppression_block_padding"] = "padded" }
+		),
+
+		(
+			"stanza_commented_sibling_scope",
+			"with blocks",
+			new Dictionary<string, string> { ["stanza_commented_sibling_scope"] = "blocks" }
+		),
+
+		(
+			"ZA0404",
+			"with tight regions",
+			new Dictionary<string, string> { ["stanza_region_padding"] = "tight" }
+		),
+
+		(
 			"stanza_assignment_targets",
 			"with split",
 			new Dictionary<string, string> { ["stanza_assignment_targets"] = "split" }
@@ -196,20 +302,28 @@ public sealed class RulePageExampleGuardTests
 	// The other rules whose output an example shows, keyed by its page and a part of its marker.
 	private static readonly (string Page, string Marker, string[] Rules)[] s_alsoRun =
 	[
-		// ZA0002 writes the gap above the first property, and ZA0013 the one above the method.
-		("ZA0013", string.Empty, ["ZA0002"]),
-		// ZA0002 would pair the declaration that the comment splits off with the call below it.
-		("ZA0012", string.Empty, ["ZA0002"]),
+		("stanza_receiver_roots", string.Empty, ["ZA0004", "ZA0006"]),
+
+		// ZA0002 writes the gap above the first property, and ZA0017 the one above the method.
+		("ZA0017", string.Empty, ["ZA0002"]),
+
+		// ZA0002 would pair the declaration that the comment splits off with the call below it,
+		// and ZA0133 leaves the gap above the commented initializer member to this rule.
+		("ZA0016", string.Empty, ["ZA0002", "ZA0133"]),
+
+		// ZA0133 leaves the commented initializer member to ZA0016 under `all` and keeps it tight under `blocks`.
+		("stanza_commented_sibling_scope", string.Empty, ["ZA0133"]),
 		("ZA0305", "with ZA0307 enabled", ["ZA0307"]),
+
 		// ZA0003 reads the width and the height apart from the name, which the examples show.
-		("ZA0054", string.Empty, ["ZA0003"]),
+		("ZA0055", string.Empty, ["ZA0003"]),
 	];
 
 	// The rules that ship on and that an example runs with off, keyed by its page and a part of its marker.
 	private static readonly (string Page, string Marker, string[] Rules)[] s_alsoOff =
 	[
-		// ZA0133 owns the gaps of an initializer while it is on, so the list example shows this rule with it off.
-		("ZA0012", string.Empty, ["ZA0133"]),
+		("ZA0010", string.Empty, ["ZA0004"]),
+		("stanza_receiver_comparison", string.Empty, ["ZA0004"]),
 	];
 
 	public static IEnumerable<object[]> AfterExamples { get; } =
@@ -422,6 +536,10 @@ public sealed class RulePageExampleGuardTests
 		)
 		{
 			string page = Path.GetFileName(path)[..6];
+
+			if (s_configurationPages.Contains(page))
+				continue;
+
 			examples.AddRange(ReadPage(path, page, rule: page));
 		}
 

@@ -39,15 +39,21 @@ see [Making the scope uniform](#making-the-scope-uniform).
 
 ### Making the scope uniform
 
-The profiles differ in two policies: the scope, which decides which elements count as multi-line,
-and whether property elements are skipped, which only `xaml` does. Override the scope per file type:
+Beyond the extensions they claim, the profiles differ in these policies:
+
+- The scope decides which elements count as multi-line.
+- Only `xaml` skips property elements.
+- Only `xml` shields an HTML element that needs an end tag from [the empty-element rule](#what-it-changes).
+
+Override the scope per file type:
 
 ```ini
 [*.{csproj,vbproj,fsproj,vcxproj,props,targets,proj,projitems,shproj,slnx,xaml,axaml}]
 stanza_markup_scope = all
 ```
 
-Overriding the scope changes only how a wrapped leaf counts; `xaml` still skips property elements.
+Overriding the scope changes only how a wrapped leaf counts;
+`xaml` still skips property elements, and `xml` still keeps HTML end tags.
 `stanza_markup_profile` swaps the profile for a glob section,
 but a `stanza_markup_scope` entry still overrides that profile's scope.
 `--profile` swaps the profile for a whole run and keeps that profile's scope,
@@ -80,7 +86,8 @@ and [`ZA2902`](https://github.com/Nickelony/Stanza/wiki/ZA2902-Reprint-the-body-
   applies neither half unless a file enables one. A file that enables both gets `ZA2008`.
 - The empty-element rule, [`ZA2010`](https://github.com/Nickelony/Stanza/wiki/ZA2010-Write-an-empty-markup-element-as-a-self-closing-tag), applies only where a file enables it, and takes the slash shape of the pair above.
 - `xml:space="preserve"` does not stop the empty-element rule, because the element holds no whitespace.
-- The empty-element rule leaves an HTML element that needs an end tag, such as `div`, `span` or `script`, as written.
+- In the `xml` profile, the empty-element rule leaves a lowercase HTML element that needs an end tag as written,
+  such as `div`, `span` or `script`.
 - A reprint also applies the documentation clean-ups, each only where its rule is enabled.
   [`stanza_markup_doc_reprint`](https://github.com/Nickelony/Stanza/wiki/stanza_markup_doc_reprint) decides whether the member bodies are rewritten.
 - While a reprint is on, no gap, padding, slash or empty-element edit lands inside any `<member>`, whether the reprint rewrites its body or not,
@@ -99,9 +106,12 @@ the documentation clean-ups included.
 It fills the text as [`ZA0901`](https://github.com/Nickelony/Stanza/wiki/ZA0901-Lay-out-a-documentation-comment) does,
 so it changes more than the line breaks:
 
-- A word made of closing marks joins the word before it, so `a ? b : c` in prose becomes `a? b: c`.
+- A word made of marks alone keeps its space and stays on the line of its neighbor, so `a ? b : c` and `( see above )` in prose are unchanged;
+  [`ZA0901`](https://github.com/Nickelony/Stanza/wiki/ZA0901-Lay-out-a-documentation-comment) says which marks bind to which word.
 - A `<c>` element keeps its marks apart, but the spaces between its words collapse to one.
 - A backtick code span keeps its marks and its spaces, so an expression whose spacing matters belongs in one.
+- A tag that spans lines is written on one line,
+  and each line break inside a quoted attribute value becomes one space, as an XML reader reads it, so the value stays the same.
 
 ## What it leaves alone
 
@@ -197,6 +207,6 @@ These problems fail the run in every mode:
   [Markup globs](https://github.com/Nickelony/Stanza/wiki/Markup-globs) lists what the dialect refuses.
 - A defect of the tool, a layout it would write broken, is an error in every mode, and the file is left as it was.
 - A file whose write fails with an I/O error fails the run in every mode.
-  The error is a plain `error: <path> could not be written: <reason>` line that carries no code,
+  The error is a plain `error: <path>: could not be written: <reason>` line that carries no code,
   because `--format msbuild` applies only to `check`, which never writes.
 

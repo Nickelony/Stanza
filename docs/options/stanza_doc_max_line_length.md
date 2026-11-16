@@ -28,4 +28,5 @@ so a documentation width below its print width does not fight the formatter.
 - The indentation of the comment, its `/// ` marker
   and the indent that [`stanza_doc_indent_size`](https://github.com/Nickelony/Stanza/wiki/stanza_doc_indent_size) gives an element's text all count against the width,
   so a content line holds fewer columns than the width.
+  A tab counts as [`stanza_max_line_length`](https://github.com/Nickelony/Stanza/wiki/stanza_max_line_length) says.
 - The lines of a `<member>` body written by [`stanza_markup_doc_reprint`](https://github.com/Nickelony/Stanza/wiki/stanza_markup_doc_reprint) are written to this width as well.

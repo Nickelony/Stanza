@@ -11,13 +11,20 @@ namespace Nickelony.Stanza.Markup.Collection;
 /// <summary>Expands the path and glob arguments into the files a run reads, and notes each file it skips.</summary>
 internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 {
-	/// <summary>The full paths named so far, so a path named again in another spelling is collected once.</summary>
-	private readonly HashSet<string> _named = new(PathComparison.Comparer);
+	/// <summary>The real paths named so far, so a path named again in another spelling is collected once.</summary>
+	private readonly HashSet<string> _named = new(StringComparer.Ordinal);
+
+	/// <summary>The real paths named so far that name nothing, so another spelling of one is reported once.</summary>
+	/// <remarks>
+	/// A path that names nothing has no case a directory lists, so its spellings compare as the system's paths do.
+	/// </remarks>
+	private readonly HashSet<string> _missing = new(PathComparison.Comparer);
 
 	/// <summary>The globs given so far, as written, since two spellings of a glob can select different files.</summary>
 	private readonly HashSet<string> _globs = new(StringComparer.Ordinal);
 
-	private readonly HashSet<string> _collected = new(PathComparison.Comparer);
+	/// <summary>The real paths collected so far, each name in the case its directory lists it.</summary>
+	private readonly HashSet<string> _collected = new(StringComparer.Ordinal);
 	private readonly MarkupRealPaths _realPaths = new();
 
 	public List<MarkupInput> Collect(string argument)
@@ -42,20 +49,20 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 			return [];
 		}
 
-		bool isNew = _named.Add(Path.TrimEndingDirectorySeparator(fullPath));
+		string trimmed = Path.TrimEndingDirectorySeparator(fullPath);
 
 		// A link named on the command line is scanned like any other directory;
 		// only a link the walk finds is never entered, which keeps a self-referencing junction from looping.
 		if (Directory.Exists(fullPath))
-			return isNew ? CollectScan(argument, directory: fullPath) : [];
+			return _named.Add(_realPaths.GetRealPath(trimmed)) ? CollectScan(directory: fullPath) : [];
 
 		if (File.Exists(fullPath))
-			return isNew ? CollectNamed(fullPath) : [];
+			return _named.Add(_realPaths.GetRealPath(trimmed)) ? CollectNamed(fullPath) : [];
 
 		if (GlobMatcher.IsGlob(argument))
 			return _globs.Add(argument) ? CollectGlob(argument) : [];
 
-		if (isNew)
+		if (_missing.Add(_realPaths.GetRealPath(trimmed)))
 			context.Notices.AddError($"'{argument}' does not exist.");
 
 		return [];
@@ -68,7 +75,7 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 		// A file named and excluded at once is a skip the user asked for, so it gets a note rather than silence.
 		if (context.Excludes.IsExcluded(fullPath, context.Paths))
 		{
-			context.Notices.AddNote($"'{displayPath}' is excluded by --exclude, so it was skipped.");
+			context.Notices.AddNote("is excluded by --exclude, so it was skipped.", displayPath);
 			return [];
 		}
 
@@ -79,12 +86,13 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 
 		if (skipped is MarkupSkipReason.Disabled)
 		{
-			context.Notices.AddNote($"'{displayPath}' is disabled by its .editorconfig, so it was skipped.");
+			context.Notices.AddNote("is disabled by its .editorconfig, so it was skipped.", displayPath);
 		}
 		else if (skipped is MarkupSkipReason.Unclaimed)
 		{
 			context.Notices.AddNote(
-				$"'{displayPath}' is not a file type any profile claims, so it was skipped. Name one with --profile or with a '{OptionKeys.MarkupProfile}' entry."
+				$"is not a file type any profile claims, so it was skipped. Name one with --profile or with a '{OptionKeys.MarkupProfile}' entry.",
+				displayPath
 			);
 		}
 
@@ -158,7 +166,7 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 		return inputs;
 	}
 
-	private List<MarkupInput> CollectScan(string argument, string directory)
+	private List<MarkupInput> CollectScan(string directory)
 	{
 		List<MarkupInput> inputs = [];
 		int found = 0;
@@ -183,7 +191,7 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 		}
 
 		if (found == 0)
-			context.Notices.AddWarning($"'{argument}' holds no file this run inspects.", displayPath: context.Paths.GetDisplayPath(directory));
+			context.Notices.AddWarning("holds no file this run inspects.", displayPath: context.Paths.GetDisplayPath(directory));
 
 		return inputs;
 	}

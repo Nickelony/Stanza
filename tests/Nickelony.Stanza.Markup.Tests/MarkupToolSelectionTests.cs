@@ -48,7 +48,7 @@ public sealed class MarkupToolSelectionTests
 				Formatted,
 				"[*.xml]\nstanza_markup_max_blank_lines = many\n",
 				new[] { "sample.xml" },
-				".editorconfig(4): '.editorconfig' sets stanza_markup_max_blank_lines",
+				".editorconfig(4): sets stanza_markup_max_blank_lines",
 			],
 
 			[
@@ -57,7 +57,7 @@ public sealed class MarkupToolSelectionTests
 				Source,
 				null,
 				new[] { "--exclude", "src/**", "src" },
-				"'src' holds no file this run inspects",
+				"src: holds no file this run inspects",
 			],
 
 			[
@@ -66,7 +66,7 @@ public sealed class MarkupToolSelectionTests
 				Source,
 				null,
 				new[] { "empty" },
-				"'empty' holds no file this run inspects",
+				"empty: holds no file this run inspects",
 			],
 
 			[
@@ -185,7 +185,7 @@ public sealed class MarkupToolSelectionTests
 		Assert.AreEqual(0, result.ExitCode);
 
 		Assert.Contains(
-			"note: 'sample.xml' is excluded by --exclude, so it was skipped.",
+			"note: sample.xml: is excluded by --exclude, so it was skipped.",
 			result.Error
 		);
 	}
@@ -614,12 +614,12 @@ public sealed class MarkupToolSelectionTests
 		RunResult relaxed = Run(directory, "check", "sample.xml");
 
 		Assert.AreEqual(0, relaxed.ExitCode);
-		Assert.Contains("note: 'sample.xml' is disabled", relaxed.Error);
+		Assert.Contains("note: sample.xml: is disabled", relaxed.Error);
 
 		RunResult strict = Run(directory, "check", "--strict", "sample.xml");
 
 		Assert.AreEqual(0, strict.ExitCode, strict.Error);
-		Assert.Contains("note: 'sample.xml' is disabled", strict.Error);
+		Assert.Contains("note: sample.xml: is disabled", strict.Error);
 	}
 
 	[TestMethod]
@@ -702,6 +702,26 @@ public sealed class MarkupToolSelectionTests
 		Assert.Contains("1 file(s) formatted.", result.Output, "the class match must be excluded.");
 		Assert.AreEqual(LineFeed(Source), directory.Read("file1.xml"));
 		Assert.AreEqual(LineFeed(Formatted), directory.Read("filea.xml"));
+	}
+
+	// A brace or a comma inside a class is a character of that class, so it does not split or close the alternation.
+	[TestMethod]
+	[DataRow("{[{],x}.xml")]
+	[DataRow("{[}],x}.xml")]
+	[DataRow("{[,],x}.xml")]
+	public void AClassInsideAnAlternationOfAnExcludePatternIsHonored(string exclude)
+	{
+		using TempDirectory directory = new();
+
+		_ = directory.Write("x.xml", LineFeed(Source));
+		_ = directory.Write("y.xml", LineFeed(Source));
+
+		RunResult result = Run(directory, "format", "--exclude", exclude, "*.xml");
+
+		Assert.AreEqual(0, result.ExitCode, result.Error);
+		Assert.Contains("1 file(s) formatted.", result.Output);
+		Assert.AreEqual(LineFeed(Source), directory.Read("x.xml"));
+		Assert.AreEqual(LineFeed(Formatted), directory.Read("y.xml"));
 	}
 
 	[TestMethod]
@@ -797,7 +817,7 @@ public sealed class MarkupToolSelectionTests
 		);
 
 		int collection = result.Error.IndexOf(
-			"warning: 'empty' holds no file",
+			"warning: empty: holds no file",
 			StringComparison.Ordinal
 		);
 
@@ -978,12 +998,12 @@ public sealed class MarkupToolSelectionTests
 
 		RunResult excluded = Run(directory, "check", "--exclude", "sub/b.xml", "./sub/b.xml");
 
-		Assert.Contains("note: 'sub/b.xml' is excluded by --exclude", excluded.Error);
+		Assert.Contains("note: sub/b.xml: is excluded by --exclude", excluded.Error);
 
 		RunResult unclaimed = Run(directory, "check", "./sub/notes.txt");
 
 		Assert.Contains(
-			"note: 'sub/notes.txt' is not a file type any profile claims",
+			"note: sub/notes.txt: is not a file type any profile claims",
 			unclaimed.Error
 		);
 	}
@@ -1045,7 +1065,7 @@ public sealed class MarkupToolSelectionTests
 		// The same walk with a pattern that can reach the directory meets it.
 		RunResult reaching = Run(directory, "check", "src/**/*.xml");
 
-		Assert.Contains("'src/locked' could not be scanned", reaching.Error);
+		Assert.Contains("src/locked: could not be scanned", reaching.Error);
 	}
 
 	[TestMethod]

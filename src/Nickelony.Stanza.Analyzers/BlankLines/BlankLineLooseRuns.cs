@@ -119,32 +119,7 @@ internal static class BlankLineLooseRuns
 		if (!rule.Defers(target))
 			return false;
 
-		StanzaRule keepRule = rule.GetDeferral(target);
-
-		if (StanzaRuleState.IsRuleDisabled(container, container.Options, keepRule))
-			return false;
-
-		BlankLineKeptRuns.KeptRuns kept = BlankLineKeptRuns.ReadRuns(container, rule: keepRule, judgesMembers);
-
-		foreach (LooseRun run in kept.Runs)
-		{
-			for (int boundary = run.Start + 1; boundary < run.End; boundary++)
-			{
-				if (
-					!StanzaRuleState.IsOffAt(
-						scope: container,
-						options: container.Options,
-						rule: keepRule,
-						position: container.Siblings[boundary].SpanStart
-					)
-				)
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
+		return !BlankLineKeptRuns.ReadReportedRuns(container, keepRule: rule.GetDeferral(target), judgesMembers).Runs.IsEmpty;
 	}
 
 	/// <summary>Reads the first stretch of statements or members, since imports are no unit.</summary>
@@ -251,11 +226,101 @@ internal static class BlankLineLooseRuns
 		ImmutableArray<int> jumps = ReadDeferredJumps(container, rule);
 		int guardBoundary = BlankLineGuards.FindAskedGuardBoundary(container, askingRule: rule);
 
-		ImmutableHashSet<int> asked = ReadAllAskedBoundaries(container, rule, gapOwners, jumps, guardBoundary);
-		ImmutableHashSet<int> candidates = ReadCandidateBoundaries(siblings, unitRange, loose, asked);
+		ImmutableArray<BlankLineGrouping.RunBorder> standing = BlankLineOwnership.ReadGatheredGroupingBorders(
+			container,
+			rule,
+			gapOwners,
+			gathered: null
+		);
+
+		// A border that its rule holds for the gap above goes once another fix writes that gap, so it reads tight.
+		(ImmutableHashSet<int> pending, ImmutableHashSet<int> waiting) = ReadPendingBoundaries(siblings, standing);
+
+		ImmutableHashSet<int> asked = ReadAllAskedBoundaries(
+			container,
+			rule,
+			gapOwners,
+			jumps,
+			guardBoundary,
+			standing: standing.Where(border => !waiting.Contains(border.Boundary))
+		);
+
+		ImmutableHashSet<int> candidates =
+		[
+			.. ReadCandidateBoundaries(siblings, unitRange, loose, asked, joined: gapOwners.JoinedBoundaries ?? [])
+				.Except(gapOwners.ProtectedSections ?? [])
+				.Where(boundary => !IsReceiverKept(container, rule, boundary) && !IsDependentBindingKept(container, rule, boundary)),
+		];
+
 		ImmutableHashSet<int> removable = candidates;
 
+		// A gap a keeper joins goes whoever else owns it, so it never stays.
+		int[] owned =
+		[
+			.. (gapOwners.BaseCallBoundaries ?? [])
+				.Union(gapOwners.CheckedBoundaries ?? [])
+				.Union(gapOwners.ReceiverBoundaries ?? [])
+				.Union(gapOwners.DisplacedBoundaries ?? [])
+				.Except(gapOwners.JoinedBoundaries ?? [])
+				.OrderBy(static boundary => boundary),
+		];
+
+		// A retry reads a stretch of a few siblings, so it reads only the owned gaps inside it.
+		IEnumerable<int> ReadOwnedIn(BlankLineGrouping.GatheredStretch gathered)
+		{
+			int at = Array.BinarySearch(owned, gathered.Start);
+
+			for (at = at < 0 ? ~at : at; at < owned.Length && owned[at] <= gathered.End; at++)
+			{
+				if (gathered.Boundaries.Contains(owned[at]))
+					yield return owned[at];
+			}
+		}
+
+		// A gap that stays only for a border its rule then holds for a blank line another fix writes above it is gathered,
+		// since that blank line ends the run that asks for the border.
 		ImmutableHashSet<int> ReadStaying(BlankLineGrouping.GatheredStretch gathered)
+		{
+			(ImmutableHashSet<int> staying, ImmutableArray<BlankLineGrouping.RunBorder> borders) = ReadStayingAsGathered(gathered);
+			ILookup<int, BlankLineGrouping.RunBorder>? lookup = null;
+
+			foreach (int boundary in staying)
+			{
+				if (!gathered.Boundaries.Contains(boundary) || !pending.Contains(boundary - 1))
+					continue;
+
+				lookup ??= borders.ToLookup(static border => border.Boundary);
+
+				if (
+					RequiredBlankLineAnalysis.IsHeldByAnotherRule(lookup, siblings, boundary)
+					&& !ReadStayingAsGathered(ReadStretchWrittenAbove(boundary, gathered.Boundaries)).Staying.Contains(boundary)
+				)
+				{
+					staying = staying.Remove(boundary);
+				}
+			}
+
+			return staying;
+		}
+
+		// The blank line above the gap ends the runs that reach it, so only the stretch around the gap is read again.
+		BlankLineGrouping.GatheredStretch ReadStretchWrittenAbove(int boundary, ImmutableHashSet<int> gathered)
+		{
+			BlankLineGrouping.GatheredStretch stretch = BlankLineGrouping.ReadStretchAround(
+				siblings,
+				options: container.Options,
+				gapOwners,
+				gathered,
+				boundary,
+				cancellationToken: container.CancellationToken
+			);
+
+			return stretch with { Written = [boundary - 1] };
+		}
+
+		(ImmutableHashSet<int> Staying, ImmutableArray<BlankLineGrouping.RunBorder> Borders) ReadStayingAsGathered(
+			BlankLineGrouping.GatheredStretch gathered
+		)
 		{
 			ImmutableArray<BlankLineGrouping.RunBorder> borders = BlankLineOwnership.ReadGatheredGroupingBorders(
 				container,
@@ -281,7 +346,7 @@ internal static class BlankLineLooseRuns
 			if (guardBoundary >= 0 && gathered.Boundaries.Contains(guardBoundary))
 				staying = staying.Add(guardBoundary);
 
-			return gapOwners.BaseCallBoundaries is { Count: > 0 } baseCalls ? staying.Union(baseCalls.Intersect(gathered.Boundaries)) : staying;
+			return (staying.Union(ReadOwnedIn(gathered)), borders);
 		}
 
 		ImmutableHashSet<int> ReadStayingAround(int boundary, ImmutableHashSet<int> gathered)
@@ -303,7 +368,9 @@ internal static class BlankLineLooseRuns
 		// A gap held back is blank in the text, so it ends a run as a border and the second round holds nothing back.
 		for (int round = 1; ; round++)
 		{
-			ImmutableHashSet<int> staying = ReadStaying(new BlankLineGrouping.GatheredStretch(removable, Start: 0, End: siblings.Length));
+			ImmutableHashSet<int> staying = ReadStaying(
+				new BlankLineGrouping.GatheredStretch(removable, Start: 0, End: siblings.Length)
+			);
 
 			if (staying.IsEmpty)
 				return (ReadRegatheredBoundaries(candidates, removable, jumps, readStayingAround: ReadStayingAround), round);
@@ -353,26 +420,39 @@ internal static class BlankLineLooseRuns
 		ImmutableArray<SyntaxNode> siblings,
 		UnitRange unitRange,
 		ImmutableHashSet<int> loose,
-		ImmutableHashSet<int> asked
+		ImmutableHashSet<int> asked,
+		ImmutableHashSet<int> joined
 	)
 	{
 		ImmutableHashSet<int>.Builder kept = ImmutableHashSet.CreateBuilder<int>();
 
 		foreach (int boundary in loose)
 		{
-			if (!IsTightGap(siblings, unitRange, asked, boundary: boundary - 1) && !IsTightGap(siblings, unitRange, asked, boundary: boundary + 1))
+			if (
+				!IsTightGap(siblings, unitRange, asked, joined, boundary: boundary - 1)
+				&& !IsTightGap(siblings, unitRange, asked, joined, boundary: boundary + 1)
+			)
+			{
 				kept.Add(boundary);
+			}
 		}
 
 		return kept.ToImmutable();
 	}
 
 	/// <summary>Whether the gap at the boundary has no blank line and no rule asks for one.</summary>
-	private static bool IsTightGap(ImmutableArray<SyntaxNode> siblings, UnitRange unitRange, ImmutableHashSet<int> asked, int boundary)
+	private static bool IsTightGap(
+		ImmutableArray<SyntaxNode> siblings,
+		UnitRange unitRange,
+		ImmutableHashSet<int> asked,
+		ImmutableHashSet<int> joined,
+		int boundary
+	)
 	{
+		// A gap a keeper joins is tight once it fixes it, so it reads tight before that fix too.
 		return unitRange.HoldsBoundary(boundary)
 			&& !asked.Contains(boundary)
-			&& !BlankLineGaps.HasBlankLineBetween(siblings[boundary - 1], siblings[boundary]);
+			&& (joined.Contains(boundary) || !BlankLineGaps.HasBlankLineBetween(siblings[boundary - 1], siblings[boundary]));
 	}
 
 	/// <summary>The boundaries where a rule asks for a blank line whatever is gathered.</summary>
@@ -384,16 +464,10 @@ internal static class BlankLineLooseRuns
 		StanzaRule rule,
 		GapOwners gapOwners,
 		ImmutableArray<int> jumps,
-		int guardBoundary
+		int guardBoundary,
+		IEnumerable<BlankLineGrouping.RunBorder> standing
 	)
 	{
-		ImmutableArray<BlankLineGrouping.RunBorder> standing = BlankLineOwnership.ReadGatheredGroupingBorders(
-			container,
-			rule,
-			gapOwners,
-			gathered: null
-		);
-
 		var asked = ReadHeldBoundaries(container, rule, gapOwners, guardBoundary).ToBuilder();
 
 		foreach (BlankLineGrouping.RunBorder border in standing)
@@ -413,6 +487,36 @@ internal static class BlankLineLooseRuns
 		return asked.ToImmutable();
 	}
 
+	/// <summary>Splits the tight borders asked for now into those a fix writes and those held.</summary>
+	/// <remarks>
+	/// A held border waits for another rule's blank line above it, which ends the run that asks for it.
+	/// </remarks>
+	private static (ImmutableHashSet<int> Pending, ImmutableHashSet<int> Waiting) ReadPendingBoundaries(
+		ImmutableArray<SyntaxNode> siblings,
+		ImmutableArray<BlankLineGrouping.RunBorder> standing
+	)
+	{
+		ImmutableHashSet<int>.Builder pending = ImmutableHashSet.CreateBuilder<int>();
+		ImmutableHashSet<int>.Builder waiting = ImmutableHashSet.CreateBuilder<int>();
+
+		ILookup<int, BlankLineGrouping.RunBorder>? asked = null;
+
+		foreach (int boundary in standing.Select(static border => border.Boundary).Distinct())
+		{
+			if (!BlankLineGaps.IsGapMissingBlankLine(siblings[boundary - 1], siblings[boundary]))
+				continue;
+
+			asked ??= standing.ToLookup(static border => border.Boundary);
+
+			if (RequiredBlankLineAnalysis.IsHeldForGapAbove(asked, siblings, boundary))
+				waiting.Add(boundary);
+			else
+				pending.Add(boundary);
+		}
+
+		return (pending.ToImmutable(), waiting.ToImmutable());
+	}
+
 	/// <summary>The boundaries where a rule keeps a blank line, whether the runs stand or are gathered.</summary>
 	/// <remarks>
 	/// The gaps the owning rules keep blank, and the guard gap.
@@ -429,6 +533,8 @@ internal static class BlankLineLooseRuns
 			// The import section rule asks for the blank line below the last import, whatever is gathered below it.
 			if (
 				BlankLineGrouping.IsGapKeptBlank(siblings, boundary, gapOwners, cancellationToken: container.CancellationToken)
+				|| IsReceiverKept(container, rule, boundary)
+				|| IsDependentBindingKept(container, rule, boundary)
 				|| BlankLineOwnership.IsImportSectionGap(
 					context: container.Context,
 					options: container.Options,
@@ -446,6 +552,28 @@ internal static class BlankLineLooseRuns
 			held.Add(guardBoundary);
 
 		return held.ToImmutable();
+	}
+
+	private static bool IsDependentBindingKept(ContainerContext container, StanzaRule rule, int boundary)
+	{
+		return StanzaRuleState.IsDeferralOnAt(
+				scope: container,
+				options: container.Options,
+				rule,
+				target: DiagnosticDescriptors.KeepDependentBindingsTogether,
+				position: container.Siblings[boundary].SpanStart
+			) && BlankLineDependentBindings.GetInner(container).Contains(boundary);
+	}
+
+	private static bool IsReceiverKept(ContainerContext container, StanzaRule rule, int boundary)
+	{
+		return StanzaRuleState.IsDeferralOnAt(
+				scope: container,
+				options: container.Options,
+				rule,
+				target: DiagnosticDescriptors.KeepReceiverGroupTogether,
+				position: container.Siblings[boundary].SpanStart
+			) && BlankLineKeptPairs.Claims(container, boundary, StanzaRules.KeepReceiverGroupTogether);
 	}
 
 	/// <summary>The jumps whose blank line the jump rule asks for, in a container that rule judges.</summary>

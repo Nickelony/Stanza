@@ -14,8 +14,10 @@
 	<ItemGroup>
 		<Compile Include="..\Shared\RepositoryPaths.cs" Link="RepositoryPaths.cs" />
 		<Compile Include="..\Shared\ChildBuild.cs" Link="ChildBuild.cs" />
+		<Compile Include="..\Shared\CaseSensitiveDirectory.cs" Link="CaseSensitiveDirectory.cs" />
 		<Compile Include="..\Shared\ChildProcess.cs" Link="ChildProcess.cs" />
 		<Compile Include="..\Shared\DotnetHost.cs" Link="DotnetHost.cs" />
+		<Compile Include="..\Shared\ExpectedSkip.cs" Link="ExpectedSkip.cs" />
 		<Compile Include="..\Shared\TempDirectory.cs" Link="TempDirectory.cs" />
 		<Compile Include="..\Shared\TestGit.cs" Link="TestGit.cs" />
 	</ItemGroup>

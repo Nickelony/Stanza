@@ -1,15 +1,18 @@
 name: JS
 
-# The plugin and the stylelint config are built, tested and linted from js/ alone, so a change there or to this workflow runs them.
+# The plugin and the stylelint config are built, tested and linted from js/, and the plugin's tests read the C# rule pages of docs/rules,
+# so a change to either directory or to this workflow runs them.
 on:
   push:
     branches: [main]
     paths:
       - 'js/**'
+      - 'docs/rules/**'
       - '.github/workflows/js.yml'
   pull_request:
     paths:
       - 'js/**'
+      - 'docs/rules/**'
       - '.github/workflows/js.yml'
   workflow_dispatch:
 

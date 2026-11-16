@@ -33,7 +33,15 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 	/// <remarks>
 	/// Measured over 20,000 markup files and 10,000 others, a run without it takes twice as long.
 	/// </remarks>
-	private readonly Dictionary<string, ParsedFile?> _files = new(PathComparison.Comparer);
+	private readonly Dictionary<string, ParsedFile?> _files = new(StringComparer.Ordinal);
+
+	/// <summary>The real paths of the files whose problems were reported, so a file warns once.</summary>
+	/// <remarks>
+	/// Each spelling still reads the file, as its sections match the paths below that spelling.
+	/// </remarks>
+	private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
+
+	private readonly MarkupRealPaths _realPaths = new();
 
 	/// <summary>The problems kept for the file being read, the first in line order.</summary>
 	private readonly List<Problem> _problems = [];
@@ -56,7 +64,22 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 	private void AddDropped(string path, int? line, string message) => _dropped.Add(new Problem(Path: path, Line: line, Message: message));
 
 	/// <summary>Reports what the file dropped, then its problems by line, then a count of those left out.</summary>
-	private void ReportProblems()
+	/// <remarks>
+	/// A file another spelling reached first, in case or through a link, has reported them already.
+	/// </remarks>
+	private void ReportProblems(string path)
+	{
+		// The real path reads the file system, so a file with nothing to report skips it.
+		if ((_dropped.Count > 0 || _problemCount > 0) && _reported.Add(_realPaths.GetRealPath(path)))
+			AddWarnings();
+
+		_dropped.Clear();
+		_problems.Clear();
+
+		_problemCount = 0;
+	}
+
+	private void AddWarnings()
 	{
 		foreach (Problem dropped in _dropped)
 			notices.AddWarning(dropped.Message, paths.GetDisplayPath(dropped.Path), dropped.Line);
@@ -71,13 +94,8 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			string displayPath = paths.GetDisplayPath(_problems[0].Path);
 			string count = left == 1 ? "1 more problem, which is" : $"{left} more problems, which are";
 
-			notices.AddWarning($"'{displayPath}' has {count} not reported.", displayPath);
+			notices.AddWarning($"has {count} not reported.", displayPath);
 		}
-
-		_dropped.Clear();
-		_problems.Clear();
-
-		_problemCount = 0;
 	}
 
 	/// <summary>Cuts text a warning quotes to a fixed length, so a hostile file cannot flood the report.</summary>
@@ -99,7 +117,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		if (EditorConfigChain.IsUnset(value) || MarkupKeyCheck.FindProblem(key, value, rawValue) is not { } problem)
 			return;
 
-		AddProblem(path, line, $"'{paths.GetDisplayPath(path)}' sets {ToQuoted(key)} to '{ToQuoted(value)}': {problem}.");
+		AddProblem(path, line, $"sets {ToQuoted(key)} to '{ToQuoted(value)}': {problem}.");
 	}
 
 	public EditorConfigChain GetChain(string filePath)
@@ -162,12 +180,12 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		}
 		catch (Exception exception) when (FileFailures.IsFileOrPathFailure(exception))
 		{
-			AddDropped(path, line: null, $"'{paths.GetDisplayPath(path)}' could not be read ({exception.Message}); its settings were ignored.");
+			AddDropped(path, line: null, $"could not be read ({exception.Message}); its settings were ignored.");
 			return null;
 		}
 		finally
 		{
-			ReportProblems();
+			ReportProblems(path);
 		}
 	}
 
@@ -179,7 +197,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			AddProblem(
 				path,
 				line: headerLine,
-				$"'{paths.GetDisplayPath(path)}' has a section '[{ToQuoted(glob)}]' whose pattern is refused ({ToQuoted(refusal)}); it matches nothing."
+				$"has a section '[{ToQuoted(glob)}]' whose pattern is refused ({ToQuoted(refusal)}); it matches nothing."
 			);
 		}
 
@@ -191,7 +209,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			AddProblem(
 				path,
 				line: headerLine,
-				$"'{paths.GetDisplayPath(path)}' has a section '[{ToQuoted(glob)}]' where a backslash escapes '{glob[escaped]}', so it names that character itself; write a slash to separate directories."
+				$"has a section '[{ToQuoted(glob)}]' where a backslash escapes '{glob[escaped]}', so it names that character itself; write a slash to separate directories."
 			);
 		}
 	}
@@ -252,13 +270,12 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		if (!dropsText)
 			return text[..end];
 
-		string displayPath = paths.GetDisplayPath(path);
 		int lines = CountLines(text.AsSpan(0, end));
 
 		string message =
 			lines == 0
-				? $"'{displayPath}' has a first line longer than {MaxBytes >> 20} MiB; the whole file was ignored."
-				: $"'{displayPath}' is larger than {MaxBytes >> 20} MiB; everything after its line {lines} was ignored.";
+				? $"has a first line longer than {MaxBytes >> 20} MiB; the whole file was ignored."
+				: $"is larger than {MaxBytes >> 20} MiB; everything after its line {lines} was ignored.";
 
 		AddDropped(path, line: null, message);
 
@@ -292,11 +309,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		if (!IsSectionHeader(header))
 		{
 			// Not a header, so the keys below it do not join the section above.
-			AddProblem(
-				path,
-				lineNumber,
-				$"'{paths.GetDisplayPath(path)}' has the line '{ToQuoted(line)}', which is not a section header; it was ignored."
-			);
+			AddProblem(path, lineNumber, $"has the line '{ToQuoted(line)}', which is not a section header; it was ignored.");
 
 			builder.StartSection(glob: null);
 
@@ -305,12 +318,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 
 		if (builder.SectionCount >= MaxSections)
 		{
-			AddDropped(
-				path,
-				lineNumber,
-				$"'{paths.GetDisplayPath(path)}' has more than {MaxSections} sections; the lines from here on were ignored."
-			);
-
+			AddDropped(path, lineNumber, $"has more than {MaxSections} sections; the lines from here on were ignored.");
 			return false;
 		}
 
@@ -332,12 +340,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		{
 			// Reported rather than dropped in silence:
 			// a mistyped key would look like one the tool never reads.
-			AddProblem(
-				path,
-				lineNumber,
-				$"'{paths.GetDisplayPath(path)}' has the line '{ToQuoted(line)}', which is not a key with a value; it was ignored."
-			);
-
+			AddProblem(path, lineNumber, $"has the line '{ToQuoted(line)}', which is not a key with a value; it was ignored.");
 			return;
 		}
 
@@ -356,7 +359,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 				AddProblem(
 					path,
 					lineNumber,
-					$"'{paths.GetDisplayPath(path)}' sets root to '{ToQuoted(value)}': {OptionValues.Boolean.DescribeNeither()}, so the search for a parent .editorconfig continues."
+					$"sets root to '{ToQuoted(value)}': {OptionValues.Boolean.DescribeNeither()}, so the search for a parent .editorconfig continues."
 				);
 			}
 

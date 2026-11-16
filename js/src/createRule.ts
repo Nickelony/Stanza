@@ -3,8 +3,9 @@ import type { Rule } from 'eslint';
 
 import type { StanzaRule } from './stanzaRule.ts';
 
+import type { OwnedGap } from './analysis/claimTypes.ts';
 import type { RuleName } from './analysis/ruleNames.ts';
-import type { OwnedGap, Session } from './analysis/session.ts';
+import type { Session } from './analysis/session.ts';
 
 interface RuleDefinition<Options extends readonly unknown[], MessageId extends string> {
 	readonly name: string;
@@ -72,17 +73,26 @@ export function createRule<Options extends readonly unknown[], MessageId extends
 	};
 }
 
-/** Creates a listener that reports each gap the shared analysis gives the rule, at the unit below the gap. */
+/**
+ * Creates a listener that reports each gap the shared analysis gives the rule, at the unit below the gap.
+ * With `silencedMessageId`, a gap where a directive silences the rule is reported at the directive with that message and no fix.
+ */
 export function createOwnedGapListener<MessageId extends string, Options extends readonly unknown[]>(
 	context: Readonly<TSESLint.RuleContext<MessageId, Options>>,
 	session: Session,
 	name: RuleName,
 	messageId: MessageId,
 	createFix: (owned: OwnedGap) => TSESLint.ReportFixFunction | null,
+	silencedMessageId?: MessageId,
 ): TSESLint.RuleListener {
 	return {
 		Program() {
 			for (const owned of session.getOwnedGaps(name)) {
+				if (silencedMessageId !== undefined && owned.silencedAt !== undefined) {
+					context.report({ loc: owned.silencedAt, messageId: silencedMessageId });
+					continue;
+				}
+
 				context.report({ node: owned.next.node, messageId, fix: createFix(owned) });
 			}
 		},

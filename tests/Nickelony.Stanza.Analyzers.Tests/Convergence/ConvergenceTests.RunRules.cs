@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -98,8 +99,18 @@ public sealed partial class ConvergenceTests
 		);
 	}
 
+	// The sources below hold no yield and no local function, so the rules of those kinds would only repeat each state.
+	private static readonly DiagnosticDescriptor[] s_statementRunRules =
+	[
+		.. TestRuleSets.RunRules.Except([
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+		]),
+	];
+
 	// Each run rule on or off, the await rule among them, so every state of the kinds an await can take writes one text.
 	[TestMethod]
+	[Timeout(RoslynTestHarness.RunRuleMatrixTimeout)]
 	public async Task AwaitRunsSettleOnOneTextInEveryStateOfTheRunRules()
 	{
 		const string source = """
@@ -133,10 +144,7 @@ public sealed partial class ConvergenceTests
 			}
 			""";
 
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
-			source,
-			toggled: TestRuleSets.RunRules
-		);
+		await RoslynTestHarness.AssertEveryStateSettlesAsync(source, toggled: s_statementRunRules);
 	}
 
 	private static readonly Dictionary<string, string> s_splitOptions = new()
@@ -210,7 +218,7 @@ public sealed partial class ConvergenceTests
 
 		await RoslynTestHarness.AssertEveryStateSettlesAsync(
 			source,
-			toggled: TestRuleSets.RunRules,
+			toggled: s_statementRunRules,
 			analyzers: s_runRuleAnalyzers,
 			analyzerConfigOptions: s_splitOptions
 		);
@@ -467,7 +475,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"a commented field assignment is set apart by ZA0012 and the property run by the split",
+			"a commented field assignment is set apart by ZA0016 and the property run by the split",
 
 			new[]
 			{
@@ -515,7 +523,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"a run of subscriptions between split runs is ZA0007's at both ends",
+			"a run of subscriptions between split runs is ZA0008's at both ends",
 
 			new[]
 			{

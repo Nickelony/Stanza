@@ -2,6 +2,7 @@
 # The levels run minimal, moderate, strong, and each holds the rules of the level before it.
 # An opt-in rule is in no level, so it reports only where its own line enables it.
 # A markup rule has no row, because only its own severity line enables it, the line stanza-markup reads too.
+# A configuration check, a rule of ZA11xx, has no row either: it is outside the levels, so each level leaves it at its own warning.
 # A third column says what the csharpier formatter does to the rule at the strong level: csharpier-off or csharpier-on.
 # PresetGuardTests fails when a file under build/presets differs from what this table writes;
 # run it with STANZA_WRITE_PRESETS=1 to write them.
@@ -15,20 +16,32 @@ ZA0006 strong
 ZA0007 strong
 ZA0008 strong
 ZA0009 strong
-ZA0010 strong
+ZA0010 opt-in
 ZA0011 strong
-ZA0012 strong   csharpier-off
-ZA0013 moderate
+ZA0012 opt-in
+ZA0013 strong
 ZA0014 strong
-ZA0015 minimal
-ZA0016 strong
-ZA0017 minimal
-ZA0051 strong
+ZA0015 strong
+ZA0016 strong   csharpier-off
+ZA0017 moderate
+ZA0018 strong
+ZA0019 minimal
+ZA0020 strong
+ZA0021 minimal
+ZA0051 minimal
 ZA0052 strong
 ZA0053 strong
-ZA0054 opt-in
+ZA0054 strong
 ZA0055 opt-in
-ZA0056 minimal
+ZA0056 opt-in
+ZA0057 opt-in
+ZA0058 opt-in
+ZA0059 opt-in
+ZA0060 opt-in
+ZA0061 opt-in
+ZA0062 opt-in
+ZA0063 opt-in
+ZA0064 opt-in
 ZA0101 opt-in
 ZA0102 minimal
 ZA0103 minimal
@@ -59,8 +72,9 @@ ZA0201 opt-in
 ZA0202 minimal
 ZA0203 minimal
 ZA0204 minimal
-ZA0205 moderate
-ZA0206 strong
+ZA0205 minimal
+ZA0206 moderate
+ZA0207 strong
 ZA0301 moderate
 ZA0302 strong
 ZA0303 strong
@@ -70,9 +84,11 @@ ZA0306 strong
 ZA0307 opt-in
 ZA0401 minimal
 ZA0402 moderate
-ZA0403 strong
-ZA0404 strong
-ZA0405 moderate
+ZA0403 moderate
+ZA0404 moderate
+ZA0405 strong
+ZA0406 strong
+ZA0407 moderate
 ZA0501 strong
 ZA0502 strong
 ZA0503 strong

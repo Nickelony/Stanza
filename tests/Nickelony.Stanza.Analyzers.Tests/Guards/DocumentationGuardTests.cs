@@ -48,26 +48,44 @@ public sealed partial class DocumentationGuardTests
 			.. from file in MarkdownScan.Files(root, s_unwrappedFiles)
 			from line in MarkdownScan.ProseLines(File.ReadLines(file))
 			where !line.Text.StartsWith('|')
-			select (
-				$"{MarkdownScan.Relative(root, file)}:{line.Number}",
-				LinkTarget().Replace(line.Text, "]").Length
-			),
+			select ($"{MarkdownScan.Relative(root, file)}:{line.Number}", MeasureLine(line.Text)),
 		];
 
 		Assert.IsNotEmpty(lines, "No Markdown line was read, so no ceiling was checked.");
 
-		string[] violations =
-		[
-			.. from line in lines
-			where line.Width > ceiling
-			select $"{line.Place}: {line.Width} columns, limit {ceiling}",
-		];
+		string[] violations = FindWideLines(lines, ceiling);
 
 		GuardAssert.None(
 			violations,
 			"Markdown lines pass the wrap ceiling of STYLEGUIDE.md",
 			closing: "Break each line at a comma or a conjunction."
 		);
+	}
+
+	[TestMethod]
+	public void AProseLineWiderThanTheCeilingIsFoundAndItsLinkTargetsAreNotCounted()
+	{
+		string linked = new string('a', 30) + " [text](" + new string('b', 200) + ")";
+
+		string[] violations = FindWideLines(
+			[("page.md:1", MeasureLine(linked)), ("page.md:2", MeasureLine(new string('a', 120)))],
+			ceiling: 100
+		);
+
+		Assert.ContainsSingle(violations);
+		Assert.StartsWith("page.md:2: 120 columns", violations[0]);
+	}
+
+	private static int MeasureLine(string text) => LinkTarget().Replace(text, "]").Length;
+
+	private static string[] FindWideLines(IEnumerable<(string Place, int Width)> lines, int ceiling)
+	{
+		return
+		[
+			.. from line in lines
+			where line.Width > ceiling
+			select $"{line.Place}: {line.Width} columns, limit {ceiling}",
+		];
 	}
 
 	[TestMethod]
@@ -147,12 +165,30 @@ public sealed partial class DocumentationGuardTests
 	}
 
 	[TestMethod]
+	public void ACodeFenceTheSiteWouldNotSplitIsFound()
+	{
+		Assert.IsEmpty(FindFenceProblems(["```csharp", "code", "```"]));
+
+		string[] problems =
+		[
+			.. FindFenceProblems(
+				["```csharp", "code", "```", "  ```", "text", "``` csharp", "```csharp", "unclosed"]
+			),
+		];
+
+		Assert.HasCount(3, problems);
+		Assert.StartsWith("4:", problems[0]);
+		Assert.StartsWith("6:", problems[1]);
+		Assert.Contains("never closed", problems[2]);
+	}
+
+	[TestMethod]
 	public void SourceDocCommentsStayWithinShape()
 	{
 		int ceiling = ReadCeiling(XmlDocBlockCeiling(), name: "XML doc block");
 		SyntaxKind kind = SyntaxKind.SingleLineDocumentationCommentTrivia;
 
-		string[] violations = FindLongRuns(kind, marker: "///", ceiling);
+		string[] violations = FindLongRuns(files: SourceFiles(), kind, marker: "///", ceiling);
 
 		AssertWithinShape(violations, "Source documentation comments");
 	}
@@ -163,16 +199,21 @@ public sealed partial class DocumentationGuardTests
 		int ceiling = ReadCeiling(InlineCommentCeiling(), name: "inline comment run");
 		SyntaxKind kind = SyntaxKind.SingleLineCommentTrivia;
 
-		string[] violations = FindLongRuns(kind, marker: "//", ceiling);
+		string[] violations = FindLongRuns(files: SourceFiles(), kind, marker: "//", ceiling);
 
 		AssertWithinShape(violations, "Inline comment runs");
 	}
 
-	private static string[] FindLongRuns(SyntaxKind kind, string marker, int ceiling)
+	private static string[] FindLongRuns(
+		IEnumerable<string> files,
+		SyntaxKind kind,
+		string marker,
+		int ceiling
+	)
 	{
 		(string File, (int First, int Length) Run)[] runs =
 		[
-			.. from file in SourceFiles()
+			.. from file in files
 			from run in LineRuns(CommentLines(file, kind))
 			select (file, run),
 		];
@@ -185,6 +226,35 @@ public sealed partial class DocumentationGuardTests
 			where entry.Run.Length > ceiling
 			select $"{RepoPath(entry.File)}: {entry.Run.Length}-line {marker} run at {entry.Run.First}, limit {ceiling}",
 		];
+	}
+
+	[TestMethod]
+	public void ACommentRunPastTheCeilingIsFoundInASourceFile()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		string file = directory.Write(
+			"Sample.cs",
+			"/// a\n/// b\n/// c\n/// d\nclass A;\n// e\n// f\nclass B;\n"
+		);
+
+		string[] doc = FindLongRuns(
+			files: [file],
+			kind: SyntaxKind.SingleLineDocumentationCommentTrivia,
+			marker: "///",
+			ceiling: 3
+		);
+
+		string[] inline = FindLongRuns(
+			files: [file],
+			kind: SyntaxKind.SingleLineCommentTrivia,
+			marker: "//",
+			ceiling: 3
+		);
+
+		Assert.ContainsSingle(doc);
+		Assert.Contains("4-line /// run at 1", doc[0]);
+		Assert.IsEmpty(inline);
 	}
 
 	private static int ReadCeiling(Regex pattern, string name)

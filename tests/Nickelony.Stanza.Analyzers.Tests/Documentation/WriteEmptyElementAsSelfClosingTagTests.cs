@@ -291,6 +291,49 @@ public sealed class WriteEmptyElementAsSelfClosingTagTests
 		Assert.IsEmpty(result.Diagnostics, "A wrapped start tag is line structure.");
 	}
 
+	// The compiler indents each line of the value after the first, so the tag on one line would change the value.
+	[TestMethod]
+	public async Task AnEmptyElementWhoseAttributeValueSpansLinesIsLeftAlone()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <summary>Binds the <c x="a>b
+				/// c"></c> options.</summary>
+				internal int Bind() => 1;
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<WriteEmptyElementAsSelfClosingTagAnalyzer>(
+				source,
+				EmptyElementRuleOnly
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task AnEmptyElementWrappedAfterABracketInAValueIsLeftAlone()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <summary>Binds the <c x="a>b"
+				///     y="c"></c> options.</summary>
+				internal int Bind() => 1;
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<WriteEmptyElementAsSelfClosingTagAnalyzer>(
+				source,
+				EmptyElementRuleOnly
+			);
+
+		Assert.IsEmpty(result.Diagnostics, "A wrapped start tag is line structure.");
+	}
+
 	[TestMethod]
 	public async Task ABulkSeverityLeavesTheSlashToTheRulesOwnKey()
 	{

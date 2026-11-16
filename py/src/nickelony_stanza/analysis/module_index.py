@@ -16,7 +16,9 @@ A top-level name that the roots and the standard library both define is unreadab
 because the interpreter's startup may have loaded the standard one first.
 A module of another source that a root shadows is read from the root.
 
-One index serves the files of one process, such as a flake8 worker.
+One index serves the files of one run: a command, a call of the API, the calls that pass one `Projects`,
+or a flake8 worker process. The indexes of other roots in the run share each file they read from disk,
+so a file is parsed once however many roots read it, and the run reads it as it stood when first read.
 A file the engine checks takes its tree from the index when the index holds the same text, so the file is parsed once.
 A file the engine passes with text that differs from the disk replaces the disk version for the rest of the run,
 and clears every cache built from the old version.
@@ -30,12 +32,14 @@ from __future__ import annotations
 import ast
 import hashlib
 import importlib.machinery
+import io
 import os
 import sys
 import tokenize
 import warnings
 from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -54,15 +58,20 @@ from nickelony_stanza.paths import is_broad_directory, is_skipped_directory
 
 LocatedStatus = Literal["source", "namespace", "unreadable", "missing", "shadowed"]
 
+# The suffixes of the files Python loads a module from, and the files that mark a project root.
 _EXTENSION_SUFFIXES = tuple(importlib.machinery.EXTENSION_SUFFIXES)
 _SOURCE_SUFFIXES = tuple(importlib.machinery.SOURCE_SUFFIXES)
 _BYTECODE_SUFFIXES = tuple(importlib.machinery.BYTECODE_SUFFIXES)
 _ROOT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg")
 
 # The caps on the project scan, past which the checks that need every project module refuse a call.
-# A parsed module holds about 40 times its source in memory: the 1,770 files and 35 MB of the standard library,
-# tests included, hold 1.3 GB. The caps keep a scan near 2.5 GB, and take a project the size of Django whole.
+# They keep a scan of typical source near 2.5 GB and of dense generated source near 5.5 GB,
+# and take a project the size of Django whole.
 MAX_PROJECT_FILES = 20_000
+
+# A parsed and scanned module holds 35 to 85 times its source in memory, more for short dense lines.
+# The 1,750 files and 34 MB of the standard library, tests included, hold 1.3 GB, about 37 times,
+# and generated modules of short classes and calls hold about 84 times.
 MAX_PROJECT_BYTES = 64_000_000
 
 # How the project scan reads a root: the whole tree, its own files and the regular packages it holds, or its own files.
@@ -82,16 +91,10 @@ class Located:
 
 
 @dataclass(eq=False)
-class ModuleInfo:
-    """A parsed module with its namespace; a namespace package has an empty tree and no path."""
+class ParsedModule:
+    """A parsed file and what one walk of its tree finds, which every index that reads the file shares."""
 
-    name: str
-    path: Path | None
-    source: Source
-    is_package: bool
-    search: tuple[Path, ...]
     tree: ast.Module
-    stub: bool
     digest: str
     _namespace: Namespace | None = field(default=None, repr=False)
     _scan: ModuleScan | None = field(default=None, repr=False)
@@ -115,21 +118,6 @@ class ModuleInfo:
         return self._scan
 
     @property
-    def stored_attributes(self) -> frozenset[str]:
-        """The attribute names the module assigns or deletes."""
-        return self.scan.stored_attributes
-
-    @property
-    def patched_attributes(self) -> frozenset[str]:
-        """The attribute names the module replaces on a module or a class it imports."""
-        return self.scan.patched_attributes
-
-    @property
-    def class_sites(self) -> tuple[ClassSite, ...]:
-        """The `class` statements of the module, nested ones included."""
-        return self.scan.classes
-
-    @property
     def scopes(self) -> ScopeTable:
         """The scope table of the module, computed once; a module that is only scanned needs it for nested classes."""
         if self._scopes is None:
@@ -147,6 +135,116 @@ class ModuleInfo:
             self._module_scope = Scope("module", self.tree, None, None)
 
         return self._module_scope
+
+
+class ParsedFiles:
+    """
+    The files of one run read from disk and parsed, so that every index of the run shares each parse.
+
+    Indexes of other roots name a module differently and resolve its imports differently,
+    but they read the same tree, and the walks of that tree give the same answer.
+    """
+
+    def __init__(self) -> None:
+        self._files: dict[Path, ParsedModule | None] = {}
+
+        # The files whose read failed, as against the ones that do not decode or parse.
+        self._unreadable: set[Path] = set()
+
+    def get(self, path: Path) -> ParsedModule | None:
+        """Gets a file read and parsed once, or gives None when it cannot be read, decoded or parsed."""
+        if path not in self._files:
+            try:
+                text = decode_source(path)
+            except OSError:
+                text = None
+                self._unreadable.add(path)
+
+            tree = None if text is None else parse_source(text, path)
+
+            self._files[path] = None if text is None or tree is None else ParsedModule(tree, digest_of(text))
+
+        return self._files[path]
+
+    def is_unreadable(self, path: Path) -> bool:
+        """Tells whether reading a file failed, rather than decoding or parsing it."""
+        return path in self._unreadable
+
+    def find(self, path: Path) -> ParsedModule | None:
+        """Gives the parse of a file an index has read, without reading it."""
+        return self._files.get(path)
+
+    def keep(self, path: Path, parsed: ParsedModule) -> ParsedModule:
+        """Offers a parse of the text a file holds on disk, and gives the one the run keeps for it."""
+        return self._files.setdefault(path, parsed) or parsed
+
+
+@dataclass(eq=False)
+class ModuleInfo:
+    """A parsed module with its name and the place it was found; a namespace package has an empty tree and no path."""
+
+    name: str
+    path: Path | None
+    source: Source
+    is_package: bool
+    search: tuple[Path, ...]
+    parsed: ParsedModule
+    stub: bool
+
+    @property
+    def tree(self) -> ast.Module:
+        """The syntax tree of the module."""
+        return self.parsed.tree
+
+    @property
+    def digest(self) -> str:
+        """The hash of the text the tree was parsed from."""
+        return self.parsed.digest
+
+    @property
+    def namespace(self) -> Namespace:
+        """The names the module binds."""
+        return self.parsed.namespace
+
+    @property
+    def scan(self) -> ModuleScan:
+        """What one walk of the tree finds."""
+        return self.parsed.scan
+
+    @property
+    def stored_attributes(self) -> frozenset[str]:
+        """The attribute names the module assigns or deletes."""
+        return self.scan.stored_attributes
+
+    @property
+    def patched_attributes(self) -> frozenset[str]:
+        """The attribute names the module replaces on a module or a class it imports."""
+        return self.scan.patched_attributes
+
+    @property
+    def rewrites_namespace(self) -> bool:
+        """Tells whether the module may bind or rebind a name of its own without a statement that binds it."""
+        return self.scan.rewrites_namespace
+
+    @property
+    def replaced_signatures(self) -> frozenset[str]:
+        """The last names of the functions the module gives another code object, or every function."""
+        return self.scan.replaced_signatures
+
+    @property
+    def class_sites(self) -> tuple[ClassSite, ...]:
+        """The `class` statements of the module, nested ones included."""
+        return self.scan.classes
+
+    @property
+    def scopes(self) -> ScopeTable:
+        """The scope table of the module."""
+        return self.parsed.scopes
+
+    @property
+    def module_scope(self) -> Scope:
+        """The scope of the module itself."""
+        return self.parsed.module_scope
 
     @property
     def assigns_path(self) -> bool:
@@ -166,14 +264,22 @@ def digest_of(text: str) -> str:
 
 
 def read_source(path: Path) -> str | None:
-    """Reads a source file in the encoding its cookie declares, or None when it cannot be read."""
+    """Reads a source file in the encoding its cookie declares, or None when it cannot be read or decoded."""
     try:
-        with path.open("rb") as stream:
-            encoding, _ = tokenize.detect_encoding(stream.readline)
-            stream.seek(0)
+        return decode_source(path)
+    except OSError:
+        return None
 
-            return stream.read().decode(encoding)
-    except (OSError, SyntaxError, UnicodeDecodeError, LookupError):
+
+def decode_source(path: Path) -> str | None:
+    """Reads a source file as its cookie declares, or None when it cannot decode it; a failed read raises `OSError`."""
+    with path.open("rb") as stream:
+        data = stream.read()
+
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+        return data.decode(encoding)
+    except (SyntaxError, UnicodeDecodeError, LookupError):
         return None
 
 
@@ -305,25 +411,37 @@ def _is_under(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def _default_search() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
-    base = normalize(Path(sys.base_prefix))
+@cache
+def _default_search(
+    path: tuple[str, ...], base_prefix: str, working_directory: str
+) -> tuple[tuple[Path, ...], tuple[Path, ...], frozenset[Path]]:
+    """
+    Splits the directories of `sys.path` into the standard library and the installed packages,
+    and names the entries that are files, such as a zip archive.
+
+    The split is kept for the process for each `sys.path` and working directory, which a relative entry reads,
+    so a run of the API does not read the environment again.
+    """
+    base = normalize(Path(base_prefix))
 
     stdlib: list[Path] = []
     installed: list[Path] = []
 
-    for entry in sys.path:
+    for entry in path:
         if not entry:
             continue
 
-        path = normalize(Path(entry))
-        is_site = any(part in ("site-packages", "dist-packages") for part in path.parts)
+        directory = normalize(Path(entry))
+        is_site = any(part in ("site-packages", "dist-packages") for part in directory.parts)
 
-        if _is_under(path, base) and not is_site:
-            stdlib.append(path)
+        if _is_under(directory, base) and not is_site:
+            stdlib.append(directory)
         else:
-            installed.append(path)
+            installed.append(directory)
 
-    return tuple(stdlib), tuple(installed)
+    archives = frozenset(entry for entry in (*stdlib, *installed) if entry.is_file())
+
+    return tuple(stdlib), tuple(installed), archives
 
 
 class SourceIndex:
@@ -340,16 +458,26 @@ class SourceIndex:
         stdlib: Sequence[Path] | None = None,
         installed: Sequence[Path] | None = None,
         configured: bool = False,
+        parsed: ParsedFiles | None = None,
     ) -> None:
-        default_stdlib, default_installed = _default_search() if stdlib is None or installed is None else ((), ())
+        default_stdlib: tuple[Path, ...] = ()
+        default_installed: tuple[Path, ...] = ()
+
+        default_archives: frozenset[Path] = frozenset()
+
+        if stdlib is None or installed is None:
+            default_stdlib, default_installed, default_archives = _default_search(
+                tuple(sys.path), sys.base_prefix, os.getcwd()
+            )
 
         self.roots = tuple(dict.fromkeys(normalize(root) for root in roots if Path(root).is_dir()))
 
         # True when the configuration names the roots, so the project scan reads each as a whole tree.
         self.configured = configured
 
-        stdlib_entries = tuple(normalize(path) for path in (default_stdlib if stdlib is None else stdlib))
-        installed_entries = tuple(normalize(path) for path in (default_installed if installed is None else installed))
+        stdlib_entries = default_stdlib if stdlib is None else tuple(normalize(path) for path in stdlib)
+        installed_entries = default_installed if installed is None else tuple(normalize(path) for path in installed)
+        defaults = frozenset((*default_stdlib, *default_installed))
 
         self._entries: tuple[tuple[Path, Source], ...] = tuple(
             dict.fromkeys(
@@ -360,17 +488,23 @@ class SourceIndex:
             )
         )
 
-        self._archives = frozenset(entry for entry, _ in self._entries if entry.is_file())
+        self._archives = frozenset(
+            entry for entry, _ in self._entries if (entry in default_archives if entry in defaults else entry.is_file())
+        )
+
         self._listings: dict[Path, frozenset[str] | None] = {}
         self._located: dict[str, Located] = {}
         self._by_path: dict[Path, ModuleInfo | None] = {}
         self._overlay: dict[Path, ModuleInfo] = {}
 
+        # The files read from disk, which the indexes of other roots in the same run share.
+        self._parsed = ParsedFiles() if parsed is None else parsed
+
         # The digests of the texts each path read as the version it holds, because they differ from it only by names.
         self._equivalent: dict[Path, set[str]] = {}
         self._namespaces: dict[str, ModuleInfo] = {}
         self._project: tuple[ModuleInfo, ...] | None = None
-        self._project_complete = True
+        self._scan_gap: Reason | None = None
         self._memo: dict[str, dict[Hashable, Any]] = {}
 
     def memo(self, table: str) -> dict[Hashable, Any]:
@@ -412,11 +546,23 @@ class SourceIndex:
         return not any(_is_under(located.path, entry) for entry, source in self._entries if source == "stdlib")
 
     def held_module(self, path: Path, text: str) -> ModuleInfo | None:
-        """Gives the module the index holds for a file when its text is the one given, so a caller shares its tree."""
+        """
+        Gives the module the index holds for a file when its text is the one given, so a caller shares its tree.
+
+        The module may be built from the parse another index of the run made of the same file.
+        """
         key = normalize(path)
         held = self._overlay.get(key) or self._by_path.get(key)
+        digest = digest_of(text)
 
-        return held if held is not None and held.digest == digest_of(text) else None
+        if held is None and key not in self._by_path:
+            parsed = self._parsed.find(key)
+
+            if parsed is not None and parsed.digest == digest:
+                name, is_package = self.module_name_for(key)
+                held = self._by_path[key] = self._build(name, key, "project", is_package, parsed)
+
+        return held if held is not None and held.digest == digest else None
 
     def adopt(self, path: Path, text: str, tree: ast.Module, digest: str | None = None) -> ModuleInfo:
         """Reads the file a rule analyzes from the engine's text and tree, which wins over the disk for its path."""
@@ -442,13 +588,15 @@ class SourceIndex:
             return held
 
         name, is_package = self.module_name_for(key)
-        info = self._build(name, key, "project", is_package, tree, digest)
+        info = self._build(name, key, "project", is_package, ParsedModule(tree, digest))
 
         if key not in self._by_path:
             disk = read_source(key)
 
             if disk is not None and digest_of(disk) == digest:
+                info.parsed = self._parsed.keep(key, info.parsed)
                 self._by_path[key] = info
+
                 self._drop_overlay(key)
 
                 return info
@@ -487,12 +635,10 @@ class SourceIndex:
         info = self._namespaces.get(name)
 
         if info is None:
-            tree = ast.Module(body=[], type_ignores=[])
+            parsed = ParsedModule(ast.Module(body=[], type_ignores=[]), "", _namespace=Namespace())
             assert located.source is not None
 
-            info = ModuleInfo(
-                name, None, located.source, True, located.search, tree, located.stub, "", _namespace=Namespace()
-            )
+            info = ModuleInfo(name, None, located.source, True, located.search, parsed, located.stub)
 
             self._namespaces[name] = info
 
@@ -517,12 +663,8 @@ class SourceIndex:
         if path in self._by_path:
             return None
 
-        text = read_source(path)
-        tree = None if text is None else parse_source(text, path)
-
-        info = (
-            None if text is None or tree is None else self._build(name, path, source, is_package, tree, digest_of(text))
-        )
+        parsed = self._parsed.get(path)
+        info = None if parsed is None else self._build(name, path, source, is_package, parsed)
 
         if info is not None:
             info.stub = stub
@@ -531,11 +673,9 @@ class SourceIndex:
         self._by_path[path] = info
         return info
 
-    def _build(
-        self, name: str, path: Path, source: Source, is_package: bool, tree: ast.Module, digest: str
-    ) -> ModuleInfo:
+    def _build(self, name: str, path: Path, source: Source, is_package: bool, parsed: ParsedModule) -> ModuleInfo:
         search = (path.parent,) if is_package else ()
-        return ModuleInfo(name, path, source, is_package, search, tree, False, digest)
+        return ModuleInfo(name, path, source, is_package, search, parsed, False)
 
     def locate(self, name: str) -> Located:
         """Finds where a dotted module name lives, as the import system would, without importing anything."""
@@ -682,46 +822,58 @@ class SourceIndex:
         return listing
 
     @property
-    def passed_caps(self) -> bool:
-        """Tells whether a project scan already run stopped at the caps, without running one."""
-        return not self._project_complete
+    def scan_gap(self) -> Reason | None:
+        """Tells why a project scan already run left modules out, without running one, or None when it read them all."""
+        return self._scan_gap
 
     @property
-    def is_project_complete(self) -> bool:
-        """Tells whether the project scan read every source file of the roots, as it does unless they pass the caps."""
+    def project_gap(self) -> Reason | None:
+        """
+        Tells why the project scan leaves modules out, or None when it reads every source file of the roots.
+
+        The reason is `SCAN_TOO_LARGE` when the roots pass the caps,
+        and `SCAN_INCOMPLETE` when a directory the scan descends into, or a source file, cannot be read.
+        """
         self.project_modules()
-        return self._project_complete
+        return self._scan_gap
 
     def project_modules(self) -> tuple[ModuleInfo, ...]:
         """
-        Parses every source file of the roots once, or none when the project passes the caps.
+        Parses every source file of the roots once, or none when the scan leaves a module out, as `project_gap` says.
 
         A root backed by a project file is read as a whole tree. Any other root is read flat, with the regular packages
         it holds, and a root too broad to read, such as the home directory, is read flat alone.
+        A file that reads but does not decode or parse is left out, as the interpreter could not import it either.
         """
         if self._project is not None:
             return self._project
 
-        paths = self._collect_project_paths()
-        self._project_complete = paths is not None
+        paths, self._scan_gap = self._collect_project_paths()
         modules: list[ModuleInfo] = []
 
-        for path in paths or ():
+        for path in paths:
             name, is_package = self.module_name_for(path)
             info = self._at_path(path, name, "project", is_package, False, (path.parent,) if is_package else ())
 
             if info is not None:
                 modules.append(info)
+            elif self._parsed.is_unreadable(path):
+                self._scan_gap = Reason.SCAN_INCOMPLETE
+                break
 
-        if paths is not None:
+        if self._scan_gap is None:
             seen = set(paths)
             modules.extend(overlay for path, overlay in self._overlay.items() if path not in seen)
 
-        self._project = tuple(modules)
+        self._project = () if self._scan_gap is not None else tuple(modules)
         return self._project
 
-    def _collect_project_paths(self) -> list[Path] | None:
-        """Lists the source files the project scan reads, or None when they pass `MAX_PROJECT_FILES` or the byte cap."""
+    def _collect_project_paths(self) -> tuple[list[Path], Reason | None]:
+        """
+        Lists the source files the project scan reads, or none with the reason it stops:
+        `SCAN_TOO_LARGE` past `MAX_PROJECT_FILES` or the byte cap,
+        and `SCAN_INCOMPLETE` when a directory it descends into, or an entry of one, cannot be read.
+        """
         found: dict[Path, None] = {}
         visited: set[tuple[int, int]] = set()
         size = 0
@@ -737,7 +889,7 @@ class SourceIndex:
                     status = os.stat(directory)
                     entries = sorted(os.scandir(directory), key=lambda entry: entry.name)
                 except OSError:
-                    continue
+                    return [], Reason.SCAN_INCOMPLETE
 
                 # A junction or a hard link can lead back to a directory read already.
                 if (status.st_dev, status.st_ino) in visited and status.st_ino:
@@ -764,11 +916,11 @@ class SourceIndex:
                                 found[path] = None
                                 size += entry.stat().st_size
                     except OSError:
-                        continue
+                        return [], Reason.SCAN_INCOMPLETE
 
                     if len(found) > MAX_PROJECT_FILES or size > MAX_PROJECT_BYTES:
-                        return None
+                        return [], Reason.SCAN_TOO_LARGE
 
                 stack.extend(reversed(children))
 
-        return list(found)
+        return list(found), None

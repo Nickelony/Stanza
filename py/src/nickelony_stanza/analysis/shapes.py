@@ -77,6 +77,9 @@ class Reason(enum.Enum):
     # The project holds more files or source than the scan reads, so no project-wide check can clear the call.
     SCAN_TOO_LARGE = "scan_too_large"
 
+    # The scan could not read a project directory or source file, so no project-wide check can clear the call.
+    SCAN_INCOMPLETE = "scan_incomplete"
+
 
 @dataclass(frozen=True)
 class Skipped:

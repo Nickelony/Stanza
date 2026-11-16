@@ -1,6 +1,7 @@
 # Architecture
 
-The repository holds the C# analyzers, the `stanza-markup` and `stanza-format` tools, and the markup engine they share.
+The repository holds the C# analyzers, the `stanza-markup` and `stanza-format` tools,
+and the markup engine that the analyzers and `stanza-markup` share.
 This page maps which code does what, for a contributor who changes a rule or a tool.
 
 ## Projects
@@ -21,7 +22,7 @@ This page maps which code does what, for a contributor who changes a rule or a t
 - `src/Nickelony.Stanza.Markup` holds the `stanza-markup` command line.
   `Cli/` holds the commands and reports, `Collection/` the file collection,
   `Configuration/` the `.editorconfig` reading and the profiles, and `Notices/` the reported problems.
-  `Paths/` holds the glob matching and report paths, and `Files/` the file input and output.
+  `Paths/` holds the glob matching, the report paths and the real path a spelling names, and `Files/` the file input and output.
 - `src/Nickelony.Stanza.Format` holds the `stanza-format` command line, where `FormatPlanner` plans the steps of a run and `FormatRunner` runs them.
   `Planning/` turns the options and the repository's facts into the steps, `Running/` reads the facts and runs the steps,
   and `Cli/` reads the command line and drives a run.
@@ -52,17 +53,18 @@ This page maps which code does what, for a contributor who changes a rule or a t
 
 | Rule IDs | Directory | Fix provider |
 | --- | --- | --- |
-| `ZA0001`-`ZA0017`, `ZA0051`-`ZA0056`, `ZA0101`-`ZA0173`, `ZA0201`-`ZA0203` | `BlankLines/` | `BlankLineCodeFixProvider` |
+| `ZA0001`-`ZA0021`, `ZA0051`-`ZA0064`, `ZA0101`-`ZA0173`, `ZA0201`-`ZA0204` | `BlankLines/` | `BlankLineCodeFixProvider` |
 | `ZA0198`-`ZA0199` | `Commas/` | `CommaCodeFixProvider` |
-| `ZA0204`-`ZA0206`, `ZA0601`-`ZA0602` | `Braces/` | `BraceCodeFixProvider` |
+| `ZA0205`-`ZA0207`, `ZA0601`-`ZA0602` | `Braces/` | `BraceCodeFixProvider` |
 | `ZA0301`-`ZA0307` | `Bodies/` | `BodyCodeFixProvider` |
-| `ZA0401`-`ZA0405` | `Regions/` | `RegionCodeFixProvider` |
+| `ZA0401`-`ZA0407` | `Regions/` | `RegionCodeFixProvider` |
 | `ZA0501`-`ZA0503` | `Arguments/` | `ArgumentCodeFixProvider` |
 | `ZA0651`-`ZA0652` | `Expressions/` | `ExpressionCodeFixProvider` |
 | `ZA0901`-`ZA0904`, `ZA0906`-`ZA0914` | `Documentation/` | `DocumentationCodeFixProvider` |
 | `ZA0905` | `Documentation/` | `BlankLineCodeFixProvider` |
 | `ZA0951`-`ZA0953` | `Comments/` | `CommentCodeFixProvider` |
 | `ZA1001`-`ZA1007` | `Limits/` | None, because the rules only report |
+| `ZA1101` | `Configuration/` | None, because the rule only reports |
 | `ZA2001`-`ZA2006` | `MarkupLiterals/` | `BlankLineCodeFixProvider` |
 | `ZA2007`-`ZA2010` | `MarkupLiterals/` | `MarkupLiteralCodeFixProvider` |
 
@@ -81,7 +83,7 @@ and the trailing-comma pair of "Delimited lists" is in `Commas/`.
   and the provider runs the `FixRow` of its ID in its `FixTable` on a `FixDocument`.
   A Fix All merges the change sets with `FixMerge`, which drops each set that conflicts with an earlier one.
 - `StanzaRules` holds each rule whose facts shared code reads: its `RulePair`, the half that owns a shared [gap](https://github.com/Nickelony/Stanza/wiki/Terms) or construct, its fix,
-  its node kinds and the rules it defers to.
+  its node kinds and the rules it defers to or reads.
   A rule deferred to has an entry too, and `StanzaOptions.RulesDisabledUnlessEnabled` answers for each entry.
 - `StanzaRuleState` decides which half of a pair owns a gap or construct, and whether a rule is off at a position, including by a pragma.
 - `StanzaOptions` reads the `.editorconfig` keys for a file once.
@@ -98,6 +100,8 @@ and the trailing-comma pair of "Delimited lists" is in `Commas/`.
 - `BlankLineGuards` and `BlankLineJumps` read the guard clauses and jump statements that ask for a blank line above them.
 - `BlankLineOwnership` reads which rule owns a gap and `BlankLineGrouping` the run borders of the grouping rules,
   while `BlankLineLooseRuns` and `BlankLineKeptRuns` read the [loose and kept runs](https://github.com/Nickelony/Stanza/wiki/Terms) of single-line siblings.
+- `BlankLineKeptPairs` reads the gaps the keep rules claim inside their [kept groups](https://github.com/Nickelony/Stanza/wiki/Terms), `BlankLineCheckedStanzas` the stanzas of `ZA0012`
+  and `BlankLineReceiverGroups` the groups of `ZA0010` and `ZA0064`, so `BlankLineOwnership` can tell every other rule which gaps are taken.
 
 These files pass sets of boundaries around, and the names of the sets mean:
 

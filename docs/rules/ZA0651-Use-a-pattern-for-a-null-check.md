@@ -42,6 +42,7 @@ class Name
 - `null == x` turns into `x is null` too, unless a comment stands between the two operands.
   A parenthesized `(null)` keeps the comparison.
 - An equality on the left takes parentheses, so `a == b == null` becomes `(a == b) is null`.
+- The keywords take a space where the operator touched its operand, `null` or a comment, so `x==null` becomes `x is null`.
 - `is null` needs C# 7 and `is not null` C# 9, and an operand that is a pointer or a type parameter takes either only from C# 8.
   The rule reads the language version of the project and leaves a comparison the version cannot write.
 - A comparison stays as written where the operand's type, a base class or the constraint of a type parameter declares `==` or `!=`.

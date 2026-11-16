@@ -1,11 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Nickelony.Stanza.Analyzers;
 
@@ -16,17 +16,96 @@ internal static class ConditionalBlocks
 	[ThreadStatic]
 	public static long StepsTaken;
 
-	/// <summary>Whether the directive is the <c>#if</c> or <c>#endif</c> of an active block between units.</summary>
+	/// <summary>Whether the directive is a branch directive of an active block between units.</summary>
 	/// <remarks>
 	/// A block inside a list keeps its gaps, as does one with a branch, active or disabled, that holds part of a unit.
 	/// </remarks>
 	public static bool IsBetweenUnits(DirectiveTriviaSyntax directive)
 	{
-		if (!directive.IsActive || directive is not (IfDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax))
+		if (
+			!directive.IsActive
+			|| directive is not (IfDirectiveTriviaSyntax or ElifDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)
+		)
+		{
+			return false;
+		}
+
+		ConcurrentDictionary<int, bool> judged = s_judgedDirectives.GetOrCompute(directive.SyntaxTree, static _ => new());
+
+		if (judged.TryGetValue(directive.SpanStart, out bool isBetween))
+			return isBetween;
+
+		// Code that does not parse can pair a directive differently from the ones beside it,
+		// so each of its directives asks Roslyn for its own related list and is judged for itself.
+		if (directive.SyntaxTree.GetRoot().ContainsDiagnostics)
+		{
+			isBetween = IsBlockBetweenUnits(directive.GetRelatedDirectives());
+			judged[directive.SpanStart] = isBetween;
+
+			return isBetween;
+		}
+
+		// The directives of a block share one list and one answer, so the branches of a long chain are not each read again for it.
+		if (!GetRelatedLists(directive.SyntaxTree).TryGetValue(directive.SpanStart, out List<DirectiveTriviaSyntax>? related))
 			return false;
 
-		List<DirectiveTriviaSyntax> related = directive.GetRelatedDirectives();
+		isBetween = IsBlockBetweenUnits(related);
 
+		foreach (DirectiveTriviaSyntax member in related)
+			judged[member.SpanStart] = isBetween;
+
+		return isBetween;
+	}
+
+	private static Dictionary<int, List<DirectiveTriviaSyntax>> GetRelatedLists(SyntaxTree syntaxTree) =>
+		s_relatedLists.GetOrCompute(syntaxTree, static tree => ReadRelatedLists(tree));
+
+	/// <summary>Pairs the directives of a tree that parses by position, in one pass in text order.</summary>
+	/// <remarks>
+	/// Roslyn's <c>GetRelatedDirectives</c> searches the parent's children from their start, which squares a long run.
+	/// </remarks>
+	private static Dictionary<int, List<DirectiveTriviaSyntax>> ReadRelatedLists(SyntaxTree syntaxTree)
+	{
+		Dictionary<int, List<DirectiveTriviaSyntax>> lists = [];
+		Stack<List<DirectiveTriviaSyntax>> open = new();
+
+		// The callers pass no token, and the analyzers have read the same cached markers with theirs first.
+		foreach (SyntaxTrivia trivia in StanzaCommentCache.GetConditionalDirectiveMarkers(syntaxTree, CancellationToken.None))
+		{
+			StepsTaken++;
+
+			if (trivia.GetStructure() is DirectiveTriviaSyntax directive)
+				Pair(directive, open, lists);
+		}
+
+		return lists;
+	}
+
+	/// <summary>Adds a directive to its block, and lists the block at its <c>#endif</c>.</summary>
+	private static void Pair(DirectiveTriviaSyntax directive, Stack<List<DirectiveTriviaSyntax>> open, Dictionary<int, List<DirectiveTriviaSyntax>> lists)
+	{
+		if (directive is IfDirectiveTriviaSyntax)
+		{
+			open.Push([directive]);
+			return;
+		}
+
+		if (open.Count == 0)
+			return;
+
+		open.Peek().Add(directive);
+
+		if (directive is not EndIfDirectiveTriviaSyntax)
+			return;
+
+		List<DirectiveTriviaSyntax> block = open.Pop();
+
+		foreach (DirectiveTriviaSyntax member in block)
+			lists[member.SpanStart] = block;
+	}
+
+	private static bool IsBlockBetweenUnits(List<DirectiveTriviaSyntax> related)
+	{
 		if (related.Count < 2 || related[0] is not IfDirectiveTriviaSyntax || related[related.Count - 1] is not EndIfDirectiveTriviaSyntax)
 			return false;
 
@@ -37,7 +116,19 @@ internal static class ConditionalBlocks
 	}
 
 	/// <summary>Whether the token opens a unit, ends a container or opens a switch section.</summary>
-	private static bool IsUnitBoundary(SyntaxToken token) => StartsUnit(token) || EndsContainer(token) || StartsSection(token);
+	private static bool IsUnitBoundary(SyntaxToken token) => FindUnitContainer(token) is not null;
+
+	/// <summary>Finds the container whose units the token opens or ends, or none inside a unit.</summary>
+	public static SyntaxNode? FindUnitContainer(SyntaxToken token)
+	{
+		if (FindContainerOfUnitStartedBy(token) is { } container)
+			return container;
+
+		if (EndsContainer(token))
+			return token.Parent;
+
+		return StartsSection(token) ? token.Parent?.Parent?.Parent : null;
+	}
 
 	/// <summary>Whether the <c>#if</c> stands at a unit boundary or at a comma that opens an enum member.</summary>
 	private static bool IsBlockStart(DirectiveTriviaSyntax opener)
@@ -145,27 +236,30 @@ internal static class ConditionalBlocks
 		HashSet<int> edges = [.. related.Select(directive => directive.SpanStart)];
 		List<SyntaxToken> branch = [];
 
-		bool reachedFirst = false;
+		SyntaxNode root = related[0].SyntaxTree.GetRoot();
 
-		// One pass over the span's tokens, as finding the next token of each from a long list again would square the cost of a block around a whole file.
-		foreach (SyntaxToken token in related[0].SyntaxTree.GetRoot().DescendantTokens(TextSpan.FromBounds(first.FullSpan.Start, after.FullSpan.End)))
+		// The next token is found by its position. A walk of the root's descendants passes every sibling before the block,
+		// which squares the cost of a long run of blocks, and the next token of each from its list again would square
+		// the cost of a block around a whole file.
+		for (SyntaxToken token = first; ; )
 		{
-			// The span touches the token before the block, which the pass skips.
-			reachedFirst |= token == first;
-
-			if (!reachedFirst)
-				continue;
-
 			StepsTaken++;
 
 			if (!TryTakeLeadingTrivia(token, start, end, edges, endsEnum, branch))
 				return false;
 
-			if (token == after)
+			if (token == after || token.IsKind(SyntaxKind.EndOfFileToken))
 				break;
 
-			if (!token.IsMissing && !token.IsKind(SyntaxKind.EndOfFileToken))
+			if (!token.IsMissing)
 				branch.Add(token);
+
+			SyntaxToken next = root.FindToken(token.FullSpan.End);
+
+			if (next.FullSpan.Start != token.FullSpan.End)
+				break;
+
+			token = next;
 		}
 
 		return true;
@@ -309,7 +403,7 @@ internal static class ConditionalBlocks
 			);
 	}
 
-	private static bool StartsUnit(SyntaxToken token)
+	private static SyntaxNode? FindContainerOfUnitStartedBy(SyntaxToken token)
 	{
 		for (SyntaxNode? node = token.Parent; node?.GetFirstToken(includeZeroWidth: true) == token; node = node.Parent)
 		{
@@ -319,13 +413,19 @@ internal static class ConditionalBlocks
 				&& StanzaKinds.ContainerKinds.Contains(parent.Kind())
 			)
 			{
-				return true;
+				return parent;
 			}
 		}
 
-		return false;
+		return null;
 	}
 
 	/// <summary>Reads each run of touching blocks once per tree, so a run costs time in step with its length.</summary>
 	private static readonly WeakCache<SyntaxTree, HashSet<int>> s_openersBelowUnitBlocks = new();
+
+	/// <summary>Judges a block once for all its directives, so a long chain is not read again per branch.</summary>
+	private static readonly WeakCache<SyntaxTree, ConcurrentDictionary<int, bool>> s_judgedDirectives = new();
+
+	/// <summary>Pairs the directives of a tree once, so Roslyn does not search for the related ones of each.</summary>
+	private static readonly WeakCache<SyntaxTree, Dictionary<int, List<DirectiveTriviaSyntax>>> s_relatedLists = new();
 }

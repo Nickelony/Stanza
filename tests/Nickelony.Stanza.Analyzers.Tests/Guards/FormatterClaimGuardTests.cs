@@ -48,6 +48,20 @@ public sealed partial class FormatterClaimGuardTests
 	private const string EndTagProject =
 		"<Project>\n  <ItemGroup>\n    <Compile Include=\"a.cs\"></Compile>\n  </ItemGroup>\n</Project>\n";
 
+	// A conditional block padded on both sides of every directive, between members and among statements.
+	private const string PaddedBranchesAmongMembers =
+		"\tprivate int _total;\n\n#if A\n\n\tprivate int _a;\n\n#elif B\n\n\tprivate int _b;\n\n"
+		+ "#else\n\n\tprivate int _c;\n\n#endif\n\n\tprivate int _sum;";
+
+	private const string PaddedBranchesAmongStatements =
+		"\t\tPrepare();\n\n#if A\n\n\t\tFirst();\n\n#elif B\n\n\t\tSecond();\n\n"
+		+ "#else\n\n\t\tThird();\n\n#endif\n\n\t\tFinish();";
+
+	private const string PaddedRegion =
+		"\t#region Fields\n\n\tprivate int _count;\n\n\t#endregion";
+
+	private const string TightRegion = "\t#region Fields\n\tprivate int _count;\n\t#endregion";
+
 	// The comments differ in their spacing and their words, and none of them names the condition.
 	private const string EndifComments =
 		"#if DEBUG\n\tprivate int _first;\n\tprivate int _second;\n#endif //DEBUG\n\n"
@@ -105,8 +119,9 @@ public sealed partial class FormatterClaimGuardTests
 		["the blank line between declarators", "ZA0171", Statements, Erases],
 		["the blank line before a clause keyword", "ZA0201", Statements, Erases],
 		["the brace padding", "ZA0203", Members, Erases],
-		["the empty block", "ZA0204", Members, Erases],
-		["the extra blank lines", "ZA0056", Members, Erases],
+		["the blank line below a switch label", "ZA0204", Statements, Keeps],
+		["the empty block", "ZA0205", Members, Erases],
+		["the extra blank lines", "ZA0051", Members, Erases],
 		["the comma after the last enum member added", "ZA0198", Members, Erases],
 		["the comma after the last enum member removed", "ZA0199", Members, Erases],
 		["the blank line between switch sections", "ZA0111", Statements, Keeps],
@@ -114,12 +129,14 @@ public sealed partial class FormatterClaimGuardTests
 		["the blank line between object initializer members", "ZA0131", Statements, Keeps],
 		["the blank line around a region marker", "ZA0401", Members, Keeps],
 		["the blank line around a conditional block", "ZA0402", Members, Keeps],
-		["the blank line above a jump statement", "ZA0009", Statements, Keeps],
-		["the blank line beside the base call", "ZA0010", Members, Keeps],
+		["the blank line around a suppression block", "ZA0403", Statements, Keeps],
+		["the blank line inside a suppression block", "ZA0404", Statements, Keeps],
+		["the blank line above a jump statement", "ZA0013", Statements, Keeps],
+		["the blank line beside the base call", "ZA0014", Members, Keeps],
 		["the blank line below the guard clauses", "ZA0011", Statements, Keeps],
 	];
 
-	// Each row holds an empty block body below its header, as ZA0204 leaves it, and the line CSharpier writes for it.
+	// Each row holds an empty block body below its header, as ZA0205 leaves it, and the line CSharpier writes for it.
 	public static IEnumerable<object[]> EmptyBodies { get; } =
 	[
 		[
@@ -388,6 +405,64 @@ public sealed partial class FormatterClaimGuardTests
 	}
 
 	[TestMethod]
+	public void CSharpierDropsTheBlankLineAboveABranchDirectiveBetweenMembers()
+	{
+		string formatted = Format(AsMembers(PaddedBranchesAmongMembers));
+
+		foreach (string directive in new[] { "#elif B", "#else", "#endif" })
+		{
+			Assert.DoesNotContain(
+				"\n\n" + directive,
+				formatted,
+				$"CSharpier kept the blank line above {directive} between members."
+			);
+		}
+
+		foreach (string directive in new[] { "#if A", "#elif B", "#else" })
+		{
+			Assert.Contains(
+				directive + "\n\n",
+				formatted,
+				$"CSharpier dropped the blank line below {directive} between members."
+			);
+		}
+	}
+
+	[TestMethod]
+	public void CSharpierKeepsTheBlankLinesOfAPaddedBlockAmongStatements()
+	{
+		string formatted = Format(AsStatements(PaddedBranchesAmongStatements));
+
+		foreach (string directive in new[] { "#if A", "#elif B", "#else", "#endif" })
+		{
+			Assert.Contains(
+				"\n\n" + directive + "\n",
+				formatted,
+				$"CSharpier dropped the blank line above {directive} among statements."
+			);
+		}
+
+		foreach (string directive in new[] { "#if A", "#elif B", "#else" })
+		{
+			Assert.Contains(
+				directive + "\n\n",
+				formatted,
+				$"CSharpier dropped the blank line below {directive} among statements."
+			);
+		}
+	}
+
+	[TestMethod]
+	public void CSharpierKeepsTheBlankLinesInsideARegion()
+	{
+		AssertCSharpierKeepsTheDifference(
+			AsMembers(PaddedRegion),
+			AsMembers(TightRegion),
+			"region padding"
+		);
+	}
+
+	[TestMethod]
 	public void CSharpierRemovesTheBlankLinesBesideTheTagsOfAProjectFile() =>
 		AssertCSharpierErasesTheDifference(PaddedProject, TightProject, "markup element padding");
 
@@ -596,6 +671,10 @@ public sealed partial class FormatterClaimGuardTests
 			AsMembers(SpacedAccessors),
 			AsMembers(Summary + "\ninternal static void Bind()\n{\n}"),
 			AsMembers(EndifComments),
+			AsMembers(PaddedBranchesAmongMembers),
+			AsStatements(PaddedBranchesAmongStatements),
+			AsMembers(PaddedRegion),
+			AsMembers(TightRegion),
 			PaddedProject,
 			TightProject,
 			TightSlashProject,
@@ -678,7 +757,7 @@ public sealed partial class FormatterClaimGuardTests
 	private static string FileName(int index, string source) =>
 		index + (source.StartsWith('<') ? ".csproj" : ".cs");
 
-	private static (int ExitCode, string Error) RunCSharpier(string directory)
+	internal static (int ExitCode, string Error) RunCSharpier(string directory)
 	{
 		// The tool is pinned in .config/dotnet-tools.json, so the command runs from the repository root.
 		ProcessStartInfo start = new(DotnetHost.Executable)

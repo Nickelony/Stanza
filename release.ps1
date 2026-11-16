@@ -4,7 +4,7 @@
 	Prepares the analyzer release tracking files and the changelog.
 
 .DESCRIPTION
-	Preserves each file's line endings. A changelog section that already exists is reported and left unchanged.
+	Preserves each file's line endings. A changelog section that already exists is left unchanged, after it is checked like a section this script writes.
 	The changelog gets the new section under an empty `## [Unreleased]` heading, and the link references of both versions.
 	A prerelease leaves the release tracking files alone, because the release tracking analyzer refuses a suffix in a release heading.
 	Fails when a file is missing, -Version or -Date is invalid, a write fails, or any of these holds:
@@ -13,6 +13,7 @@
 	- AnalyzerReleases.Unshipped.md has no rule rows, unless `-AllowNoRules` is set.
 	- CHANGELOG.md has neither a section for the version nor a `## [Unreleased]` heading.
 	- CHANGELOG.md has no `[Unreleased]:` link reference to build the version links from.
+	- CHANGELOG.md already has a section for the version, but not the empty `## [Unreleased]` heading above it and the link references the release workflow checks.
 	- The working tree has uncommitted changes.
 
 .PARAMETER Version
@@ -279,6 +280,14 @@ if (-not $prerelease) {
 $writeChangelog = $false
 
 if (@($changelog.Lines | Where-Object { $_ -match (Get-ChangelogHeadingPattern -Version $Version) }).Count -gt 0) {
+	# Nothing has been written yet, so a section the release workflow would refuse stops the release here.
+	try {
+		& (Join-Path $repoRoot '.github/scripts/Assert-ChangelogReleased.ps1') -Version $Version -Path $changelogPath
+	}
+	catch {
+		throw "CHANGELOG.md already carries a section for $Version, but it is not ready for the release, so nothing was written: $($_.Exception.Message)"
+	}
+
 	$changelogNote = "CHANGELOG.md already carries a section for $Version, so it was left untouched"
 }
 else {
@@ -290,8 +299,8 @@ else {
 
 # --- what is written -------------------------------------------------------------------------------
 
-# Prepare all contents before writing, then restore each file's original bytes if a write fails.
-# The shipped section blocks reruns, so rollback prevents a failed release from becoming partial.
+# Each file's new text is built before the first write, and its bytes are read here,
+# so when a write or the changelog check after it fails, the catch writes those bytes back before it throws.
 $shippedBefore = [System.IO.File]::ReadAllBytes($shippedPath)
 $unshippedBefore = [System.IO.File]::ReadAllBytes($unshippedPath)
 $changelogBefore = [System.IO.File]::ReadAllBytes($changelogPath)
@@ -343,16 +352,6 @@ else {
 Write-Host ''
 Write-Host "==> CHANGELOG.md" -ForegroundColor Cyan
 Write-Host "    $changelogNote"
-
-if ($writeChangelog -eq $false) {
-	# A section left as written may lack the heading or the links, which the workflow refuses after the tag is pushed.
-	try {
-		& (Join-Path $repoRoot '.github/scripts/Assert-ChangelogReleased.ps1') -Version $Version -Path $changelogPath
-	}
-	catch {
-		Write-Host "    $($_.Exception.Message)" -ForegroundColor Yellow
-	}
-}
 
 Write-Host ''
 Write-Host 'Nothing was committed and nothing was tagged: review the diff with `git diff`, commit it, publish the wiki and push the tag.' -ForegroundColor Yellow

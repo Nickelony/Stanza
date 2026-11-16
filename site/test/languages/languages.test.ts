@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { catalogReaders } from '../../build/catalogs.ts';
@@ -7,6 +10,7 @@ import { languages } from '../../src/languages/index.ts';
 import { hasEditorConfigTools, hasLevels, type LanguageId } from '../../src/languages/language.ts';
 import { pages } from '../../src/languages/pages.ts';
 import { emptyConfig } from '../../src/state/config.ts';
+import type { Level } from '../../src/state/levels.ts';
 import type { SourceCatalog } from '../../src/state/model.ts';
 import { compactHtml } from '../../src/util/compact.ts';
 import { realCatalog, realJavascript, realMarkup, realPython, repositoryRoot } from '../fixtures.ts';
@@ -92,6 +96,118 @@ describe('the descriptor of the Markup page', () => {
 		expect(realCatalog.rules.some((rule) => rule.level === 'no-level')).toBe(false);
 		expect(realJavascript.rules.some((rule) => rule.level === 'no-level')).toBe(false);
 		expect(realPython.rules.some((rule) => rule.level === 'no-level')).toBe(false);
+	});
+});
+
+/**
+ * The words of a level hint that name each rule a level enables, by the rule's name.
+ * A rule of a level fails the tests below until it has a row here.
+ * The row's words must be whole words of its own level's hint and of no other level's hint, so a rule that moves to another level fails too.
+ */
+const hintWords: Record<'js' | 'python', Record<string, string>> = {
+	js: {
+		'separate-directives': 'directives',
+		'separate-import-section': 'imports',
+		'keep-single-line-elements-together': 'single-line list elements',
+		'keep-single-line-switch-cases-together': 'single-line switch cases',
+		'keep-stacked-case-labels-together': 'stacked case labels',
+		'separate-multi-line-constructs': 'multi-line',
+		'separate-multi-line-switch-cases': 'switch case',
+		'separate-declaration-runs': 'run',
+		'separate-invocation-runs': 'run',
+		'separate-assertion-runs': 'run',
+		'separate-member-groups': 'member',
+		'separate-test-blocks': 'test',
+		'keep-two-units-together': 'two-unit',
+		'separate-import-groups': 'import group',
+		'separate-await-runs': 'await',
+		'separate-yield-runs': 'yield',
+		'separate-assignment-runs': 'assignment',
+		'separate-guard-clauses': 'guard',
+		'separate-base-call': 'base call',
+		'separate-jump-statements': 'jump',
+		'separate-commented-siblings': 'comment',
+		'separate-commented-jsx-children': 'comment',
+		'separate-modifier-groups': 'modifier',
+		'separate-multi-line-elements': 'list element',
+		'separate-multi-line-jsx-children': 'JSX child',
+		'keep-single-line-jsx-children-together': 'JSX child',
+		'gather-loose-statements': 'gather loose runs',
+		'gather-loose-members': 'gather loose runs',
+	},
+
+	python: {
+		'separate-file-header': 'file header',
+		'separate-import-section': 'imports',
+		'keep-single-line-cases-together': 'single-line case clauses',
+		'keep-clause-keywords-adjacent': 'before a clause keyword',
+		'remove-block-padding': 'below a block header',
+		'separate-multi-line-constructs': 'multi-line',
+		'separate-multi-line-cases': 'multi-line',
+		'separate-declaration-runs': 'run',
+		'separate-invocation-runs': 'run',
+		'separate-assertion-runs': 'run',
+		'separate-member-groups': 'member',
+		'keep-two-units-together': 'two-unit',
+		'separate-same-type-declaration-runs': 'type',
+		'separate-await-runs': 'await',
+		'separate-yield-runs': 'yield',
+		'separate-subscription-runs': 'subscription',
+		'separate-assignment-runs': 'assignment',
+		'separate-guard-clauses': 'guard',
+		'separate-jump-statements': 'jump',
+		'separate-base-call': 'base call',
+		'separate-commented-siblings': 'comment',
+		'gather-loose-statements': 'gather loose runs',
+		'gather-loose-members': 'gather loose runs',
+		'name-call-arguments': 'name call arguments',
+		'name-literal-arguments': 'name call arguments',
+	},
+};
+
+describe('the level hints of JS and Python', () => {
+	const levels: readonly Level[] = ['minimal', 'moderate', 'strong'];
+
+	// A JS rule's ID is its name, and a Python rule's title is.
+	const named = (id: 'js' | 'python') =>
+		catalogs[id].rules
+			.filter((rule) => (levels as readonly string[]).includes(rule.level))
+			.map((rule) => ({ name: id === 'js' ? rule.id : rule.title, level: rule.level as Level }));
+
+	// The levels are additive, so the words of a rule name its own level and no other.
+	const expectEachAtItsLevel = (id: 'js' | 'python', summaries: Record<Level, string>) => {
+		for (const { name, level } of named(id)) {
+			const words = new RegExp(`\\b${hintWords[id][name] ?? `no hint words for ${name}`}\\b`);
+
+			expect(summaries[level], `${name} at ${level}`).toMatch(words);
+
+			for (const other of levels.filter((each) => each !== level)) {
+				expect(summaries[other], `${name} also at ${other}`).not.toMatch(words);
+			}
+		}
+	};
+
+	it.each([['js'], ['python']] as const)('name in the hint of each level of %s the rules that level adds, and no others', (id) => {
+		expectEachAtItsLevel(id, languages.find((language) => language.id === id)!.levelHints!);
+	});
+
+	// The Presets table of a readme states the levels again, so the same words guard its rows.
+	it.each([
+		['js', 'js/README.md'],
+		['python', 'py/README.md'],
+	] as const)('name in each level row of the readme of %s the rules that level adds, and no others', (id, path) => {
+		const readme = readFileSync(join(repositoryRoot, path), 'utf8');
+		const row = (level: Level) => readme.match(new RegExp(`^\\| \`${level}\` \\| (.+) \\|$`, 'm'))?.[1]?.replaceAll('`', '') ?? `no ${level} row`;
+
+		expectEachAtItsLevel(id, { none: row('none'), minimal: row('minimal'), moderate: row('moderate'), strong: row('strong') });
+	});
+
+	it.each([['js'], ['python']] as const)('hold hint words for the rules of a level of %s alone', (id) => {
+		expect(Object.keys(hintWords[id]).toSorted()).toEqual(
+			named(id)
+				.map((rule) => rule.name)
+				.toSorted(),
+		);
 	});
 });
 

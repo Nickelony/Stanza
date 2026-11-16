@@ -148,6 +148,9 @@ internal static partial class RoslynTestHarness
 			// The fix is applied to the text as reported, so its result has to compile on its own.
 			AssertSnippetCompiles(compilation!, HarnessBudget.Token);
 
+			await AssertFixKeepsMeaningAsync(document, fixedDocument, rule.Id)
+				.ConfigureAwait(false);
+
 			texts.Add(
 				(
 					await fixedDocument.GetTextAsync(HarnessBudget.Token).ConfigureAwait(false)
@@ -296,7 +299,7 @@ internal static partial class RoslynTestHarness
 				await ApplyChangesAsync(document, action, HarnessBudget.Token).ConfigureAwait(false)
 				?? document;
 
-			await AssertTokensKeptAsync(document, fixedDocument, id).ConfigureAwait(false);
+			await AssertFixKeepsMeaningAsync(document, fixedDocument, id).ConfigureAwait(false);
 			document = fixedDocument;
 		}
 
@@ -365,7 +368,8 @@ internal static partial class RoslynTestHarness
 
 		Assert.IsNotNull(changedDocument, $"The {located[0].Id} Fix All changes no document.");
 
-		await AssertTokensKeptAsync(document, changedDocument, located[0].Id).ConfigureAwait(false);
+		await AssertFixKeepsMeaningAsync(document, changedDocument, located[0].Id)
+			.ConfigureAwait(false);
 
 		SourceText fixedText = await changedDocument
 			.GetTextAsync(HarnessBudget.Token)
@@ -594,7 +598,8 @@ internal static partial class RoslynTestHarness
 			await ApplyChangesAsync(document, actions[0], cancellationToken).ConfigureAwait(false)
 			?? document;
 
-		await AssertTokensKeptAsync(document, fixedDocument, diagnostic.Id).ConfigureAwait(false);
+		await AssertFixKeepsMeaningAsync(document, fixedDocument, diagnostic.Id)
+			.ConfigureAwait(false);
 
 		return fixedDocument;
 	}
@@ -684,12 +689,23 @@ internal static partial class RoslynTestHarness
 	}
 
 	// A fix of a rule outside the token rules edits only whitespace and comments, so every token has to stay as it was.
+	// A token rule's fix may write or remove tokens, but every call has to bind as it did,
+	// which a result that compiles does not show: a removed argument name can let another overload win.
+	private static async Task AssertFixKeepsMeaningAsync(
+		Document before,
+		Document after,
+		string ruleId
+	)
+	{
+		if (TestRuleSets.TokenRules.Contains(ruleId))
+			await AssertCallsKeptAsync(before, after, ruleId).ConfigureAwait(false);
+		else
+			await AssertTokensKeptAsync(before, after, ruleId).ConfigureAwait(false);
+	}
+
 	// SyntaxFactory.AreEquivalent sees a difference when a CRLF file gains a blank line, so the tokens are compared instead.
 	private static async Task AssertTokensKeptAsync(Document before, Document after, string ruleId)
 	{
-		if (TestRuleSets.TokenRules.Contains(ruleId))
-			return;
-
 		string[] beforeTokens = await ReadTokensAsync(before).ConfigureAwait(false);
 		string[] afterTokens = await ReadTokensAsync(after).ConfigureAwait(false);
 
@@ -698,6 +714,75 @@ internal static partial class RoslynTestHarness
 			afterTokens,
 			$"The {ruleId} fix changed a token, though the rule edits only whitespace and comments."
 		);
+	}
+
+	/// <summary>
+	/// Asserts that every call a fix touched binds to the member it bound to before the fix.
+	/// </summary>
+	private static async Task AssertCallsKeptAsync(Document before, Document after, string ruleId)
+	{
+		// A token rule edits the expressions it reports, so only the calls around a change are read,
+		// and a fix loop over a large corpus binds no whole file per fix.
+		SourceText beforeText = await before
+			.GetTextAsync(HarnessBudget.Token)
+			.ConfigureAwait(false);
+
+		SourceText afterText = await after.GetTextAsync(HarnessBudget.Token).ConfigureAwait(false);
+
+		List<TextSpan> beforeSpans = [];
+		List<TextSpan> afterSpans = [];
+
+		int growth = 0;
+
+		// The changes are in order and apart, so each stands in the fixed text moved by the growth of those before it.
+		foreach (TextChange change in afterText.GetTextChanges(beforeText))
+		{
+			int length = change.NewText?.Length ?? 0;
+
+			beforeSpans.Add(change.Span);
+			afterSpans.Add(new TextSpan(change.Span.Start + growth, length));
+
+			growth += length - change.Span.Length;
+		}
+
+		if (beforeSpans.Count == 0)
+			return;
+
+		string[] beforeCalls = await ReadCallsAsync(before, beforeSpans).ConfigureAwait(false);
+		string[] afterCalls = await ReadCallsAsync(after, afterSpans).ConfigureAwait(false);
+
+		Assert.AreSequenceEqual(
+			beforeCalls,
+			afterCalls,
+			$"The {ruleId} fix changed the member a call binds to."
+		);
+	}
+
+	// Each call that holds or meets a span, in the order the text holds them, with the member it binds to.
+	private static async Task<string[]> ReadCallsAsync(Document document, List<TextSpan> spans)
+	{
+		SemanticModel? semanticModel = await document
+			.GetSemanticModelAsync(HarnessBudget.Token)
+			.ConfigureAwait(false);
+
+		SyntaxNode root = await semanticModel!
+			.SyntaxTree.GetRootAsync(HarnessBudget.Token)
+			.ConfigureAwait(false);
+
+		return
+		[
+			.. root.DescendantNodes(node =>
+					spans.Exists(span => node.FullSpan.IntersectsWith(span))
+				)
+				.Where(node =>
+					StanzaKinds.CallKinds.Contains(node.Kind())
+					&& spans.Exists(span => node.Span.IntersectsWith(span))
+				)
+				.Select(node =>
+					semanticModel.GetSymbolInfo(node, HarnessBudget.Token).Symbol?.ToDisplayString()
+					?? $"an unbound {node.Kind()}"
+				),
+		];
 	}
 
 	private static async Task<string[]> ReadTokensAsync(Document document)

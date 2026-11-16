@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path, PurePosixPath
 
 SKIPPED_DIRECTORIES = frozenset(
@@ -38,26 +38,38 @@ def _translate_glob(pattern: str) -> re.Pattern[str]:
     return re.compile("".join(parts))
 
 
-def is_excluded(path: Path, patterns: Sequence[str]) -> bool:
-    """Tells whether a glob matches a path from the working directory, or a directory above it."""
-    try:
-        relative = PurePosixPath(path.resolve().relative_to(Path.cwd().resolve()).as_posix())
-    except ValueError:
-        relative = PurePosixPath(path.as_posix())
+def _exclusion(patterns: Sequence[str]) -> Callable[[Path], bool]:
+    """Compiles the globs once, into a test of whether one matches a path, a directory above it, or any part of it."""
+    if not patterns:
+        return lambda _: False
 
-    candidates = [str(relative), *(str(parent) for parent in relative.parents if str(parent) != ".")]
+    working = Path.cwd().resolve()
+    compiled: list[tuple[re.Pattern[str], bool]] = []
 
     for pattern in patterns:
         normalized = pattern.rstrip("/").removesuffix("/**")
-        regex = _translate_glob(normalized)
+        compiled.append((_translate_glob(normalized), "/" not in normalized))
 
-        if any(regex.fullmatch(candidate) for candidate in candidates):
-            return True
+    def matches(path: Path) -> bool:
+        try:
+            relative = PurePosixPath(path.resolve().relative_to(working).as_posix())
+        except ValueError:
+            relative = PurePosixPath(path.as_posix())
 
-        if "/" not in normalized and any(regex.fullmatch(part) for part in relative.parts):
-            return True
+        candidates = [str(relative), *(str(parent) for parent in relative.parents if str(parent) != ".")]
 
-    return False
+        return any(
+            any(regex.fullmatch(candidate) for candidate in candidates)
+            or (any_part and any(regex.fullmatch(part) for part in relative.parts))
+            for regex, any_part in compiled
+        )
+
+    return matches
+
+
+def is_excluded(path: Path, patterns: Sequence[str]) -> bool:
+    """Tells whether a glob matches a path from the working directory, or a directory above it."""
+    return _exclusion(patterns)(path)
 
 
 def is_skipped_directory(name: str) -> bool:
@@ -77,24 +89,41 @@ def is_broad_directory(path: Path) -> bool:
     return directory == directory.parent or directory == home
 
 
-def _walk_python_files(root: Path, exclude: Sequence[str]) -> list[Path]:
-    """Lists the `.py` files of a tree, without reading a directory the scan skips."""
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _walk_python_files(root: Path, exclude: Sequence[str], errors: list[OSError] | None) -> list[Path]:
+    """
+    Lists the `.py` files of a tree, without reading a directory the scan skips or a glob excludes.
+
+    A glob that matches a directory matches every path below it, so the walk prunes the directory and keeps the files
+    it lists. A link inside an excluded directory goes with it, even one to a file the globs leave in.
+    """
+    excluded = _exclusion(exclude)
     found: list[Path] = []
 
-    for directory, subdirectories, names in os.walk(root):
-        subdirectories[:] = [name for name in subdirectories if not is_skipped_directory(name)]
+    for directory, subdirectories, names in os.walk(root, onerror=_raise if errors is None else errors.append):
+        subdirectories[:] = [
+            name for name in subdirectories if not is_skipped_directory(name) and not excluded(Path(directory, name))
+        ]
+
         found.extend(Path(directory, name) for name in names if name.endswith(".py"))
 
-    return sorted(path for path in found if not is_excluded(path, exclude))
+    return sorted(path for path in found if not excluded(path))
 
 
-def collect_files(paths: Sequence[str], exclude: Sequence[str]) -> Iterator[Path]:
-    """Lists the Python files the paths name: a file as given, a directory by its `.py` files."""
+def collect_files(paths: Sequence[str], exclude: Sequence[str], errors: list[OSError] | None = None) -> Iterator[Path]:
+    """
+    Lists the Python files the paths name: a file as given, a directory by its `.py` files.
+
+    A directory the walk cannot open adds its error to `errors` and the walk goes on; without that list it raises.
+    """
     for argument in paths:
         path = Path(argument)
 
         if path.is_dir():
-            yield from _walk_python_files(path, exclude)
+            yield from _walk_python_files(path, exclude, errors)
         elif path.suffix == ".pyi":
             print(f"{path}: skipped, because stub files are out of scope", file=sys.stderr)
         elif path.exists():

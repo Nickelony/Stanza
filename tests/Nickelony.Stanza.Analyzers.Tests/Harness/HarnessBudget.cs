@@ -23,7 +23,7 @@ internal static class HarnessBudget
 
 	/// <summary>Gives the test a whole budget again, per soak seed or matrix state.</summary>
 	/// <remarks>
-	/// A hung state still fails, and the TestTimeout of test.runsettings bounds the whole test.
+	/// A hung state still fails, and the timeout the test runs under bounds the whole test.
 	/// </remarks>
 	public static void Restart() => s_source.Value?.CancelAfter(s_limit);
 

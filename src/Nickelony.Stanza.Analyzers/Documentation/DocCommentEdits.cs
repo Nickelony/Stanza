@@ -19,10 +19,24 @@ internal static class DocCommentEdits
 	/// <summary>Lays the comment out, or returns <see langword="null"/> when it stays as written.</summary>
 	public static List<string>? WriteLines(DocumentationCommentTriviaSyntax comment, DocLayoutOptions layout, bool markParagraphs)
 	{
-		if (layout.ContentWidth <= 0 || DocCommentSyntax.IsDamaged(comment))
+		// The compiler indents each line of an attribute value after the first in the documentation file,
+		// so a value that spans lines reads the same only while its lines stand as written.
+		if (layout.ContentWidth <= 0 || DocCommentSyntax.IsDamaged(comment) || HoldsValueAcrossLines(comment))
 			return null;
 
 		return DocCommentSyntax.BuildLayoutBody(comment) is { } body ? DocWalk.Write(body, layout, markParagraphs) : null;
+	}
+
+	/// <summary>Whether the value of an attribute in the comment spans lines.</summary>
+	public static bool HoldsValueAcrossLines(DocumentationCommentTriviaSyntax comment)
+	{
+		foreach (SyntaxToken token in comment.DescendantTokens())
+		{
+			if (token.IsKind(SyntaxKind.XmlTextLiteralNewLineToken) && token.Parent is XmlTextAttributeSyntax)
+				return true;
+		}
+
+		return false;
 	}
 
 	/// <summary>Writes the comment in the layout, or returns <see langword="null"/> when it stands so.</summary>
@@ -217,30 +231,32 @@ internal static class DocCommentEdits
 		CancellationToken cancellationToken
 	)
 	{
+		// The fix writes the start tag on one line, which would turn the line break of a value into a space.
+		if (HoldsValueAcrossLines(comment))
+			return [];
+
 		ImmutableArray<TextChange>.Builder changes = ImmutableArray.CreateBuilder<TextChange>();
-		string text = comment.ToFullString();
 
 		foreach (MarkupChange change in FindCleanupChanges(comment, DocCleanupKind.EmptyElement, spaced))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
 			// A start tag written across lines holds line structure, which the layout rule owns.
-			if (!StartTagSpansALine(text, start: change.Span.Start - comment.FullSpan.Start))
+			if (!StartTagSpansALine(comment, position: change.Span.Start))
 				changes.Add(new TextChange(ToTextSpan(change.Span), change.NewText));
 		}
 
 		return changes.ToImmutable();
 	}
 
-	private static bool StartTagSpansALine(string text, int start)
+	private static bool StartTagSpansALine(DocumentationCommentTriviaSyntax comment, int position)
 	{
-		for (int offset = start; offset >= 0 && offset < text.Length && text[offset] != '>'; offset++)
-		{
-			if (text[offset] is '\n' or '\r')
-				return true;
-		}
+		// The tag ends at its own bracket, so a bracket inside a quoted value does not end it.
+		if (comment.FindToken(position).Parent is not XmlElementStartTagSyntax startTag)
+			return true;
 
-		return false;
+		string text = startTag.ToString();
+		return text.IndexOf('\n') >= 0 || text.IndexOf('\r') >= 0;
 	}
 
 	/// <summary>Writes one space over the tag whitespace run at the position, or <see langword="null"/>.</summary>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -39,6 +40,32 @@ public sealed class RuleTestCoverageTests
 		);
 	}
 
+	// A guard that lost its attribute would never run, and no test would say so.
+	[TestMethod]
+	public void TheCoverageGuardIsTheOneAssemblyCleanupOfTheProject()
+	{
+		MethodInfo[] cleanups =
+		[
+			.. typeof(RuleTestCoverageTests)
+				.Assembly.GetTypes()
+				.SelectMany(type =>
+					type.GetMethods(
+						BindingFlags.Instance
+							| BindingFlags.Static
+							| BindingFlags.Public
+							| BindingFlags.NonPublic
+							| BindingFlags.DeclaredOnly
+					)
+				)
+				.Where(method => method.GetCustomAttribute<AssemblyCleanupAttribute>() is not null),
+		];
+
+		MethodInfo guard = Assert.ContainsSingle(cleanups);
+
+		Assert.AreEqual(nameof(EachRuleHasAFixtureOfItsOwn), guard.Name);
+		Assert.AreEqual(typeof(RuleTestCoverageTests), guard.DeclaringType);
+	}
+
 	[TestMethod]
 	public async Task TheRecordNamesTheRunningTest()
 	{
@@ -52,7 +79,7 @@ public sealed class RuleTestCoverageTests
 			source
 		);
 
-		RecordedRun run = HarnessRecord.Runs.Single(run => run.Result == result);
+		RecordedRun run = HarnessRecord.Runs.Single(run => run.Reads == result.Reads);
 
 		Assert.AreEqual(
 			new RecordedTest(nameof(RuleTestCoverageTests), nameof(TheRecordNamesTheRunningTest)),
@@ -65,6 +92,23 @@ public sealed class RuleTestCoverageTests
 		_ = result.FixedText;
 
 		Assert.IsTrue(run.WasRead, "A read by the test went unrecorded.");
+	}
+
+	[TestMethod]
+	public void TheRecordKeepsTheReadsOfARunAndNotItsResult()
+	{
+		(WeakReference result, ResultReads reads) = RecordARun();
+
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		Assert.IsFalse(result.IsAlive, "The record holds the result of a run for the process.");
+
+		Assert.IsTrue(
+			HarnessRecord.Runs.Any(run => run.Reads == reads),
+			"The run went unrecorded."
+		);
 	}
 
 	[TestMethod]
@@ -90,7 +134,7 @@ public sealed class RuleTestCoverageTests
 			)
 		);
 
-		RecordedRun run = HarnessRecord.Runs.Single(run => run.Result == result);
+		RecordedRun run = HarnessRecord.Runs.Single(run => run.Reads == result.Reads);
 
 		Assert.Contains(DiagnosticDescriptors.RemoveBracePadding.Id, run.Reported);
 		Assert.DoesNotContain(DiagnosticDescriptors.CollapseEmptyBlocks.Id, run.Reported);
@@ -161,7 +205,7 @@ public sealed class RuleTestCoverageTests
 			}
 		);
 
-		RecordedRun run = HarnessRecord.Runs.Single(run => run.Result == result);
+		RecordedRun run = HarnessRecord.Runs.Single(run => run.Reads == result.Reads);
 
 		Assert.IsEmpty(run.Rules);
 	}
@@ -279,7 +323,7 @@ public sealed class RuleTestCoverageTests
 	private static async Task<ImmutableHashSet<string>> DriveAsync(RunOptions options)
 	{
 		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync("class C\n{\n}\n", options);
-		return HarnessRecord.Runs.Single(run => run.Result == result).Rules;
+		return HarnessRecord.Runs.Single(run => run.Reads == result.Reads).Rules;
 	}
 
 	[TestMethod]
@@ -297,12 +341,12 @@ public sealed class RuleTestCoverageTests
 	{
 		RecordedRun[] runs =
 		[
-			Run(className: "SeparateMemberGroupsTests", method: "Reproduces", rule: "ZA0013"),
-			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0013"),
-			Run(className: "BraceFamilyTests", method: "Drives", rule: "ZA0013", reported: []),
+			Run(className: "SeparateMemberGroupsTests", method: "Reproduces", rule: "ZA0017"),
+			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0017"),
+			Run(className: "BraceFamilyTests", method: "Drives", rule: "ZA0017", reported: []),
 		];
 
-		List<string> problems = FindProblems(runs, Homes(("ZA0013", "SeparateMemberGroupsTests")));
+		List<string> problems = FindProblems(runs, Homes(("ZA0017", "SeparateMemberGroupsTests")));
 
 		Assert.HasCount(1, problems);
 		Assert.Contains("BraceFamilyTests.Drives", problems[0]);
@@ -313,15 +357,15 @@ public sealed class RuleTestCoverageTests
 	{
 		RecordedRun[] runs =
 		[
-			Run(className: "SeparateMemberGroupsTests", method: "Reproduces", rule: "ZA0013"),
-			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0013"),
-			Run(className: "BraceFamilyTests", method: "Vehicle", rule: "ZA0013", reported: []),
-			Run(className: "BraceFamilyTests", method: "Drives", rule: "ZA0013", reported: []),
+			Run(className: "SeparateMemberGroupsTests", method: "Reproduces", rule: "ZA0017"),
+			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0017"),
+			Run(className: "BraceFamilyTests", method: "Vehicle", rule: "ZA0017", reported: []),
+			Run(className: "BraceFamilyTests", method: "Drives", rule: "ZA0017", reported: []),
 		];
 
 		List<string> problems = FindProblems(
 			runs,
-			Homes(("ZA0013", "SeparateMemberGroupsTests")),
+			Homes(("ZA0017", "SeparateMemberGroupsTests")),
 			crossCutting: ImmutableHashSet.Create(new RecordedTest("BraceFamilyTests", "Vehicle"))
 		);
 
@@ -334,13 +378,13 @@ public sealed class RuleTestCoverageTests
 	{
 		RecordedRun[] runs =
 		[
-			Run(className: "SeparateMemberGroupsTests", method: "Reproduces", rule: "ZA0013"),
-			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0013"),
+			Run(className: "SeparateMemberGroupsTests", method: "Reproduces", rule: "ZA0017"),
+			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0017"),
 
 			Run(
 				className: "SeparateMemberGroupsTests",
 				method: "Counts",
-				rule: "ZA0013",
+				rule: "ZA0017",
 				read: false,
 				fixedTheSource: true
 			),
@@ -348,12 +392,12 @@ public sealed class RuleTestCoverageTests
 			Run(
 				className: "SeparateMemberGroupsTests",
 				method: "Pins",
-				rule: "ZA0013",
+				rule: "ZA0017",
 				fixedTheSource: true
 			),
 		];
 
-		List<string> problems = FindProblems(runs, Homes(("ZA0013", "SeparateMemberGroupsTests")));
+		List<string> problems = FindProblems(runs, Homes(("ZA0017", "SeparateMemberGroupsTests")));
 
 		Assert.HasCount(1, problems);
 		Assert.Contains("SeparateMemberGroupsTests.Counts", problems[0]);
@@ -364,7 +408,7 @@ public sealed class RuleTestCoverageTests
 	{
 		RecordedRun[] runs =
 		[
-			Run(className: "SeparateMemberGroupsTests", method: "Reports", rule: "ZA0013"),
+			Run(className: "SeparateMemberGroupsTests", method: "Reports", rule: "ZA0017"),
 			Run(className: "SeparateMultiLineConstructsTests", method: "Reports", rule: "ZA0001"),
 			Quiet(className: "SeparateMultiLineConstructsTests", rule: "ZA0001"),
 		];
@@ -373,13 +417,13 @@ public sealed class RuleTestCoverageTests
 			runs,
 
 			Homes(
-				("ZA0013", "SeparateMemberGroupsTests"),
+				("ZA0017", "SeparateMemberGroupsTests"),
 				("ZA0001", "SeparateMultiLineConstructsTests")
 			)
 		);
 
 		Assert.HasCount(1, problems);
-		Assert.Contains("ZA0013", problems[0]);
+		Assert.Contains("ZA0017", problems[0]);
 		Assert.Contains("quiet", problems[0]);
 	}
 
@@ -391,15 +435,15 @@ public sealed class RuleTestCoverageTests
 			Run(
 				className: "SeparateMemberGroupsTests",
 				method: "Unread",
-				rule: "ZA0013",
+				rule: "ZA0017",
 				read: false
 			),
 
 			Run(
 				className: "SeparateMemberGroupsTests",
 				method: "Mixed",
-				rule: "ZA0013",
-				reported: ["ZA0013", "ZA0001"]
+				rule: "ZA0017",
+				reported: ["ZA0017", "ZA0001"]
 			),
 
 			Run(
@@ -408,7 +452,7 @@ public sealed class RuleTestCoverageTests
 				rule: "ZA0001"
 			),
 
-			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0013"),
+			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0017"),
 			Quiet(className: "SeparateMultiLineConstructsTests", rule: "ZA0001"),
 		];
 
@@ -416,13 +460,13 @@ public sealed class RuleTestCoverageTests
 			runs,
 
 			Homes(
-				("ZA0013", "SeparateMemberGroupsTests"),
+				("ZA0017", "SeparateMemberGroupsTests"),
 				("ZA0001", "SeparateMultiLineConstructsTests")
 			)
 		);
 
 		Assert.HasCount(1, problems);
-		Assert.Contains("ZA0013", problems[0]);
+		Assert.Contains("ZA0017", problems[0]);
 	}
 
 	[TestMethod]
@@ -457,11 +501,11 @@ public sealed class RuleTestCoverageTests
 	{
 		RecordedRun[] runs =
 		[
-			Run(className: nameof(RuleSpanTests), method: "Reports", rule: "ZA0013"),
-			Run(className: "SiblingRuleSetContractTests", method: "Rows", rule: "ZA0013"),
+			Run(className: nameof(RuleSpanTests), method: "Reports", rule: "ZA0017"),
+			Run(className: "SiblingRuleSetContractTests", method: "Rows", rule: "ZA0017"),
 			Run(className: "SiblingRuleSetContractTests", method: "Rows", rule: "ZA0001"),
 			Run(className: "SeparateMultiLineConstructsTests", method: "Separates", rule: "ZA0001"),
-			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0013"),
+			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0017"),
 			Quiet(className: "SeparateMultiLineConstructsTests", rule: "ZA0001"),
 		];
 
@@ -469,7 +513,7 @@ public sealed class RuleTestCoverageTests
 			runs,
 
 			Homes(
-				("ZA0013", "SeparateMemberGroupsTests"),
+				("ZA0017", "SeparateMemberGroupsTests"),
 				("ZA0001", "SeparateMultiLineConstructsTests")
 			),
 
@@ -479,7 +523,7 @@ public sealed class RuleTestCoverageTests
 		);
 
 		Assert.HasCount(1, problems);
-		Assert.Contains("ZA0013", problems[0]);
+		Assert.Contains("ZA0017", problems[0]);
 		Assert.Contains("reproduced", problems[0]);
 	}
 
@@ -558,7 +602,7 @@ public sealed class RuleTestCoverageTests
 		foreach (
 			IGrouping<RecordedTest, RecordedRun> test in judged
 				.Where(run =>
-					run.Result is { FixedTheSource: true, FixedTextWasRead: false }
+					run.Reads is { FixedTheSource: true, FixedTextWasRead: false }
 					&& !IsCrossCutting(run.Test, crossCutting)
 				)
 				.GroupBy(run => run.Test)
@@ -627,6 +671,24 @@ public sealed class RuleTestCoverageTests
 			);
 	}
 
+	// The result is out of reach once this returns, so the collection above can tell whether the record holds it.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static (WeakReference Result, ResultReads Reads) RecordARun()
+	{
+		AnalyzerRunResult result = new([], "fixed");
+
+		HarnessRecord.Add(
+			options: new RunOptions(Analyzers: []),
+			diagnostics: [],
+			result,
+			source: "source"
+		);
+
+		_ = result.FixedText;
+
+		return (new WeakReference(result), result.Reads);
+	}
+
 	private static RecordedRun Run(
 		string className,
 		string method,
@@ -646,7 +708,7 @@ public sealed class RuleTestCoverageTests
 			Test: new RecordedTest(Class: className, Method: method),
 			Rules: [rule],
 			Reported: reported ?? [rule],
-			Result: result
+			Reads: result.Reads
 		);
 	}
 

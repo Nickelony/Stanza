@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Nickelony.Stanza.Format.Planning;
 using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Format.Running;
@@ -15,6 +16,12 @@ internal static class GitRepository
 		"This is a shallow clone, so fetch more history first, such as with 'git fetch --unshallow' or a fetch depth of 0 in CI.";
 
 	private static readonly string[] s_buildOutputDirectories = ["bin", "obj"];
+
+	/// <summary>One command with no pathspec, which reads every file.</summary>
+	private static readonly ImmutableArray<ImmutableArray<string>> s_wholeRepository =
+	[
+		[],
+	];
 
 	/// <summary>Walks up to the root, keeping the spelling of a link the directory is read through.</summary>
 	/// <remarks>
@@ -43,11 +50,18 @@ internal static class GitRepository
 	public static ImmutableArray<string> CollectChangedFiles(string root, CancellationToken cancellationToken)
 	{
 		string tracked = HasCommit(root, cancellationToken)
-			? RunGit(root, ["diff", "--name-only", "-z", "HEAD", "--"], cancellationToken)
+			? RunGit(root, ["diff", "--name-only", "--diff-filter=d", "-z", "HEAD", "--"], cancellationToken)
 			: RunGit(root, ["ls-files", "-z"], cancellationToken);
 
-		return CollectWithUntracked(root, tracked, cancellationToken);
+		return CollectWithUntracked(root, tracked, selects: static _ => true, cancellationToken);
 	}
+
+	/// <summary>Every tracked and untracked file the predicate selects, as the git checks read them.</summary>
+	/// <remarks>
+	/// It skips a deleted file, and an untracked file below <c>bin</c> or <c>obj</c> as build output.
+	/// </remarks>
+	public static ImmutableArray<string> CollectFiles(string root, Func<string, bool> selects, CancellationToken cancellationToken) =>
+		CollectWithUntracked(root, tracked: RunGit(root, ["ls-files", "-z"], cancellationToken), selects, cancellationToken);
 
 	/// <summary>The files that differ from where the branch left the ref, and the untracked ones.</summary>
 	/// <remarks>
@@ -56,35 +70,75 @@ internal static class GitRepository
 	public static ImmutableArray<string> CollectChangedFilesSince(string root, string reference, CancellationToken cancellationToken)
 	{
 		string mergeBase = ReadMergeBase(root, reference, cancellationToken);
-		string tracked = RunGit(root, ["diff", "--name-only", "--no-renames", "-z", mergeBase, "--"], cancellationToken);
+		string tracked = RunGit(root, ["diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", mergeBase, "--"], cancellationToken);
 
-		return CollectWithUntracked(root, tracked, cancellationToken);
+		return CollectWithUntracked(root, tracked, selects: static _ => true, cancellationToken);
 	}
 
 	/// <summary>Gives the error of a ref git would read as an option, or <see langword="null"/>.</summary>
 	public static string? DescribeOptionLikeRef(string reference) =>
 		reference.StartsWith('-') ? $"the ref '{reference}' starts with a dash, which git would read as an option." : null;
 
-	/// <summary>Reads the line endings of each tracked and untracked file, one NUL-ended entry each.</summary>
+	/// <summary>Reads the line endings of each tracked and untracked scoped file, one NUL-ended entry each.</summary>
 	/// <remarks>
-	/// An untracked file below <c>bin</c> or <c>obj</c> is build output, so it is left out.
+	/// An unset scope holds every file. An untracked file below <c>bin</c> or <c>obj</c> is left out as build output.
 	/// </remarks>
-	public static string ReadLineEndings(string root, CancellationToken cancellationToken)
+	public static string ReadLineEndings(string root, ImmutableArray<string> scope, CancellationToken cancellationToken)
 	{
-		string listing = RunGit(root, ["ls-files", "--eol", "-z", "--cached", "--others", "--exclude-standard"], cancellationToken);
+		string listing = string.Concat(
+			from pathspecs in SplitScope(scope)
+			select RunGit(
+				root,
+				["--literal-pathspecs", "ls-files", "--eol", "-z", "--cached", "--others", "--exclude-standard", "--", .. pathspecs],
+				cancellationToken
+			)
+		);
+
 		return string.Join('\0', ReadPaths(listing).Where(static entry => !IsUntrackedBuildOutput(entry)));
 	}
 
-	/// <summary>
+	/// <summary>Names each scoped file that holds a merge marker; an unset scope holds every file.</summary>
+	/// <remarks>
 	/// A line that starts with seven angle brackets marks a conflict or views <c>dotnet format</c> cannot merge.
+	/// </remarks>
+	public static string ReadMarkedFiles(string root, ImmutableArray<string> scope, CancellationToken cancellationToken) =>
+		string.Concat(SplitScope(scope).Select(pathspecs => ReadMarkedBatch(root, pathspecs, cancellationToken)));
+
+	/// <summary>
+	/// <c>-z</c> ends each path with a NUL character, so a path outside ASCII is neither quoted nor escaped.
 	/// </summary>
-	public static string ReadMarkedFiles(string root, CancellationToken cancellationToken)
+	public static IEnumerable<string> ReadPaths(string output) => output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+
+	/// <summary>Gives the pathspecs of each command, or no pathspec for the whole repository.</summary>
+	/// <remarks>
+	/// A pathspec is literal, so <c>a[b].txt</c> names that file alone, and the lists of the batches add up.
+	/// </remarks>
+	private static IEnumerable<ImmutableArray<string>> SplitScope(ImmutableArray<string> scope) =>
+		scope.IsDefault ? s_wholeRepository : CommandBatches.Split(scope);
+
+	private static string ReadMarkedBatch(string root, ImmutableArray<string> pathspecs, CancellationToken cancellationToken)
 	{
 		// `[[:space:]]` matches the carriage return before the end of a CRLF line.
 		// `--no-color` is needed too, as a `color.grep` of the user's beats the `color.ui` that RunGitQuietly sets.
 		ProcessResult result = RunGitQuietly(
 			root,
-			["--no-pager", "grep", "--no-color", "--untracked", "-l", "-z", "-I", "-E", "-e", "^(<{7}|>{7})([[:space:]]|$)"],
+
+			[
+				"--literal-pathspecs",
+				"--no-pager",
+				"grep",
+				"--no-color",
+				"--untracked",
+				"-l",
+				"-z",
+				"-I",
+				"-E",
+				"-e",
+				"^(<{7}|>{7})([[:space:]]|$)",
+				"--",
+				.. pathspecs,
+			],
+
 			cancellationToken
 		);
 
@@ -98,11 +152,14 @@ internal static class GitRepository
 	}
 
 	/// <summary>
-	/// <c>-z</c> ends each path with a NUL character, so a path outside ASCII is neither quoted nor escaped.
+	/// The predicate runs before a file's existence is checked, so a small selection costs no check of the rest.
 	/// </summary>
-	public static IEnumerable<string> ReadPaths(string output) => output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-
-	private static ImmutableArray<string> CollectWithUntracked(string root, string tracked, CancellationToken cancellationToken)
+	private static ImmutableArray<string> CollectWithUntracked(
+		string root,
+		string tracked,
+		Func<string, bool> selects,
+		CancellationToken cancellationToken
+	)
 	{
 		string untracked = RunGit(root, ["ls-files", "--others", "--exclude-standard", "-z"], cancellationToken);
 
@@ -110,7 +167,8 @@ internal static class GitRepository
 		[
 			.. ReadPaths(tracked)
 				.Concat(ReadPaths(untracked).Where(static path => !IsBuildOutput(path)))
-				.Distinct(PathComparison.Comparer)
+				.Distinct(StringComparer.Ordinal)
+				.Where(selects)
 				.Where(path => File.Exists(Path.Combine(root, path)))
 				.Order(StringComparer.Ordinal),
 		];

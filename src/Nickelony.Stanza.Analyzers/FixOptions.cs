@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Nickelony.Stanza.Markup.Core;
 using Nickelony.Stanza.Markup.Core.DocComments;
@@ -131,7 +132,7 @@ internal sealed record FixOptions(
 		if (OpensOwnLine)
 			properties[ExpressionLineKey] = OwnLine;
 
-		// Each argument writes its index and the name it takes, as in "0=width;2=smooth".
+		// Each argument writes its index and the name it takes or loses, as in "0=width;2=smooth".
 		if (!ArgumentNames.IsDefaultOrEmpty)
 		{
 			properties[ArgumentNamesKey] = string.Join(
@@ -187,13 +188,22 @@ internal sealed record FixOptions(
 		return properties.ToImmutable();
 	}
 
-	/// <summary>Whether no earlier diagnostic claimed the same run, which this one then claims.</summary>
+	/// <summary>Whether no earlier diagnostic claimed the same run or call, which this one then claims.</summary>
 	/// <remarks>
-	/// Every gap of a run carries the fix of the whole run, so the first one claims it and the rest are skipped.
+	/// Every gap of a run and name of a call carries the whole fix, so the first claims it and the rest are skipped.
 	/// </remarks>
 	public static bool TryClaimRun(SyntaxNode root, Diagnostic diagnostic, HashSet<(string Id, int? Start, int? End, int Container)> claimedRuns)
 	{
 		FixOptions fixOptions = Parse(diagnostic);
+
+		// A call carries one set of names for each rule, so its argument list is the key.
+		if (!fixOptions.ArgumentNames.IsDefaultOrEmpty)
+		{
+			int argumentList =
+				root.FindToken(diagnostic.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<BaseArgumentListSyntax>()?.SpanStart ?? -1;
+
+			return claimedRuns.Add((diagnostic.Id, null, null, argumentList));
+		}
 
 		// A diagnostic with no run bounds is not part of a run.
 		if (fixOptions.RunStart is null || diagnostic.AdditionalLocations.Count == 0)

@@ -66,14 +66,23 @@ internal static class MarkupKeyCheck
 
 			// A word list takes any value, so only a misspelled key can be wrong.
 			OptionKeys.DocWeakLineEndWords => null,
+
 			// An entry that is no local name, such as one with a space, matches no element; a colon is cut as a severity.
 			OptionKeys.MarkupSeparatedElements => CheckElementNames(value, rawValue),
+
 			// A word the list cannot name is skipped, and a list with none falls back to `null` alone.
 			OptionKeys.DocLangwords => CheckKeywords(value),
+
 			// A key the shared list names that this tool does not read, such as an analyzer key, passes;
 			// any other `stanza_` key is a misspelling.
-			_ => OptionKeys.Known.Contains(key) ? null : "not a key this tool reads, so it was ignored",
+			_ => OptionKeys.Known.Contains(key) ? null : DescribeUnknownKey(key),
 		};
+	}
+
+	private static string DescribeUnknownKey(string key)
+	{
+		const string problem = "not a key this tool reads, so it was ignored";
+		return OptionKeySuggestions.FindNearest(key) is { } nearest ? $"{problem}; the nearest known key is '{nearest}'" : problem;
 	}
 
 	private static string? CheckKeywords(string value)

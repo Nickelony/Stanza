@@ -13,6 +13,7 @@ from nickelony_stanza import __version__
 from nickelony_stanza.analysis.document import Document, read_document
 from nickelony_stanza.analysis.module_index import MAX_PROJECT_BYTES, MAX_PROJECT_FILES
 from nickelony_stanza.analysis.projects import Projects
+from nickelony_stanza.analysis.shapes import Reason
 from nickelony_stanza.atomic_write import write_atomically
 from nickelony_stanza.config import Config, ConfigError, load_config
 from nickelony_stanza.engine import FixError, fix, lint
@@ -118,11 +119,18 @@ def _project_directory(pyproject: Path | None, paths: Sequence[str]) -> Path:
     return first if first.is_dir() else first.parent
 
 
-# The note a run prints once when a project scan stopped at its caps, which leaves every call unnamed.
-_SCAN_NOTE = (
-    f"stanza-py: note: the project holds more than {MAX_PROJECT_FILES} files or {MAX_PROJECT_BYTES // 1_000_000} MB "
-    "of source, so the call rules left every call alone; name the project directories with source-roots."
-)
+# The notes a run prints once when a project scan stopped at its caps or could not read a directory or a file,
+# which leaves every call of the project unnamed.
+_SCAN_NOTES = {
+    Reason.SCAN_TOO_LARGE: (
+        f"stanza-py: note: the project holds more than {MAX_PROJECT_FILES} files or {MAX_PROJECT_BYTES // 1_000_000} "
+        "MB of source, so the call rules left every call alone; name the project directories with source-roots."
+    ),
+    Reason.SCAN_INCOMPLETE: (
+        "stanza-py: note: the project scan could not read a directory or a source file, so the call rules left every "
+        "call alone; make the project readable or name its directories with source-roots."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -207,13 +215,19 @@ def run(argv: Sequence[str] | None = None) -> int:
     if args.command == "rules":
         return _print_rules()
 
+    # The directories the walk could not open, whose files the run does not handle.
+    unreadable: list[OSError] = []
+
     try:
         config, project = _load(args)
         formatter = find_formatter(config.formatter, project) if args.command == "format" else None
-        files = [Path(path) for path in collect_files([p for p in args.paths if p != "-"], config.exclude)]
+        files = [Path(path) for path in collect_files([p for p in args.paths if p != "-"], config.exclude, unreadable)]
     except (ConfigError, FormatterError, FileNotFoundError) as error:
         print(f"stanza-py: error: {error}", file=sys.stderr)
         return EXIT_ERROR
+
+    for failure in unreadable:
+        print(f"{failure.filename}: error: {failure.strerror or failure}", file=sys.stderr)
 
     targets = [_Target(str(path), path, path) for path in files]
 
@@ -224,7 +238,8 @@ def run(argv: Sequence[str] | None = None) -> int:
     # One set of indexes serves every file of the run, so each module a file imports is parsed once.
     projects = Projects(config.options.source_roots)
 
-    failed = False
+    # What the run counts, and whether any file or directory failed.
+    failed = bool(unreadable)
     findings = 0
     changed = 0
     unsettled = 0
@@ -263,8 +278,9 @@ def run(argv: Sequence[str] | None = None) -> int:
             print(f"{label}: error: {error}", file=sys.stderr)
             failed = True
 
-    if projects.passed_caps:
-        print(_SCAN_NOTE, file=sys.stderr)
+    for reason, note in _SCAN_NOTES.items():
+        if reason in projects.scan_gaps:
+            print(note, file=sys.stderr)
 
     if failed:
         return EXIT_ERROR

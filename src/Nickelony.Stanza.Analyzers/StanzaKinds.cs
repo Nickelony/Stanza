@@ -56,6 +56,7 @@ internal static class StanzaKinds
 		SyntaxKind.ListPattern,
 		SyntaxKind.PropertyPatternClause,
 		SyntaxKind.SwitchExpression,
+
 		// The braces of a complex element hold the arguments of an `Add` call, which take no trailing comma.
 		.. CollectionElementKinds.Remove(SyntaxKind.ComplexElementInitializerExpression),
 		.. InitializerMemberKinds,
@@ -95,10 +96,9 @@ internal static class StanzaKinds
 		.. s_extensionBlockKinds,
 	];
 
-	/// <summary>Lists every container whose units <see cref="StanzaSyntax.ReadSiblings"/> reads.</summary>
-	public static readonly ImmutableArray<SyntaxKind> SiblingContainerKinds =
+	/// <summary>Lists the delimited lists, whose single-line gaps the tight list rules judge.</summary>
+	public static readonly ImmutableArray<SyntaxKind> DelimitedListKinds =
 	[
-		.. ContainerKinds,
 		.. ArgumentListKinds,
 		.. CollectionElementKinds,
 		.. InitializerMemberKinds,
@@ -108,6 +108,9 @@ internal static class StanzaKinds
 		SyntaxKind.SwitchStatement,
 		SyntaxKind.VariableDeclaration,
 	];
+
+	/// <summary>Lists every container whose units <see cref="StanzaSyntax.ReadSiblings"/> reads.</summary>
+	public static readonly ImmutableArray<SyntaxKind> SiblingContainerKinds = [.. ContainerKinds, .. DelimitedListKinds];
 
 	public static readonly ImmutableArray<SyntaxKind> MemberContainerKinds =
 	[

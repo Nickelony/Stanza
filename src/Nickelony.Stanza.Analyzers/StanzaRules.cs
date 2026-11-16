@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Nickelony.Stanza.Analyzers;
 
-/// <summary>Registers each rule that names node kinds, a gap fix, a pair or a deferral, or is deferred to.</summary>
+/// <summary>Registers each rule that names node kinds, a gap fix, a pair, a deferral or a read, or is named.</summary>
 internal static class StanzaRules
 {
 	private static readonly RulePair s_accessors = new(
@@ -57,7 +57,7 @@ internal static class StanzaRules
 	);
 
 	private static readonly RulePair s_clauseKeywords = new(
-		first: DiagnosticDescriptors.SeparateClauseKeywordFromBraceBeforeIt,
+		first: DiagnosticDescriptors.SeparateClauseKeywords,
 		second: DiagnosticDescriptors.KeepClauseKeywordsAdjacent,
 		defaultHalf: DiagnosticDescriptors.KeepClauseKeywordsAdjacent
 	);
@@ -99,7 +99,7 @@ internal static class StanzaRules
 		defaultHalf: DiagnosticDescriptors.UsePatternForNullCheck
 	);
 
-	/// <summary>Reads the later await rule only to know whether an await statement is a run kind.</summary>
+	/// <summary>Reads the later run kinds to know which statements are runs, and the gaps that end a run.</summary>
 	public static readonly StanzaRule SeparateDeclarationRuns = new(
 		Descriptor: DiagnosticDescriptors.SeparateDeclarationRuns,
 		Fix: GapFix.SiblingInsertion,
@@ -109,15 +109,28 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
-			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
-	/// <summary>Leaves a gap beside a declaration run to its rule, and reads the await rule's state.</summary>
+	/// <summary>Leaves a gap beside a declaration run to its rule, and reads the later kinds.</summary>
 	public static readonly StanzaRule SeparateInvocationRuns = new(
 		Descriptor: DiagnosticDescriptors.SeparateInvocationRuns,
 		Fix: GapFix.SiblingInsertion,
@@ -127,16 +140,28 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
-			DiagnosticDescriptors.SeparateAwaitRuns,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
-	/// <summary>Leaves a gap beside a declaration or invocation run to its rule, and reads the await rule.</summary>
+	/// <summary>Leaves a gap beside a declaration or invocation run to its rule, and reads the later kinds.</summary>
 	public static readonly StanzaRule SeparateAssertionRuns = new(
 		Descriptor: DiagnosticDescriptors.SeparateAssertionRuns,
 		Fix: GapFix.SiblingInsertion,
@@ -146,17 +171,29 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
-			DiagnosticDescriptors.SeparateAwaitRuns,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
-	/// <summary>Leaves a gap beside a declaration, invocation or assertion run to those rules.</summary>
+	/// <summary>Leaves a gap beside an earlier run to its rule, and reads the later kinds.</summary>
 	public static readonly StanzaRule SeparateAwaitRuns = new(
 		Descriptor: DiagnosticDescriptors.SeparateAwaitRuns,
 		Fix: GapFix.SiblingInsertion,
@@ -166,17 +203,29 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
-	/// <summary>Leaves a gap beside a declaration, invocation, assertion or await run to those rules.</summary>
+	/// <summary>Leaves a gap beside a declaration, invocation, assertion, await or yield run to those rules.</summary>
 	public static readonly StanzaRule SeparateEventSubscriptionRuns = new(
 		Descriptor: DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 		Fix: GapFix.SiblingInsertion,
@@ -186,14 +235,26 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
@@ -207,15 +268,93 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
+		]
+	);
+
+	/// <summary>Leaves a gap beside an earlier run to its rule, and reads the local function rule.</summary>
+	public static readonly StanzaRule SeparateYieldRuns = new(
+		Descriptor: DiagnosticDescriptors.SeparateYieldRuns,
+		Fix: GapFix.SiblingInsertion,
+		Kinds: StanzaKinds.ContainerKinds,
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateImportSection,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
+		]
+	);
+
+	/// <summary>Leaves a gap beside the run of an earlier run rule to that rule.</summary>
+	public static readonly StanzaRule SeparateLocalFunctionRuns = new(
+		Descriptor: DiagnosticDescriptors.SeparateLocalFunctionRuns,
+		Fix: GapFix.SiblingInsertion,
+		Kinds: StanzaKinds.ContainerKinds,
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateImportSection,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
+			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
@@ -227,17 +366,25 @@ internal static class StanzaRules
 		DefersTo:
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
 			DiagnosticDescriptors.SeparateCommentedSibling,
-		]
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+		],
+
+		Reads: [DiagnosticDescriptors.KeepRunOfStatementsTogether, DiagnosticDescriptors.KeepRunOfMembersTogether]
 	);
 
 	public static readonly StanzaRule SeparateModifierGroups = new(
@@ -248,18 +395,26 @@ internal static class StanzaRules
 		DefersTo:
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
 			DiagnosticDescriptors.SeparateMemberGroups,
 			DiagnosticDescriptors.SeparateCommentedSibling,
-		]
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+		],
+
+		Reads: [DiagnosticDescriptors.KeepRunOfStatementsTogether, DiagnosticDescriptors.KeepRunOfMembersTogether]
 	);
 
 	public static readonly StanzaRule SeparateSameTypeDeclarationRuns = new(
@@ -271,18 +426,30 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
 			DiagnosticDescriptors.SeparateMemberGroups,
 			DiagnosticDescriptors.SeparateModifierGroups,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
@@ -310,20 +477,28 @@ internal static class StanzaRules
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
 			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
 			DiagnosticDescriptors.SeparateJumpStatement,
 			DiagnosticDescriptors.SeparateGuardClauses,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
 			DiagnosticDescriptors.KeepRunOfStatementsTogether,
-		]
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepDependentBindingsTogether,
+		],
+
+		Reads: [DiagnosticDescriptors.SeparateCheckedStanza]
 	);
 
 	/// <summary>Judges the members of a container, so it has no jump rule to wait for.</summary>
@@ -338,18 +513,25 @@ internal static class StanzaRules
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
 			DiagnosticDescriptors.SeparateMemberGroups,
 			DiagnosticDescriptors.SeparateModifierGroups,
 			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
 			DiagnosticDescriptors.KeepRunOfMembersTogether,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepDependentBindingsTogether,
 		]
 	);
 
@@ -358,7 +540,8 @@ internal static class StanzaRules
 		Descriptor: DiagnosticDescriptors.KeepRunOfStatementsTogether,
 		Fix: GapFix.RunRemoval,
 		Kinds: GatherRunOfLooseStatements.Kinds,
-		DefersTo: GatherRunOfLooseStatements.DefersTo.Remove(DiagnosticDescriptors.KeepRunOfStatementsTogether)
+		DefersTo: GatherRunOfLooseStatements.DefersTo.Remove(DiagnosticDescriptors.KeepRunOfStatementsTogether),
+		Reads: GatherRunOfLooseStatements.Reads
 	);
 
 	/// <summary>Judges the member gather rule's containers, which that rule leaves to it.</summary>
@@ -370,25 +553,12 @@ internal static class StanzaRules
 	);
 
 	/// <summary>
-	/// Leaves a gap to the single-line tight rule of its list, and to the two-unit rule of its container.
+	/// Owns the gap above a comment, which the single-line tight rule of a list leaves to it under <c>all</c>.
 	/// </summary>
 	public static readonly StanzaRule SeparateCommentedSibling = new(
 		Descriptor: DiagnosticDescriptors.SeparateCommentedSibling,
 		Fix: GapFix.SiblingInsertion,
-		Kinds: StanzaKinds.SiblingContainerKinds,
-
-		DefersTo:
-		[
-			DiagnosticDescriptors.KeepSingleLineAccessorsTogether,
-			DiagnosticDescriptors.KeepSingleLineSwitchSectionsTogether,
-			DiagnosticDescriptors.KeepSingleLineSwitchExpressionArmsTogether,
-			DiagnosticDescriptors.KeepSingleLineInitializerMembersTogether,
-			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
-			DiagnosticDescriptors.KeepSingleLineArgumentsTogether,
-			DiagnosticDescriptors.KeepSingleLineParametersTogether,
-			DiagnosticDescriptors.KeepSingleLineDeclaratorsTogether,
-			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
-		]
+		Kinds: StanzaKinds.SiblingContainerKinds
 	);
 
 	public static readonly StanzaRule SeparateJumpStatement = new(
@@ -402,16 +572,28 @@ internal static class StanzaRules
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
 			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
 			DiagnosticDescriptors.SeparateGuardClauses,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
@@ -426,7 +608,9 @@ internal static class StanzaRules
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
-		]
+		],
+
+		Reads: [DiagnosticDescriptors.KeepRunOfStatementsTogether, DiagnosticDescriptors.KeepRunOfMembersTogether]
 	);
 
 	/// <summary>Leaves a gap beside a run to the run rules, and the gap above a jump to the jump rule.</summary>
@@ -441,22 +625,284 @@ internal static class StanzaRules
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
 			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
 			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
 			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateBaseCall,
 			DiagnosticDescriptors.SeparateJumpStatement,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
+		]
+	);
+
+	public static readonly StanzaRule SeparateCheckedStanza = new(
+		Descriptor: DiagnosticDescriptors.SeparateCheckedStanza,
+		Fix: GapFix.SiblingInsertion,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
+			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateImportSection,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateBaseCall,
+			DiagnosticDescriptors.SeparateJumpStatement,
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.SeparateGuardClauses,
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
 		]
 	);
 
 	public static readonly StanzaRule CollapseExtraBlankLines = new(
 		Descriptor: DiagnosticDescriptors.CollapseExtraBlankLines,
 		Fix: GapFix.TriviaRunRemoval
+	);
+
+	/// <summary>Claims the gap between two guards, which the separating rules leave to it while it is on.</summary>
+	public static readonly StanzaRule KeepGuardClausesTogether = new(
+		Descriptor: DiagnosticDescriptors.KeepGuardClausesTogether,
+		Fix: GapFix.AdjacentRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+		]
+	);
+
+	/// <summary>Claims the gap above a guard that tests what the statement above binds.</summary>
+	public static readonly StanzaRule KeepGuardWithBinding = new(
+		Descriptor: DiagnosticDescriptors.KeepGuardWithBinding,
+		Fix: GapFix.AdjacentRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+		]
+	);
+
+	/// <summary>Claims the gap above a loop that builds what the statement above seeds.</summary>
+	public static readonly StanzaRule KeepAccumulatorWithLoop = new(
+		Descriptor: DiagnosticDescriptors.KeepAccumulatorWithLoop,
+		Fix: GapFix.AdjacentRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+		]
+	);
+
+	/// <summary>Claims the gap above a jump that uses what the lone binding above it binds.</summary>
+	public static readonly StanzaRule KeepJumpWithBinding = new(
+		Descriptor: DiagnosticDescriptors.KeepJumpWithBinding,
+		Fix: GapFix.AdjacentRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
+			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateBaseCall,
+			DiagnosticDescriptors.SeparateGuardClauses,
+		]
+	);
+
+	/// <summary>Claims the gap below a stanza-opening initialization and above its first receiver call.</summary>
+	public static readonly StanzaRule KeepInitializationWithCalls = new(
+		Descriptor: DiagnosticDescriptors.KeepInitializationWithCalls,
+		Fix: GapFix.AdjacentRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
+			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateBaseCall,
+			DiagnosticDescriptors.SeparateGuardClauses,
+		]
+	);
+
+	/// <summary>Claims the gap above an assertion that narrows what the statement above binds.</summary>
+	public static readonly StanzaRule KeepNarrowingAssertionWithBinding = new(
+		Descriptor: DiagnosticDescriptors.KeepNarrowingAssertionWithBinding,
+		Fix: GapFix.AdjacentRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+		]
+	);
+
+	public static readonly StanzaRule SeparateReceiverGroups = new(
+		Descriptor: DiagnosticDescriptors.SeparateReceiverGroups,
+		Fix: GapFix.SiblingInsertion,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
+			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateImportSection,
+			DiagnosticDescriptors.SeparateBaseCall,
+			DiagnosticDescriptors.SeparateJumpStatement,
+			DiagnosticDescriptors.SeparateGuardClauses,
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+		],
+
+		Reads:
+		[
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
+		]
+	);
+
+	public static readonly StanzaRule KeepReceiverGroupTogether = new(
+		Descriptor: DiagnosticDescriptors.KeepReceiverGroupTogether,
+		Fix: GapFix.RunRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
+			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateImportSection,
+			DiagnosticDescriptors.SeparateBaseCall,
+			DiagnosticDescriptors.SeparateJumpStatement,
+			DiagnosticDescriptors.SeparateGuardClauses,
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+		],
+
+		Reads: [DiagnosticDescriptors.SeparateCheckedStanza, DiagnosticDescriptors.SeparateReceiverGroups]
+	);
+
+	public static readonly StanzaRule KeepDependentBindingsTogether = new(
+		Descriptor: DiagnosticDescriptors.KeepDependentBindingsTogether,
+		Fix: GapFix.RunRemoval,
+		Kinds: [SyntaxKind.Block, SyntaxKind.CompilationUnit, SyntaxKind.SwitchSection],
+
+		DefersTo:
+		[
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+			DiagnosticDescriptors.SeparateEventSubscriptionRuns,
+			DiagnosticDescriptors.SeparateAssignmentRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateImportSection,
+			DiagnosticDescriptors.SeparateBaseCall,
+			DiagnosticDescriptors.SeparateJumpStatement,
+			DiagnosticDescriptors.SeparateGuardClauses,
+			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+		]
 	);
 
 	public static readonly StanzaRule SeparateImportSection = new(
@@ -466,24 +912,22 @@ internal static class StanzaRules
 		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
-	public static readonly StanzaRule SeparateImportDirectiveGroups = new(
-		Descriptor: DiagnosticDescriptors.SeparateImportDirectiveGroups,
+	public static readonly StanzaRule SeparateImportGroups = new(
+		Descriptor: DiagnosticDescriptors.SeparateImportGroups,
 		Fix: GapFix.SiblingInsertion,
 		Kinds: StanzaKinds.ImportContainerKinds,
 		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
-	public static readonly StanzaRule SeparateFileScopedNamespaceDeclarationFromFirstMember = new(
-		Descriptor: DiagnosticDescriptors.SeparateFileScopedNamespaceDeclarationFromFirstMember,
+	public static readonly StanzaRule SeparateFileScopedNamespace = new(
+		Descriptor: DiagnosticDescriptors.SeparateFileScopedNamespace,
 		Fix: GapFix.SiblingInsertion,
 		Kinds: [SyntaxKind.FileScopedNamespaceDeclaration]
 	);
 
-	public static readonly StanzaRule SeparateRegionMarkerFromNeighbors = new(Descriptor: DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors);
-
-	public static readonly StanzaRule SeparateConditionalBlockFromNeighbors = new(
-		Descriptor: DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors
-	);
+	public static readonly StanzaRule SeparateRegionMarker = new(Descriptor: DiagnosticDescriptors.SeparateRegionMarker);
+	public static readonly StanzaRule SeparateConditionalBlock = new(Descriptor: DiagnosticDescriptors.SeparateConditionalBlock);
+	public static readonly StanzaRule SeparateSuppressionBlock = new(Descriptor: DiagnosticDescriptors.SeparateSuppressionBlock);
 
 	public static readonly StanzaRule SeparateMultiLineAccessors = new(
 		Descriptor: DiagnosticDescriptors.SeparateMultiLineAccessors,
@@ -499,10 +943,12 @@ internal static class StanzaRules
 		Pair: s_accessors
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineAccessorsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineAccessorsTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: [SyntaxKind.AccessorList]
+		Kinds: [SyntaxKind.AccessorList],
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
 	public static readonly StanzaRule SeparateMultiLineSwitchSections = new(
@@ -519,10 +965,12 @@ internal static class StanzaRules
 		Pair: s_switchSections
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineSwitchSectionsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineSwitchSectionsTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: [SyntaxKind.SwitchStatement]
+		Kinds: [SyntaxKind.SwitchStatement],
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
 	public static readonly StanzaRule SeparateMultiLineSwitchExpressionArms = new(
@@ -539,10 +987,12 @@ internal static class StanzaRules
 		Pair: s_switchExpressionArms
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineSwitchExpressionArmsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineSwitchExpressionArmsTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: [SyntaxKind.SwitchExpression]
+		Kinds: [SyntaxKind.SwitchExpression],
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
 	public static readonly StanzaRule SeparateMultiLineInitializerMembers = new(
@@ -559,10 +1009,12 @@ internal static class StanzaRules
 		Pair: s_initializerMembers
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineInitializerMembersTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineInitializerMembersTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: StanzaKinds.InitializerMemberKinds
+		Kinds: StanzaKinds.InitializerMemberKinds,
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
 	public static readonly StanzaRule SeparateMultiLineCollectionElements = new(
@@ -579,10 +1031,12 @@ internal static class StanzaRules
 		Pair: s_collectionElements
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineCollectionElementsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: StanzaKinds.CollectionElementKinds
+		Kinds: StanzaKinds.CollectionElementKinds,
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
 	public static readonly StanzaRule SeparateMultiLineArguments = new(
@@ -599,10 +1053,12 @@ internal static class StanzaRules
 		Pair: s_arguments
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineArgumentsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineArgumentsTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: StanzaKinds.ArgumentListKinds
+		Kinds: StanzaKinds.ArgumentListKinds,
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
 	public static readonly StanzaRule SeparateMultiLineParameters = new(
@@ -619,10 +1075,12 @@ internal static class StanzaRules
 		Pair: s_parameters
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineParametersTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineParametersTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: StanzaKinds.ParameterListKinds
+		Kinds: StanzaKinds.ParameterListKinds,
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
 	public static readonly StanzaRule SeparateMultiLineDeclarators = new(
@@ -639,14 +1097,16 @@ internal static class StanzaRules
 		Pair: s_declarators
 	);
 
+	/// <summary>Leaves the gap above a commented element to ZA0016 where that rule takes the list.</summary>
 	public static readonly StanzaRule KeepSingleLineDeclaratorsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineDeclaratorsTogether,
 		Fix: GapFix.AdjacentRemoval,
-		Kinds: [SyntaxKind.VariableDeclaration]
+		Kinds: [SyntaxKind.VariableDeclaration],
+		DefersTo: [DiagnosticDescriptors.SeparateCommentedSibling]
 	);
 
-	public static readonly StanzaRule SeparateClauseKeywordFromBraceBeforeIt = new(
-		Descriptor: DiagnosticDescriptors.SeparateClauseKeywordFromBraceBeforeIt,
+	public static readonly StanzaRule SeparateClauseKeywords = new(
+		Descriptor: DiagnosticDescriptors.SeparateClauseKeywords,
 		Fix: GapFix.TokenInsertion,
 		Kinds: StanzaKinds.ClauseStatementKinds,
 		Pair: s_clauseKeywords
@@ -667,6 +1127,15 @@ internal static class StanzaRules
 		AnchoredOnPrevious: true
 	);
 
+	/// <summary>Leaves the gap before a block that opens a section to the brace padding rule where it is on.</summary>
+	public static readonly StanzaRule RemoveSwitchLabelPadding = new(
+		Descriptor: DiagnosticDescriptors.RemoveSwitchLabelPadding,
+		Fix: GapFix.AdjacentRemoval,
+		Kinds: [SyntaxKind.SwitchSection],
+		AnchoredOnPrevious: true,
+		DefersTo: [DiagnosticDescriptors.RemoveBracePadding]
+	);
+
 	public static readonly StanzaRule SeparateMultiLineMarkupElements = new(
 		Descriptor: DiagnosticDescriptors.SeparateMultiLineMarkupElements,
 		Fix: GapFix.MarkupInsertion,
@@ -674,21 +1143,21 @@ internal static class StanzaRules
 		Pair: s_markupElements
 	);
 
-	/// <summary>Lists the single-line sibling only to read its state, as the two own disjoint gaps.</summary>
+	/// <summary>Reads the single-line sibling, as the two own disjoint gaps.</summary>
 	public static readonly StanzaRule KeepMultiLineMarkupElementsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepMultiLineMarkupElementsTogether,
 		Fix: GapFix.MarkupCapRemoval,
 		Kinds: StanzaKinds.MarkupLiteralKinds,
 		Pair: s_markupElements,
-		DefersTo: [DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether]
+		Reads: [DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether]
 	);
 
-	/// <summary>Lists its sibling only to read its state, as the two own disjoint gaps.</summary>
+	/// <summary>Reads its multi-line sibling, as the two own disjoint gaps.</summary>
 	public static readonly StanzaRule KeepSingleLineMarkupElementsTogether = new(
 		Descriptor: DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether,
 		Fix: GapFix.MarkupCapRemoval,
 		Kinds: StanzaKinds.MarkupLiteralKinds,
-		DefersTo: [DiagnosticDescriptors.KeepMultiLineMarkupElementsTogether]
+		Reads: [DiagnosticDescriptors.KeepMultiLineMarkupElementsTogether]
 	);
 
 	public static readonly StanzaRule CollapseExtraBlankLinesBetweenMarkupElements = new(
@@ -767,6 +1236,7 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.PutArrowOnLineAfterSignature,
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
 			DiagnosticDescriptors.SeparateMultiLineAccessors,
 			DiagnosticDescriptors.KeepMultiLineAccessorsTogether,
 		]
@@ -781,9 +1251,24 @@ internal static class StanzaRules
 		[
 			DiagnosticDescriptors.PutArrowOnLineAfterSignature,
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
 			DiagnosticDescriptors.SeparateMultiLineAccessors,
 			DiagnosticDescriptors.KeepMultiLineAccessorsTogether,
 		]
+	);
+
+	/// <summary>Writes a block body for a multi-line body, waiting for the collapse of an empty block.</summary>
+	public static readonly StanzaRule UseBlockBodyForMultiLineMember = new(
+		Descriptor: DiagnosticDescriptors.UseBlockBodyForMultiLineMember,
+		Kinds: [SyntaxKind.ArrowExpressionClause],
+		DefersTo: [DiagnosticDescriptors.CollapseEmptyBlocks]
+	);
+
+	/// <summary>Writes a block body for a multi-line value, waiting for the collapse of an empty block.</summary>
+	public static readonly StanzaRule UseBlockBodyForMultiLineValueMember = new(
+		Descriptor: DiagnosticDescriptors.UseBlockBodyForMultiLineValueMember,
+		Kinds: [SyntaxKind.ArrowExpressionClause],
+		DefersTo: [DiagnosticDescriptors.CollapseEmptyBlocks]
 	);
 
 	public static readonly StanzaRule SeparateSlashOfSelfClosingTag = new(
@@ -866,6 +1351,7 @@ internal static class StanzaRules
 		DefersTo:
 		[
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateCheckedStanza,
 			DiagnosticDescriptors.SeparateMultiLineAccessors,
 			DiagnosticDescriptors.SeparateMultiLineSwitchSections,
 			DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms,
@@ -918,6 +1404,8 @@ internal static class StanzaRules
 		SeparateAwaitRuns,
 		SeparateEventSubscriptionRuns,
 		SeparateAssignmentRuns,
+		SeparateYieldRuns,
+		SeparateLocalFunctionRuns,
 		SeparateMemberGroups,
 		SeparateModifierGroups,
 		SeparateSameTypeDeclarationRuns,
@@ -931,12 +1419,23 @@ internal static class StanzaRules
 		SeparateJumpStatement,
 		SeparateBaseCall,
 		SeparateGuardClauses,
+		SeparateCheckedStanza,
+		SeparateReceiverGroups,
 		CollapseExtraBlankLines,
+		KeepGuardClausesTogether,
+		KeepGuardWithBinding,
+		KeepAccumulatorWithLoop,
+		KeepJumpWithBinding,
+		KeepNarrowingAssertionWithBinding,
+		KeepInitializationWithCalls,
+		KeepReceiverGroupTogether,
+		KeepDependentBindingsTogether,
 		SeparateImportSection,
-		SeparateImportDirectiveGroups,
-		SeparateFileScopedNamespaceDeclarationFromFirstMember,
-		SeparateRegionMarkerFromNeighbors,
-		SeparateConditionalBlockFromNeighbors,
+		SeparateImportGroups,
+		SeparateFileScopedNamespace,
+		SeparateRegionMarker,
+		SeparateConditionalBlock,
+		SeparateSuppressionBlock,
 		SeparateMultiLineAccessors,
 		KeepMultiLineAccessorsTogether,
 		KeepSingleLineAccessorsTogether,
@@ -961,9 +1460,10 @@ internal static class StanzaRules
 		SeparateMultiLineDeclarators,
 		KeepMultiLineDeclaratorsTogether,
 		KeepSingleLineDeclaratorsTogether,
-		SeparateClauseKeywordFromBraceBeforeIt,
+		SeparateClauseKeywords,
 		KeepClauseKeywordsAdjacent,
 		RemoveBracePadding,
+		RemoveSwitchLabelPadding,
 		SeparateMultiLineMarkupElements,
 		KeepMultiLineMarkupElementsTogether,
 		KeepSingleLineMarkupElementsTogether,
@@ -979,6 +1479,8 @@ internal static class StanzaRules
 		BreakExpressionOffSignatureLine,
 		UseExpressionBodyForSingleLineMember,
 		UseExpressionBodyForSingleLineValueMember,
+		UseBlockBodyForMultiLineMember,
+		UseBlockBodyForMultiLineValueMember,
 		SeparateSlashOfSelfClosingTag,
 		KeepSlashOfSelfClosingTagTight,
 		AddTrailingComma,

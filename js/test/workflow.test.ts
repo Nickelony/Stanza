@@ -26,8 +26,8 @@ function pathFilter(event: string): string[] {
 
 describe('the JS workflow', () => {
 	for (const event of ['push', 'pull_request']) {
-		it(`filters a ${event} on the directory and on the workflow itself`, () => {
-			assert.deepEqual(pathFilter(event), ['js/**', '.github/workflows/js.yml']);
+		it(`filters a ${event} on the directory, the C# rule pages and the workflow itself`, () => {
+			assert.deepEqual(pathFilter(event), ['js/**', 'docs/rules/**', '.github/workflows/js.yml']);
 		});
 	}
 

@@ -34,21 +34,22 @@ public sealed class FormatPlannerTests
 		Assert.AreSequenceEqual(
 			[
 				"Local tools: tool restore",
-				$"Analyzers, body shapes aside: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --include ./",
-				"IDE style fixes: format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./",
+				"Restore: restore App.slnx",
+				$"Analyzers, body shapes aside: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --no-restore --include ./",
+				"IDE style fixes: format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
 				"Merge markers",
 				"CSharpier: csharpier format .",
-				$"Body shapes: format App.slnx analyzers --severity info --diagnostics {Bodies} --include ./",
+				$"Body shapes: format App.slnx analyzers --severity info --diagnostics {Bodies} --no-restore --include ./",
 				"Merge markers",
 				"CSharpier again: csharpier format .",
-				$"Analyzers, body shapes aside, again: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --include ./",
+				$"Analyzers, body shapes aside, again: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --no-restore --include ./",
 				"Merge markers",
 			],
 
 			Show(steps)
 		);
 
-		Assert.AreSequenceEqual(["src/A/A.cs"], steps[2].Watched);
+		Assert.AreSequenceEqual(["src/A/A.cs"], steps[3].Watched);
 		Assert.AreSequenceEqual(["src/A/A.cs"], steps[^2].Watched);
 	}
 
@@ -159,12 +160,13 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				$"Analyzers, body shapes aside: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --include ./",
-				"IDE style fixes: format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./",
-				"Whitespace: format App.slnx whitespace --include ./",
-				$"Body shapes: format App.slnx analyzers --severity info --diagnostics {Bodies} --include ./",
-				"Whitespace again: format App.slnx whitespace --include ./",
-				$"Analyzers, body shapes aside, again: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --include ./",
+				"Restore: restore App.slnx",
+				$"Analyzers, body shapes aside: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --no-restore --include ./",
+				"IDE style fixes: format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
+				"Whitespace: format App.slnx whitespace --no-restore --include ./",
+				$"Body shapes: format App.slnx analyzers --severity info --diagnostics {Bodies} --no-restore --include ./",
+				"Whitespace again: format App.slnx whitespace --no-restore --include ./",
+				$"Analyzers, body shapes aside, again: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --no-restore --include ./",
 				"Merge markers",
 			],
 
@@ -179,6 +181,7 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
+				"Restore",
 				"Analyzers, body shapes aside",
 				"IDE style fixes",
 				"Body shapes",
@@ -198,8 +201,9 @@ public sealed class FormatPlannerTests
 		Assert.AreSequenceEqual(
 			[
 				"Local tools: tool restore",
-				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --include ./",
-				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --include ./",
+				"Restore: restore App.slnx",
+				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./",
+				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
 				"Source layout (CSharpier, blank lines aside): csharpier check . --log-format MsBuild",
 				"Markup files: stanza-markup check . --strict",
 				"Line endings",
@@ -235,9 +239,9 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./ --exclude ./shared",
-				"format src/Wpf/Wpf.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
-				"format src/Avalonia/Avalonia.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
+				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./ --exclude ./shared",
+				"format src/Wpf/Wpf.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
+				"format src/Avalonia/Avalonia.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
 			],
 
 			ShowCommands(Plan(s_all, facts), "IDE style fixes")
@@ -258,9 +262,9 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./ --exclude ./shared/Both.cs",
-				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
-				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
+				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./ --exclude ./shared/Both.cs",
+				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
+				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
 			],
 
 			ShowCommands(Plan(s_all, facts), "IDE style fixes")
@@ -279,7 +283,10 @@ public sealed class FormatPlannerTests
 		);
 
 		Assert.AreSequenceEqual(
-			["format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./"],
+			[
+				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
+			],
+
 			ShowCommands(Plan(s_all, facts), "IDE style fixes")
 		);
 	}
@@ -305,8 +312,8 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
-				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
+				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
+				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
 			],
 
 			ShowCommands(Plan(s_all, BuildFacts(compiled: compiled)), "IDE style fixes")
@@ -335,9 +342,9 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./src/Wpf/View.cs",
-				"format src/Wpf/Wpf.csproj style --severity info --exclude-diagnostics IDE0130 --include ./shared/Editor.cs",
-				"format src/Avalonia/Avalonia.csproj style --severity info --exclude-diagnostics IDE0130 --include ./shared/Editor.cs",
+				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./src/Wpf/View.cs",
+				"format src/Wpf/Wpf.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./shared/Editor.cs",
+				"format src/Avalonia/Avalonia.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./shared/Editor.cs",
 			],
 
 			ShowCommands(steps, "IDE style fixes")
@@ -399,14 +406,15 @@ public sealed class FormatPlannerTests
 		Assert.AreSequenceEqual(
 			[
 				"Local tools: tool restore",
-				$"Analyzers, body shapes aside: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --include ./src/A/A.cs",
-				"IDE style fixes: format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./src/A/A.cs",
+				"Restore: restore App.slnx",
+				$"Analyzers, body shapes aside: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --no-restore --include ./src/A/A.cs",
+				"IDE style fixes: format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./src/A/A.cs",
 				"Merge markers",
 				"CSharpier: csharpier format ./src/A/A.cs",
-				$"Body shapes: format App.slnx analyzers --severity info --diagnostics {Bodies} --include ./src/A/A.cs",
+				$"Body shapes: format App.slnx analyzers --severity info --diagnostics {Bodies} --no-restore --include ./src/A/A.cs",
 				"Merge markers",
 				"CSharpier again: csharpier format ./src/A/A.cs",
-				$"Analyzers, body shapes aside, again: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --include ./src/A/A.cs",
+				$"Analyzers, body shapes aside, again: format App.slnx analyzers --severity info --exclude-diagnostics {Bodies} --no-restore --include ./src/A/A.cs",
 				"Merge markers",
 			],
 
@@ -452,7 +460,7 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format app/App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./app/Tool.cs ./other/D.cs",
+				"format app/App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./app/Tool.cs ./other/D.cs",
 			],
 
 			ShowCommands(steps, "IDE style fixes")
@@ -475,7 +483,7 @@ public sealed class FormatPlannerTests
 		Assert.AreSequenceEqual(
 			["app/data.xml", "other/D.cs"],
 
-			FormatPlanner.CollectChangedFilesInScope(
+			FormatPlanner.CollectInScopeFiles(
 				"app/App.slnx",
 				["app/data.xml", "other/D.cs", "other/data.xml", "loose/L.cs", "README.md"],
 				[new("other/D.cs", "other/Other.csproj", "net8.0|")]
@@ -495,7 +503,7 @@ public sealed class FormatPlannerTests
 		FormatStep step = Plan(s_changed, facts).Single();
 
 		Assert.AreEqual(FormatStepKind.Markers, step.Kind);
-		Assert.AreSequenceEqual(facts.ScopedFiles, step.Scope);
+		Assert.AreSequenceEqual(facts.SelectedFiles, step.Scope);
 	}
 
 	[TestMethod]
@@ -512,8 +520,9 @@ public sealed class FormatPlannerTests
 		Assert.AreSequenceEqual(
 			[
 				"Local tools: tool restore",
-				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --include ./src/A/A.cs",
-				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --include ./src/A/A.cs",
+				"Restore: restore App.slnx",
+				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./src/A/A.cs",
+				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --no-restore --include ./src/A/A.cs",
 				"Source layout (CSharpier, blank lines aside): csharpier check ./src/A/A.cs ./src/A/A.csproj ./docs/Page.xaml --log-format MsBuild",
 				"Markup files: stanza-markup check --strict -- src/A/A.csproj docs/Page.xaml",
 				"Line endings",
@@ -523,19 +532,93 @@ public sealed class FormatPlannerTests
 			Show(steps)
 		);
 
-		Assert.AreEqual(FormatStepKind.Diagnostics, steps[1].Kind);
-		Assert.AreSequenceEqual([2], steps[1].ChangeExitCodes);
-		Assert.AreEqual(FormatStepKind.SourceLayout, steps[3].Kind);
-		Assert.AreSequenceEqual([1], steps[3].ChangeExitCodes);
-		Assert.AreEqual(FormatStepKind.Markup, steps[4].Kind);
-		Assert.AreSequenceEqual([1, 2], steps[4].ChangeExitCodes);
+		Assert.AreEqual(FormatStepKind.Diagnostics, steps[2].Kind);
+		Assert.AreSequenceEqual([2], steps[2].ChangeExitCodes);
+		Assert.AreEqual(FormatStepKind.SourceLayout, steps[4].Kind);
+		Assert.AreSequenceEqual([1], steps[4].ChangeExitCodes);
+		Assert.AreEqual(FormatStepKind.Markup, steps[5].Kind);
+		Assert.AreSequenceEqual([1, 2], steps[5].ChangeExitCodes);
 
 		// CSharpier ignores a file it is named, and the layout check passes when all of them are ignored.
-		Assert.AreSequenceEqual(facts.ScopedFiles, steps[3].Scope);
+		Assert.AreSequenceEqual(facts.SelectedFiles, steps[4].Scope);
 
 		// The two git checks read the repository whole, so each keeps the entries of the changed files.
-		Assert.AreSequenceEqual(facts.ScopedFiles, steps[^2].Scope);
-		Assert.AreSequenceEqual(facts.ScopedFiles, steps[^1].Scope);
+		Assert.AreSequenceEqual(facts.SelectedFiles, steps[^2].Scope);
+		Assert.AreSequenceEqual(facts.SelectedFiles, steps[^1].Scope);
+	}
+
+	[TestMethod]
+	public void AScopedRunFormatsTheFilesInScopeAndScopesItsChecksToTheWholeSelection()
+	{
+		ImmutableArray<string> selected =
+		[
+			"src/A/A.cs",
+			"src/A/A.csproj",
+			"tools/Loose.cs",
+			"tools/Page.xaml",
+		];
+
+		ImmutableArray<CompiledFile> compiled = [new("src/A/A.cs", "src/A/A.csproj", "net8.0|")];
+
+		ImmutableArray<string> inScope = FormatPlanner.CollectInScopeFiles(
+			"src/App.slnx",
+			selected,
+			compiled
+		);
+
+		FormatFacts facts = new(
+			Solution: "src/App.slnx",
+			HasMarkup: true,
+			SelectedFiles: selected,
+			InScopeFiles: inScope,
+			SkippedSources: FormatPlanner.CollectSkippedSources(selected, inScope),
+			CompiledFiles: compiled
+		);
+
+		Assert.AreSequenceEqual(["src/A/A.cs", "src/A/A.csproj"], facts.InScopeFiles);
+
+		ImmutableArray<FormatStep> check = Plan(s_since with { Check = true }, facts);
+
+		Assert.AreSequenceEqual(
+			[
+				"Local tools: tool restore",
+				"Restore: restore src/App.slnx",
+				"Analyzers: format src/App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./src/A/A.cs",
+				"IDE style rules: format src/App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --no-restore --include ./src/A/A.cs",
+				"Source layout (CSharpier, blank lines aside): csharpier check ./A/A.cs ./A/A.csproj --log-format MsBuild",
+				"Markup files: stanza-markup check --strict -- A/A.csproj",
+				"Line endings",
+				"Merge markers",
+			],
+
+			Show(check)
+		);
+
+		// The layout check and the git checks read the whole selection, the files out of scope among them.
+		FormatStepKind[] scoped =
+		[
+			FormatStepKind.SourceLayout,
+			FormatStepKind.LineEndings,
+			FormatStepKind.Markers,
+		];
+
+		foreach (FormatStepKind kind in scoped)
+			Assert.AreSequenceEqual(selected, check.Single(step => step.Kind == kind).Scope);
+
+		ImmutableArray<FormatStep> write = Plan(s_since, facts);
+
+		Assert.AreSequenceEqual(
+			["csharpier format ./A/A.cs ./A/A.csproj"],
+			ShowCommands(write, "CSharpier")
+		);
+
+		Assert.AreSequenceEqual(
+			["stanza-markup format -- A/A.csproj"],
+			ShowCommands(write, "Markup files")
+		);
+
+		foreach (FormatStep marker in write.Where(static step => step.Kind == FormatStepKind.Markers))
+			Assert.AreSequenceEqual(selected, marker.Scope);
 	}
 
 	[TestMethod]
@@ -565,7 +648,7 @@ public sealed class FormatPlannerTests
 			Assert.IsNotEmpty(markers);
 
 			foreach (FormatStep marker in markers)
-				Assert.AreSequenceEqual(facts.ScopedFiles, marker.Scope);
+				Assert.AreSequenceEqual(facts.SelectedFiles, marker.Scope);
 		}
 
 		foreach (
@@ -587,9 +670,10 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --include ./src/A/A.cs",
-				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --include ./src/A/A.cs",
-				"Whitespace: format App.slnx whitespace --verify-no-changes --include ./src/A/A.cs",
+				"Restore: restore App.slnx",
+				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./src/A/A.cs",
+				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --no-restore --include ./src/A/A.cs",
+				"Whitespace: format App.slnx whitespace --verify-no-changes --no-restore --include ./src/A/A.cs",
 				"Line endings",
 				"Merge markers",
 			],
@@ -633,8 +717,8 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format src/Wpf/Wpf.csproj analyzers --verify-no-changes --severity info --include ./src/Shared.cs",
-				"format src/Avalonia/Avalonia.csproj analyzers --verify-no-changes --severity info --include ./src/Shared.cs",
+				"format src/Wpf/Wpf.csproj analyzers --verify-no-changes --severity info --no-restore --include ./src/Shared.cs",
+				"format src/Avalonia/Avalonia.csproj analyzers --verify-no-changes --severity info --no-restore --include ./src/Shared.cs",
 			],
 
 			ShowCommands(steps, "Analyzers")
@@ -769,9 +853,9 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./@a.cs",
-				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --include ./@shared/b.cs",
-				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --include ./@shared/b.cs",
+				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./@a.cs",
+				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./@shared/b.cs",
+				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./@shared/b.cs",
 			],
 
 			ShowCommands(Plan(s_changed, changed), "IDE style fixes")
@@ -779,9 +863,9 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./ --exclude ./@shared",
-				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
-				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --include ./",
+				"format App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./ --exclude ./@shared",
+				"format src/A/A.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
+				"format src/B/B.csproj style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
 			],
 
 			ShowCommands(Plan(s_all, BuildFacts(compiled: compiled)), "IDE style fixes")
@@ -789,12 +873,18 @@ public sealed class FormatPlannerTests
 
 		// The solution and the projects are arguments too, so a name that starts with an at sign takes the dot slash.
 		Assert.AreSequenceEqual(
-			["format ./@App.slnx style --severity info --exclude-diagnostics IDE0130 --include ./"],
+			[
+				"format ./@App.slnx style --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
+			],
+
 			ShowCommands(Plan(s_all, BuildFacts(solution: "@App.slnx")), "IDE style fixes")
 		);
 
 		Assert.AreSequenceEqual(
-			["format ./@App.slnx analyzers --verify-no-changes --severity info --include ./"],
+			[
+				"format ./@App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./",
+			],
+
 			ShowCommands(Plan(s_check, BuildFacts(solution: "@App.slnx")), "Analyzers")
 		);
 	}
@@ -812,6 +902,7 @@ public sealed class FormatPlannerTests
 		string[] expected =
 		[
 			"Local tools=app",
+			"Restore=.",
 			"Analyzers, body shapes aside=.",
 			"IDE style fixes=.",
 			"Merge markers=.",
@@ -960,8 +1051,8 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --include ./",
-				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --include ./",
+				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./",
+				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --no-restore --include ./",
 				"Source layout (CSharpier, blank lines aside): csharpier check . --log-format MsBuild",
 				"Markup files: stanza-markup check . --strict",
 			],
@@ -981,13 +1072,184 @@ public sealed class FormatPlannerTests
 
 		Assert.AreSequenceEqual(
 			[
-				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --include ./src/A/A.cs",
-				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --include ./src/A/A.cs",
-				"Whitespace: format App.slnx whitespace --verify-no-changes --include ./src/A/A.cs",
+				"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./src/A/A.cs",
+				"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --no-restore --include ./src/A/A.cs",
+				"Whitespace: format App.slnx whitespace --verify-no-changes --no-restore --include ./src/A/A.cs",
 				"Markup files: stanza-markup check --strict -- src/A/A.csproj",
 			],
 
 			Show(FormatPlanner.PlanSettleCheck(s_changed, facts, FormatLayout.Whitespace))
+		);
+	}
+
+	[TestMethod]
+	public void AnIncludedRunWritesChecksAndSettlesTheFilesTheFactsHoldInsteadOfTheWhole()
+	{
+		FormatFacts facts = BuildFacts(
+			hasMarkup: true,
+			changed: ["src/A/A.cs", "docs/Page.xaml"],
+
+			compiled:
+			[
+				new("src/A/A.cs", "src/A/A.csproj", "net8.0|"),
+				new("src/A/B.cs", "src/A/A.csproj", "net8.0|"),
+			]
+		);
+
+		FormatOptions all = s_all with { Includes = ["src/A/A.cs", "docs"] };
+		FormatOptions check = s_check with { Includes = ["src/A/A.cs", "docs"] };
+
+		Assert.AreSequenceEqual(
+			["csharpier format ./src/A/A.cs ./docs/Page.xaml"],
+			ShowCommands(Plan(all, facts), "CSharpier")
+		);
+
+		Assert.AreSequenceEqual(
+			["stanza-markup format -- docs/Page.xaml"],
+			ShowCommands(Plan(all, facts), "Markup files")
+		);
+
+		Assert.AreSequenceEqual(
+			["src/A/A.cs"],
+			Plan(all, facts).Single(step => step.Title == "IDE style fixes").Watched
+		);
+
+		string[] scoped =
+		[
+			"Analyzers: format App.slnx analyzers --verify-no-changes --severity info --no-restore --include ./src/A/A.cs",
+			"IDE style rules: format App.slnx style --verify-no-changes --severity info --exclude-diagnostics IDE0130 --no-restore --include ./src/A/A.cs",
+			"Source layout (CSharpier, blank lines aside): csharpier check ./src/A/A.cs ./docs/Page.xaml --log-format MsBuild",
+			"Markup files: stanza-markup check --strict -- docs/Page.xaml",
+		];
+
+		Assert.AreSequenceEqual(
+			scoped,
+			Show(FormatPlanner.PlanSettleCheck(all, facts, FormatLayout.CSharpier))
+		);
+
+		Assert.AreSequenceEqual(
+			[
+				"Local tools: tool restore",
+				"Restore: restore App.slnx",
+				.. scoped,
+				"Line endings",
+				"Merge markers",
+			],
+
+			Show(Plan(check, facts))
+		);
+
+		Assert.AreSequenceEqual(facts.SelectedFiles, Plan(check, facts)[^1].Scope);
+	}
+
+	[TestMethod]
+	public void ARunRestoresTheSolutionOnceAndNoDotnetFormatCommandRestoresAgain()
+	{
+		FormatFacts whole = BuildFacts(compiled: [new("src/A/A.cs", "src/A/A.csproj", "net8.0|")]);
+
+		FormatFacts scoped = BuildFacts(
+			changed: ["src/A/A.cs"],
+			compiled: [new("src/A/A.cs", "src/A/A.csproj", "net8.0|")]
+		);
+
+		FormatOptions included = s_all with { Includes = ["src/A/A.cs"] };
+
+		foreach (
+			(FormatOptions options, FormatFacts facts) in ((FormatOptions, FormatFacts)[])
+				[
+					(s_all, whole),
+					(s_check, whole),
+					(s_changed, scoped),
+					(s_since with { Check = true }, scoped),
+					(included, scoped),
+					(included with { Check = true }, scoped),
+				]
+		)
+		{
+			foreach (
+				FormatLayout layout in (FormatLayout[])
+					[FormatLayout.CSharpier, FormatLayout.Whitespace, FormatLayout.None]
+			)
+			{
+				ImmutableArray<FormatStep> steps = FormatPlanner.Plan(options, facts, layout);
+				string context = $"{options} {layout}";
+
+				int restore = steps.IndexOf(steps.Single(static step => step.Title == "Restore"));
+
+				int firstFormat = steps.IndexOf(
+					steps.First(static step =>
+						step.Commands.Any(static command => command[0] == "format")
+					)
+				);
+
+				Assert.AreSequenceEqual(
+					["restore", "App.slnx"],
+					steps[restore].Commands.Single(),
+					context
+				);
+
+				Assert.IsLessThan(firstFormat, restore, context);
+
+				foreach (
+					ImmutableArray<string> command in steps
+						.SelectMany(static step => step.Commands)
+						.Where(static command => command[0] == "format")
+				)
+				{
+					Assert.Contains("--no-restore", command, context);
+				}
+
+				Assert.IsFalse(
+					FormatPlanner
+						.PlanSettleCheck(options, facts, layout)
+						.Any(static step => step.Title == "Restore"),
+
+					context
+				);
+			}
+		}
+	}
+
+	[TestMethod]
+	public void ARunThatFormatsNoProjectRestoresNothing()
+	{
+		FormatFacts facts = BuildFacts(hasMarkup: true, changed: ["docs/Page.xaml"]);
+
+		foreach (
+			FormatOptions options in (FormatOptions[])[s_changed, s_since with { Check = true }]
+		)
+		{
+			Assert.IsFalse(
+				Plan(options, facts).Any(static step => step.Title == "Restore"),
+				options.ToString()
+			);
+		}
+	}
+
+	[TestMethod]
+	public void AnIncludeSelectsTheFileItNamesAndEachFileBelowTheDirectoryItNames()
+	{
+		Assert.AreSequenceEqual(
+			["src/A.cs", "docs/a/b.xml", "docs/c.md"],
+
+			FormatPlanner.CollectIncluded(
+				[
+					"src/A.cs",
+					"src/A.csx",
+					"src/A.cs.bak",
+					"docs/a/b.xml",
+					"docs/c.md",
+					"docsite/d.md",
+					"README.md",
+				],
+
+				["src/A.cs", "docs"]
+			)
+		);
+
+		Assert.AreSequenceEqual(
+			["a.cs", "b/c.md"],
+			FormatPlanner.CollectIncluded(["a.cs", "b/c.md"], ["."])
 		);
 	}
 
@@ -1007,13 +1269,11 @@ public sealed class FormatPlannerTests
 		return new FormatFacts(
 			Solution: solution,
 			HasMarkup: hasMarkup,
-			ChangedFiles: [.. changed ?? []],
+			SelectedFiles: [.. changed ?? []],
+			InScopeFiles: [.. changed ?? []],
 			SkippedSources: [],
 			CompiledFiles: [.. compiled ?? []]
-		)
-		{
-			ScopedFiles = [.. changed ?? []],
-		};
+		);
 	}
 
 	private static string[] Show(ImmutableArray<FormatStep> steps)

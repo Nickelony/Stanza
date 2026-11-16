@@ -31,7 +31,7 @@ internal sealed class ArgumentCodeFixProvider : StanzaCodeFixProvider
 
 		FixRow.For(
 			DiagnosticDescriptors.RemoveRedundantArgumentName,
-			"Remove the argument name",
+			"Remove the redundant argument names",
 
 			FromSync(
 				static (document, diagnostic, cancellationToken) =>

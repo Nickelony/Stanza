@@ -15,6 +15,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 
+from nickelony_stanza.analysis.dynamic import WATCHED_KINDS, WATCHED_NAMES, NamespaceWatch, SignatureWatch
+
 BindingKind = Literal["def", "class", "import", "import_from", "star", "value", "other"]
 ScopeKind = Literal["module", "class", "function", "lambda", "comprehension"]
 
@@ -22,6 +24,7 @@ _TryStar: type[ast.AST] = getattr(ast, "TryStar", ast.Try)
 
 _Comprehension = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 _FunctionDef = ast.FunctionDef | ast.AsyncFunctionDef
+_BODY_HOLDERS = frozenset({ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda})
 
 
 @dataclass(frozen=True, eq=False)
@@ -142,8 +145,7 @@ class _NamespaceCollector:
             self.order += 1
             self._collect_statement(statement, conditional)
 
-            if not isinstance(statement, _FunctionDef | ast.ClassDef):
-                self._collect_walrus(statement)
+            self._collect_walrus(statement)
 
     def _add(
         self,
@@ -263,6 +265,7 @@ class _NamespaceCollector:
             self._add(name, "other", statement, conditional)
 
     def _collect_walrus(self, statement: ast.stmt) -> None:
+        """Records the names a `:=` binds in this scope: those of the statement, and those of a header that runs now."""
         stack: list[ast.AST] = [statement]
 
         while stack:
@@ -271,11 +274,32 @@ class _NamespaceCollector:
             if isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
                 self._add(node.target.id, "other", node, True)
 
-            stack.extend(
-                child
-                for child in ast.iter_child_nodes(node)
-                if not isinstance(child, _FunctionDef | ast.ClassDef | ast.Lambda)
-            )
+            if isinstance(node, _FunctionDef | ast.ClassDef | ast.Lambda):
+                stack.extend(evaluated_at_definition(node))
+            else:
+                stack.extend(ast.iter_child_nodes(node))
+
+
+def evaluated_at_definition(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda) -> list[ast.AST]:
+    """
+    Lists the parts of a definition that run where it stands, not the body that runs when it is called or built.
+
+    That is its decorators, the defaults and annotations of its parameters and its result,
+    and for a class its bases and keywords. An annotation counts even where the interpreter may defer it,
+    because a binding read too eagerly only makes the resolver decline.
+    """
+    if isinstance(node, ast.ClassDef):
+        return [*node.decorator_list, *node.bases, *(keyword.value for keyword in node.keywords)]
+
+    parts: list[ast.AST] = list(_signature_parts(node.args))
+
+    if not isinstance(node, ast.Lambda):
+        parts.extend(node.decorator_list)
+
+        if node.returns is not None:
+            parts.append(node.returns)
+
+    return parts
 
 
 @dataclass(eq=False)
@@ -371,33 +395,40 @@ def _signature_parts(arguments: ast.arguments) -> Iterator[ast.AST]:
             yield argument.annotation
 
 
+# The node types that hold no children and no facts a scan reads: the contexts and the operators.
+INERT_KINDS = frozenset(
+    kind
+    for kind in vars(ast).values()
+    if isinstance(kind, type) and issubclass(kind, (ast.expr_context, ast.operator, ast.boolop, ast.unaryop, ast.cmpop))
+)
+
+# The nodes the scope table reads nothing from: its walk never stacks them.
+_CONTEXT_FREE = INERT_KINDS | {ast.Constant}
+
+
 def _visit(node: ast.AST, scope: Scope, table: ScopeTable) -> Iterator[tuple[ast.AST, Scope]]:
     if isinstance(node, _FunctionDef):
         scope.assigned.add(node.name)
-        yield from ((part, scope) for part in (*node.decorator_list, *_signature_parts(node.args)))
-
-        if node.returns is not None:
-            yield node.returns, scope
-
+        yield from ((part, scope) for part in evaluated_at_definition(node))
         inner = _new_scope("function", node, scope, table)
         _add_parameters(inner, node.args)
         yield from ((statement, inner) for statement in node.body)
     elif isinstance(node, ast.Lambda):
-        yield from ((part, scope) for part in _signature_parts(node.args))
+        yield from ((part, scope) for part in evaluated_at_definition(node))
         inner = _new_scope("lambda", node, scope, table)
         _add_parameters(inner, node.args)
         yield node.body, inner
     elif isinstance(node, ast.ClassDef):
         scope.assigned.add(node.name)
         table.class_scopes[id(node)] = scope
-        yield from ((part, scope) for part in (*node.decorator_list, *node.bases, *node.keywords))
+        yield from ((part, scope) for part in evaluated_at_definition(node))
         inner = _new_scope("class", node, scope, table)
         yield from ((statement, inner) for statement in node.body)
     elif isinstance(node, _Comprehension):
         yield from _visit_comprehension(node, scope, table)
     else:
         _record(node, scope, table)
-        yield from ((child, scope) for child in ast.iter_child_nodes(node))
+        yield from ((child, scope) for child in ast.iter_child_nodes(node) if type(child) not in _CONTEXT_FREE)
 
 
 def _visit_comprehension(node: ast.AST, scope: Scope, table: ScopeTable) -> Iterator[tuple[ast.AST, Scope]]:
@@ -455,20 +486,18 @@ class ClassSite:
 
 @dataclass(frozen=True)
 class ModuleScan:
-    """What one walk of a module finds: the attributes it stores or patches, and its `class` statements."""
+    """
+    What one walk of a module finds: the attributes it stores or patches, its `class` statements,
+    and whether it may rewrite its own namespace.
+    """
 
     stored_attributes: frozenset[str]
     patched_attributes: frozenset[str]
     classes: tuple[ClassSite, ...]
+    rewrites_namespace: bool
+    replaced_signatures: frozenset[str]
     by_node: dict[int, ClassSite] = field(repr=False, compare=False)
 
-
-# The node types that hold no children and no facts a scan reads: the contexts and the operators.
-_INERT = frozenset(
-    kind
-    for kind in vars(ast).values()
-    if isinstance(kind, type) and issubclass(kind, (ast.expr_context, ast.operator, ast.boolop, ast.unaryop, ast.cmpop))
-)
 
 # The calls that replace an attribute of their first argument by name, read by the last name of their callee,
 # such as `setattr`, pytest's `monkeypatch.setattr` and `mock.patch.object`; `patch` alone takes a dotted target.
@@ -496,13 +525,20 @@ def scan_module(tree: ast.Module) -> ModuleScan:
     calls: list[ast.Call] = []
     sites: list[ClassSite] = []
 
-    # Each node travels with the class that mangles its attributes, the prefix of qualified names
-    # and whether a def or class holds it.
-    queue: deque[tuple[ast.AST, str | None, str, bool]] = deque([(tree, None, "", False)])
+    watch = NamespaceWatch()
+    signatures = SignatureWatch()
+
+    # Each node travels with the class that mangles its attributes, the prefix of qualified names,
+    # whether a def or class holds it and whether it stands in the body of a function or lambda.
+    queue: deque[tuple[ast.AST, str | None, str, bool, bool]] = deque([(tree, None, "", False, False)])
 
     while queue:
-        node, class_name, prefix, local = queue.popleft()
+        node, class_name, prefix, local, in_function = queue.popleft()
         kind = type(node)
+
+        if kind in WATCHED_KINDS or (isinstance(node, ast.Name) and node.id in WATCHED_NAMES):
+            watch.visit(node, in_function=in_function)
+            signatures.visit(node)
 
         if isinstance(node, ast.Attribute):
             if isinstance(node.ctx, ast.Store | ast.Del):
@@ -523,17 +559,20 @@ def scan_module(tree: ast.Module) -> ModuleScan:
         elif isinstance(node, _FunctionDef):
             prefix, local = f"{prefix}{node.name}.<locals>.", True
 
+        in_body = in_function or kind in _BODY_HOLDERS
+
         for name in kind._fields:
             value = getattr(node, name, None)
+            inside = in_body if name == "body" else in_function
 
             if isinstance(value, ast.AST):
-                if type(value) not in _INERT:
-                    queue.append((value, class_name, prefix, local))
+                if type(value) not in INERT_KINDS:
+                    queue.append((value, class_name, prefix, local, inside))
             elif isinstance(value, list):
                 queue.extend(
-                    (item, class_name, prefix, local)
+                    (item, class_name, prefix, local, inside)
                     for item in value
-                    if isinstance(item, ast.AST) and type(item) not in _INERT
+                    if isinstance(item, ast.AST) and type(item) not in INERT_KINDS
                 )
 
     def is_imported(expression: ast.expr) -> bool:
@@ -548,7 +587,16 @@ def scan_module(tree: ast.Module) -> ModuleScan:
         patched.update(_read_patched_names(call, is_imported))
 
     classes = tuple(sites)
-    return ModuleScan(frozenset(stored), frozenset(patched), classes, {id(site.node): site for site in classes})
+    by_node = {id(site.node): site for site in classes}
+
+    return ModuleScan(
+        frozenset(stored),
+        frozenset(patched),
+        classes,
+        watch.finish(),
+        signatures.finish(tree),
+        by_node,
+    )
 
 
 def _literal_attribute(node: ast.AST) -> str | None:

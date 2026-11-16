@@ -568,4 +568,62 @@ public sealed class MarkDocumentationParagraphsTests
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
+
+	// The compiler indents each line of an attribute value after the first in the documentation file,
+	// so a rewrite that joins the lines of `href` would change the value a reader gets.
+	[TestMethod]
+	public async Task ACommentWhoseAttributeValueSpansLinesIsLeftAlone()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <remarks>
+				/// Binds the options from <see href="a
+				/// b"/>.
+				///
+				/// Validates them.
+				/// </remarks>
+				internal int Bind() => 1;
+
+				/// <remarks>
+				/// Binds the options from <see href="a b"/>.
+				///
+				/// Validates them.
+				/// </remarks>
+				internal int Bound() => 1;
+			}
+			""";
+
+		const string fixedSource = """
+			internal sealed class Sample
+			{
+				/// <remarks>
+				/// Binds the options from <see href="a
+				/// b"/>.
+				///
+				/// Validates them.
+				/// </remarks>
+				internal int Bind() => 1;
+
+				/// <remarks>
+				/// <para>
+				/// Binds the options from <see href="a b"/>.
+				/// </para>
+				/// <para>
+				/// Validates them.
+				/// </para>
+				/// </remarks>
+				internal int Bound() => 1;
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<MarkDocumentationParagraphsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.MarkDocumentationParagraphs)
+			);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
 }

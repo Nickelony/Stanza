@@ -21,11 +21,11 @@ export const python: Language = {
 	severityHints: {},
 
 	levelHints: {
-		minimal: 'The file header and the imports, and the padding before a clause keyword or between single-line case clauses.',
+		minimal: 'The file header and the imports, and the padding below a block header, before a clause keyword or between single-line case clauses.',
 		moderate: 'Minimal, plus the multi-line, run, member and two-unit rules. The default.',
 
 		strong:
-			'Moderate, plus the await, assignment, guard, jump, comment, type, subscription and base call rules, the rules that gather loose runs, and the rules that name call arguments.',
+			'Moderate, plus the await, yield, assignment, guard, jump, comment, type, subscription and base call rules, the rules that gather loose runs, and the rules that name call arguments.',
 
 		none: 'Enables no rule; enable rules one by one below. No level enables the opt-in rules.',
 	},

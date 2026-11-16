@@ -49,7 +49,7 @@ internal static class TestRuleSets
 	// A first half whose partner ships on or is left off too, and two rules that read an off rule.
 	private static readonly DiagnosticDescriptor[] s_optionalRulesOutsidePairs =
 	[
-		DiagnosticDescriptors.SeparateClauseKeywordFromBraceBeforeIt,
+		DiagnosticDescriptors.SeparateClauseKeywords,
 		DiagnosticDescriptors.KeepArrowOnSignatureLine,
 		DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether,
 		DiagnosticDescriptors.LayOutItemsOfDocumentationList,
@@ -59,7 +59,7 @@ internal static class TestRuleSets
 	private static readonly DiagnosticDescriptor[] s_rewritingRulesOutsideRegistry =
 	[
 		DiagnosticDescriptors.UseBracesConsistently,
-		DiagnosticDescriptors.SeparateClauseKeywordFromBraceBeforeIt,
+		DiagnosticDescriptors.SeparateClauseKeywords,
 		DiagnosticDescriptors.CollapseEmptyBlocks,
 	];
 
@@ -100,6 +100,7 @@ internal static class TestRuleSets
 				DiagnosticDescriptors.ShortenLongParameterList.Id,
 				DiagnosticDescriptors.ShortenLongLine.Id,
 				DiagnosticDescriptors.BreakUpLongElseIfChain.Id,
+				DiagnosticDescriptors.UseKnownStanzaKey.Id,
 			],
 
 			StringComparer.Ordinal
@@ -113,6 +114,7 @@ internal static class TestRuleSets
 		DiagnosticDescriptors.SeparateAssertionRuns,
 		DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 		DiagnosticDescriptors.SeparateMultiLineConstructs,
+		DiagnosticDescriptors.SeparateSuppressionBlock,
 	];
 
 	/// <summary>The rules that separate a run of statements, one for each kind of run.</summary>
@@ -124,6 +126,8 @@ internal static class TestRuleSets
 		DiagnosticDescriptors.SeparateAwaitRuns,
 		DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 		DiagnosticDescriptors.SeparateAssignmentRuns,
+		DiagnosticDescriptors.SeparateYieldRuns,
+		DiagnosticDescriptors.SeparateLocalFunctionRuns,
 	];
 
 	/// <summary>The rules at warn, and every other rule at its default.</summary>
@@ -214,7 +218,7 @@ internal static class TestRuleSets
 		Only([
 			.. s_secondHalves.Where(rule => !IsMarkupFix(rule.Fix)).Select(rule => rule.Descriptor),
 			.. SiblingRuleSets.All.Select(siblings => siblings.KeepSingleLine),
-			DiagnosticDescriptors.SeparateClauseKeywordFromBraceBeforeIt,
+			DiagnosticDescriptors.SeparateClauseKeywords,
 			DiagnosticDescriptors.LayOutItemsOfDocumentationList,
 		]);
 
@@ -227,7 +231,7 @@ internal static class TestRuleSets
 	internal static IReadOnlyDictionary<string, ReportDiagnostic> ClauseRulesEnabled { get; } =
 		Only(
 			DiagnosticDescriptors.KeepClauseKeywordsAdjacent,
-			DiagnosticDescriptors.SeparateClauseKeywordFromBraceBeforeIt
+			DiagnosticDescriptors.SeparateClauseKeywords
 		);
 
 	internal static IReadOnlyDictionary<string, ReportDiagnostic> TagRulesEnabled { get; } =
@@ -289,6 +293,15 @@ internal static class TestRuleSets
 
 	internal static string JoinSortedIds(IEnumerable<DiagnosticDescriptor> descriptors) =>
 		string.Join(",", descriptors.Select(descriptor => descriptor.Id).OrderBy(id => id));
+
+	/// <summary>Builds a row for each subset of the rules, named by the IDs it enables.</summary>
+	internal static IEnumerable<object[]> SubsetRows(params DiagnosticDescriptor[] candidates)
+	{
+		return Enumerable
+			.Range(0, 1 << candidates.Length)
+			.Select(mask => candidates.Where((_, index) => (mask & (1 << index)) != 0).ToArray())
+			.Select(subset => new object[] { subset.Length == 0 ? "none" : JoinSortedIds(subset), subset });
+	}
 
 	private static bool IsMarkupFix(GapFix fix) =>
 		fix is GapFix.MarkupInsertion or GapFix.MarkupCapRemoval or GapFix.MarkupSurplusRemoval;

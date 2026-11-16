@@ -1290,7 +1290,7 @@ public sealed class SeparateCommentedSiblingTests
 		],
 
 		[
-			DiagnosticDescriptors.SeparateImportDirectiveGroups,
+			DiagnosticDescriptors.SeparateImportGroups,
 			null,
 
 			"""
@@ -1346,8 +1346,251 @@ public sealed class SeparateCommentedSiblingTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result, grouping.Id);
 	}
 
+	// The rule takes the gap above a comment in a delimited list unless the scope says `blocks`, and an unknown value reads as `all`.
 	[TestMethod]
-	public async Task APragmaOverTheTightRuleHandsTheGapBackToThisRule()
+	[DataRow("all")]
+	[DataRow("unknown")]
+	public async Task ThisRuleSeparatesACommentedListElementWhereTheTightRuleIsOn(string scope)
+	{
+		const string source = """
+			class C
+			{
+				int[] numbers = new[]
+				{
+					1,
+					// Skip two.
+					2,
+				};
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				int[] numbers = new[]
+				{
+					1,
+
+					// Skip two.
+					2,
+				};
+			}
+			""";
+
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
+			DiagnosticDescriptors.SeparateCommentedSibling
+		);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules, Scope(scope));
+
+		Assert.HasCount(1, result.Diagnostics, scope);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.SeparateCommentedSibling.Id,
+			result.Diagnostics[0].Id,
+			scope
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result, scope);
+
+		AnalyzerRunResult all = await RoslynTestHarness.RunFixAllAsync(source, rules, Scope(scope));
+
+		RoslynTestHarness.AssertFixedText(fixedSource, all, scope);
+	}
+
+	[TestMethod]
+	public async Task TheTightRuleLeavesTheBlankLineAboveACommentedListElementToThisRule()
+	{
+		const string source = """
+			class C
+			{
+				int[] numbers = new[]
+				{
+					1,
+
+					// Skip two.
+					2,
+
+					3,
+				};
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				int[] numbers = new[]
+				{
+					1,
+
+					// Skip two.
+					2,
+					3,
+				};
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
+				DiagnosticDescriptors.SeparateCommentedSibling
+			)
+		);
+
+		Assert.HasCount(1, result.Diagnostics);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether.Id,
+			result.Diagnostics[0].Id
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task UnderBlocksTheTightRuleRemovesTheBlankLineAboveACommentedListElement()
+	{
+		const string source = """
+			class C
+			{
+				int[] numbers = new[]
+				{
+					1,
+
+					// Skip two.
+					2,
+				};
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				int[] numbers = new[]
+				{
+					1,
+					// Skip two.
+					2,
+				};
+			}
+			""";
+
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
+			DiagnosticDescriptors.SeparateCommentedSibling
+		);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			rules,
+			Scope("blocks")
+		);
+
+		Assert.HasCount(1, result.Diagnostics);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether.Id,
+			result.Diagnostics[0].Id
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+
+		AnalyzerRunResult all = await RoslynTestHarness.RunFixAllAsync(
+			source,
+			rules,
+			Scope("blocks")
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, all);
+	}
+
+	[TestMethod]
+	public async Task UnderBlocksThisRuleLeavesAListAloneWhereTheTightRuleIsOff()
+	{
+		const string source = """
+			class C
+			{
+				int[] numbers = new[]
+				{
+					1,
+					// Skip two.
+					2,
+				};
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateCommentedSibling],
+				off: DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether
+			),
+
+			Scope("blocks")
+		);
+
+		Assert.IsEmpty(result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(source, result);
+	}
+
+	[TestMethod]
+	public async Task UnderBlocksThisRuleStillSeparatesACommentedStatement()
+	{
+		const string source = """
+			class C
+			{
+				void M()
+				{
+					Prepare();
+					Wait();
+					// Run the step.
+					Run();
+				}
+
+				void Prepare() { }
+
+				void Wait() { }
+
+				void Run() { }
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				void M()
+				{
+					Prepare();
+					Wait();
+
+					// Run the step.
+					Run();
+				}
+
+				void Prepare() { }
+
+				void Wait() { }
+
+				void Run() { }
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateCommentedSibling),
+			Scope("blocks")
+		);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task APragmaOverTheTightRuleLeavesTheListGapToThisRule()
 	{
 		string source = $$"""
 			class C
@@ -1397,17 +1640,23 @@ public sealed class SeparateCommentedSiblingTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
+	// Under `blocks` the rule judges no list, so a pragma over the tight rule leaves the gap to neither rule.
 	[TestMethod]
-	public async Task ATightRuleThatIsOnLeavesTheListToItself()
+	public async Task UnderBlocksAPragmaOverTheTightRuleLeavesTheListAsWritten()
 	{
-		const string source = """
+		string source = $$"""
 			class C
 			{
 				int[] numbers = new[]
 				{
+			#pragma warning disable {{DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether.Id}}
 					1,
 					// Skip two.
 					2,
+
+					// Skip three.
+					3,
+			#pragma warning restore {{DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether.Id}}
 				};
 			}
 			""";
@@ -1418,7 +1667,9 @@ public sealed class SeparateCommentedSiblingTests
 			TestRuleSets.Only(
 				DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
 				DiagnosticDescriptors.SeparateCommentedSibling
-			)
+			),
+
+			Scope("blocks")
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -1471,9 +1722,13 @@ public sealed class SeparateCommentedSiblingTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
-	// The two-unit rule keeps a gap that holds a comment, so it writes nothing there and this rule adds nothing either.
+	// The two-unit rule keeps a gap that holds a comment, so the blank line this rule writes there stays under either scope.
 	[TestMethod]
-	public async Task TheTwoUnitRuleThatIsOnLeavesItsContainerToItself()
+	[DataRow("all")]
+	[DataRow("blocks")]
+	public async Task ThisRuleSeparatesTheCommentOfAContainerOfTwoUnitsWhereTheTwoUnitRuleIsOn(
+		string scope
+	)
 	{
 		const string source = """
 			class C
@@ -1491,17 +1746,43 @@ public sealed class SeparateCommentedSiblingTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
-			source,
+		const string fixedSource = """
+			class C
+			{
+				void M()
+				{
+					Prepare();
 
-			TestRuleSets.Only(
-				DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
-				DiagnosticDescriptors.SeparateCommentedSibling
-			)
+					// Run the step.
+					Run();
+				}
+
+				void Prepare() { }
+
+				void Run() { }
+			}
+			""";
+
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.SeparateCommentedSibling
 		);
 
-		Assert.IsEmpty(result.Diagnostics);
-		RoslynTestHarness.AssertFixedText(source, result);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules, Scope(scope));
+
+		Assert.HasCount(1, result.Diagnostics, scope);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.SeparateCommentedSibling.Id,
+			result.Diagnostics[0].Id,
+			scope
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result, scope);
+
+		AnalyzerRunResult all = await RoslynTestHarness.RunFixAllAsync(source, rules, Scope(scope));
+
+		RoslynTestHarness.AssertFixedText(fixedSource, all, scope);
 	}
 
 	[TestMethod]
@@ -1566,66 +1847,7 @@ public sealed class SeparateCommentedSiblingTests
 	}
 
 	[TestMethod]
-	public async Task APragmaOverTheTwoUnitRuleHandsTheGapBackToThisRule()
-	{
-		string source = $$"""
-			class C
-			{
-				void M()
-				{
-			#pragma warning disable {{DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether.Id}}
-					Prepare();
-					// Run the step.
-					Run();
-			#pragma warning restore {{DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether.Id}}
-				}
-
-				void Prepare() { }
-
-				void Run() { }
-			}
-			""";
-
-		string fixedSource = $$"""
-			class C
-			{
-				void M()
-				{
-			#pragma warning disable {{DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether.Id}}
-					Prepare();
-
-					// Run the step.
-					Run();
-			#pragma warning restore {{DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether.Id}}
-				}
-
-				void Prepare() { }
-
-				void Run() { }
-			}
-			""";
-
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
-			source,
-
-			TestRuleSets.Only(
-				DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
-				DiagnosticDescriptors.SeparateCommentedSibling
-			)
-		);
-
-		Assert.HasCount(1, result.Diagnostics);
-
-		Assert.AreEqual(
-			DiagnosticDescriptors.SeparateCommentedSibling.Id,
-			result.Diagnostics[0].Id
-		);
-
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
-	}
-
-	[TestMethod]
-	public async Task APragmaOverThisRuleLeavesTheTightRuleWorking()
+	public async Task APragmaOverThisRuleHandsTheListGapBackToTheTightRule()
 	{
 		string source = $$"""
 			class C
@@ -1656,14 +1878,12 @@ public sealed class SeparateCommentedSiblingTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
-			source,
-
-			TestRuleSets.Only(
-				DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
-				DiagnosticDescriptors.SeparateCommentedSibling
-			)
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
+			DiagnosticDescriptors.SeparateCommentedSibling
 		);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -1673,6 +1893,10 @@ public sealed class SeparateCommentedSiblingTests
 		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
+
+		AnalyzerRunResult all = await RoslynTestHarness.RunFixAllAsync(source, rules);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, all);
 	}
 
 	[TestMethod]
@@ -1807,7 +2031,7 @@ public sealed class SeparateCommentedSiblingTests
 		],
 
 		[
-			DiagnosticDescriptors.SeparateImportDirectiveGroups,
+			DiagnosticDescriptors.SeparateImportGroups,
 
 			$$"""
 				#pragma warning disable {{DiagnosticDescriptors.SeparateCommentedSibling.Id}}
@@ -1890,16 +2114,14 @@ public sealed class SeparateCommentedSiblingTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
-	// The single-line tight rules ship on and own the gaps of their lists, so the rule runs here with each rule it defers to off.
 	private static Task<AnalyzerRunResult> RunAsync(string source)
 	{
 		return RoslynTestHarness.RunAsync<SeparateCommentedSiblingAnalyzer>(
 			source,
-
-			TestRuleSets.OnSuppressingOthersOf(
-				[DiagnosticDescriptors.SeparateCommentedSibling],
-				[.. StanzaRules.SeparateCommentedSibling.DefersTo]
-			)
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateCommentedSibling)
 		);
 	}
+
+	private static Dictionary<string, string> Scope(string value) =>
+		new(StringComparer.Ordinal) { ["stanza_commented_sibling_scope"] = value };
 }

@@ -12,28 +12,19 @@ Stanza lays out the blank lines of source files, and each product below sets the
 ## Analyzers
 
 ```text
-dotnet add package Nickelony.Stanza.Analyzers
+dotnet add src/MyApp package Nickelony.Stanza.Analyzers
 dotnet format analyzers --severity info
 ```
 
-The second command applies the fixes of every analyzer in the project, the suggestions included.
+Run both commands from the solution root, with the project's directory in place of the example `src/MyApp`.
+The second command applies the fixes of every analyzer in the solution, the suggestions included.
 The analyzer package is a development dependency:
 it ships analyzers and code fixes and adds nothing to the consuming project's output.
 
-A fresh install enables the Moderate level of rules as suggestions:
+A fresh install enables the default level of rules as suggestions:
 the IDE shows them and `dotnet format` fixes them, but a build reports nothing, so no build breaks.
-MSBuild properties pick another level, the formatter the team runs and the severity:
-
-```xml
-<PropertyGroup>
-	<StanzaLevel>moderate</StanzaLevel>
-	<StanzaFormatter>stanza-format</StanzaFormatter>
-	<StanzaSeverity>warning</StanzaSeverity>
-</PropertyGroup>
-```
-
-The sample shows the defaults except the severity, and the `warning` severity makes a build enforce the level once the fixes have run.
-The [presets page](https://github.com/Nickelony/Stanza/wiki/Presets) says which level and formatter to pick.
+Once the fixes have run, the `warning` severity makes a build enforce the level.
+The [presets page](https://github.com/Nickelony/Stanza/wiki/Presets) names the default level and shows the MSBuild properties that pick the level, the formatter and the severity.
 
 The fixes add or remove blank lines between neighboring units, as [`ZA0004`](https://github.com/Nickelony/Stanza/wiki/ZA0004-Separate-invocation-runs) does here:
 
@@ -62,11 +53,14 @@ Markup inside a C# raw string literal follows the [Markup](#markup) section.
 
 ```text
 dotnet tool install --global Nickelony.Stanza.Format
-stanza-format
+stanza-format --all
 ```
 
 The tool [`stanza-format`](https://github.com/Nickelony/Stanza/blob/main/src/Nickelony.Stanza.Format/README.md) runs `dotnet format`, CSharpier and `stanza-markup` in the order the rules need,
-over the files git reports as changed or the whole solution.
+so no tool undoes the lines another one wrote.
+`--all` formats the whole solution, and without it a run formats the files git reports as changed.
+`--include src/App` keeps either run to a file or a directory.
+`stanza-format --check` writes nothing and fails a run that would change a file, so CI can run it.
 
 ## Markup
 

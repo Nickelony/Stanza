@@ -163,8 +163,11 @@ internal sealed class MarkupTool(TextWriter output, TextWriter error, string wor
 	}
 
 	/// <summary>The collector has dropped the repeats of a file, so this puts the rest in path order.</summary>
+	/// <remarks>
+	/// Two names that differ in case alone are two files, so the case-sensitive order settles which comes first.
+	/// </remarks>
 	private static ImmutableArray<MarkupInput> ToSorted(List<MarkupInput> collected) =>
-		[.. collected.OrderBy(input => input.Path, PathComparison.Comparer)];
+		[.. collected.OrderBy(static input => input.Path, PathComparison.Comparer).ThenBy(static input => input.Path, StringComparer.Ordinal)];
 
 	private MarkupFileResult FormatFileGuarded(MarkupInput input, bool write, MarkupReporter reporter, bool strict)
 	{

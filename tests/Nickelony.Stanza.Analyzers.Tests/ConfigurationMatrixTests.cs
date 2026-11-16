@@ -19,6 +19,17 @@ public sealed class ConfigurationMatrixTests
 	private const string Repros = """
 		internal sealed class Repros
 		{
+			void DependentPipeline()
+			{
+				int first = 1;
+
+				string second = first.ToString();
+
+				byte[] bytes = System.Text.Encoding.UTF8.GetBytes(second);
+
+				var stream = new System.IO.MemoryStream(bytes);
+			}
+
 			void Standalone()
 			{
 				Helpers.DoThing();
@@ -363,7 +374,7 @@ public sealed class ConfigurationMatrixTests
 	public static IEnumerable<object[]> Seeds { get; } =
 	[.. Enumerable.Range(1, RandomMapCount).Select(seed => new object[] { seed })];
 
-	// The rules that share a gap, pair or deferral, which a disabled rule can change the settled text through.
+	// The rules that share a gap, pair, deferral or read, which a disabled rule can change the settled text through.
 	private static readonly HashSet<string> s_sharingRules = FindSharingRules();
 
 	private static HashSet<string> FindSharingRules()
@@ -372,12 +383,12 @@ public sealed class ConfigurationMatrixTests
 
 		foreach (StanzaRule rule in StanzaRules.All)
 		{
-			if (rule.Pair is null && rule.DefersTo.IsDefaultOrEmpty)
+			if (rule.Pair is null && rule.DefersTo.IsDefaultOrEmpty && rule.Reads.IsDefaultOrEmpty)
 				continue;
 
 			_ = ids.Add(rule.Descriptor.Id);
 
-			foreach (DiagnosticDescriptor target in rule.DefersTo.IsDefault ? [] : rule.DefersTo)
+			foreach (DiagnosticDescriptor target in (rule.DefersTo.IsDefault ? [] : rule.DefersTo).Concat(rule.Reads.IsDefault ? [] : rule.Reads))
 				_ = ids.Add(target.Id);
 
 			if (rule.Pair is { } pair)
@@ -390,7 +401,7 @@ public sealed class ConfigurationMatrixTests
 		return ids;
 	}
 
-	// A rule that never reports on the corpus and takes no part in a pair or a deferral leaves the settled text as it was
+	// A rule that never reports on the corpus and takes no part in a pair, a deferral or a read leaves the settled text as it was
 	// when it is disabled, so its row settles nothing and checks that the other rules report as they did.
 	// The rows are the declared rules, and the corpus decides at run time which of them report, so discovery runs no analysis.
 	[TestMethod]
@@ -598,6 +609,32 @@ public sealed class ConfigurationMatrixTests
 		AssertSameText(unset, set, nameof(ASeverityOfDefaultFixesAsNoSeverityLineDoes));
 	}
 
+	[TestMethod]
+	[DataRow("*", "root")]
+	[DataRow("*", "path")]
+	[DataRow("db", "root")]
+	[DataRow("db", "path")]
+	public async Task EveryAnalyzerSettlesWithConfiguredReceiverAndDeclarationShapes(
+		string roots,
+		string comparison
+	)
+	{
+		var options = new Dictionary<string, string>(s_options)
+		{
+			["stanza_receiver_roots"] = roots,
+			["stanza_receiver_comparison"] = comparison,
+			["stanza_declaration_shapes"] = "split",
+		};
+
+		_ = await SettleAsync(
+			new Configuration(
+				Rules: AllEnabled(),
+				Source: SourceGenerators.CreateReceiverSource(new Random(1)),
+				Options: options
+			)
+		);
+	}
+
 	// The corpus has so many runs that, with the rules on, one fix a round needs more rounds than the default allows.
 	private const int CorpusFixRounds = 100;
 
@@ -612,7 +649,7 @@ public sealed class ConfigurationMatrixTests
 			new RunOptions(RoslynTestHarness.AllAnalyzers)
 			{
 				DiagnosticOptions = configuration.Rules,
-				AnalyzerConfigOptions = s_options,
+				AnalyzerConfigOptions = configuration.Options ?? s_options,
 				GlobalOptions = configuration.GlobalOptions,
 				TreeOptions = configuration.TreeOptions,
 				MaxFixRounds = CorpusFixRounds,
@@ -632,7 +669,7 @@ public sealed class ConfigurationMatrixTests
 			new RunOptions(RoslynTestHarness.AllAnalyzers)
 			{
 				DiagnosticOptions = configuration.Rules,
-				AnalyzerConfigOptions = s_options,
+				AnalyzerConfigOptions = configuration.Options ?? s_options,
 				GlobalOptions = configuration.GlobalOptions,
 				TreeOptions = configuration.TreeOptions,
 				MaxFixRounds = CorpusFixRounds,
@@ -655,6 +692,7 @@ public sealed class ConfigurationMatrixTests
 		IReadOnlyDictionary<string, ReportDiagnostic>? Rules = null,
 		IReadOnlyDictionary<string, ReportDiagnostic>? GlobalOptions = null,
 		IReadOnlyDictionary<string, ReportDiagnostic>? TreeOptions = null,
-		string? Source = null
+		string? Source = null,
+		IReadOnlyDictionary<string, string>? Options = null
 	);
 }

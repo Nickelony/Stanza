@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Nickelony.Stanza.Analyzers.Configuration;
 using Nickelony.Stanza.Analyzers.MarkupLiterals;
 using Nickelony.Stanza.Tests.Shared;
 
@@ -35,6 +36,21 @@ internal static partial class PresetFiles
 			RoslynTestHarness
 				.AllAnalyzers.Where(analyzer =>
 					analyzer.GetType().Namespace == typeof(MarkupLiteral).Namespace
+				)
+				.Select(analyzer => analyzer.SupportedDiagnostics.Single().Id),
+
+			StringComparer.Ordinal
+		);
+
+	/// <summary>The configuration checks, which no level holds.</summary>
+	/// <remarks>
+	/// Each level leaves them at warning.
+	/// </remarks>
+	internal static IReadOnlySet<string> ConfigurationChecks { get; } =
+		new HashSet<string>(
+			RoslynTestHarness
+				.AllAnalyzers.Where(analyzer =>
+					analyzer.GetType().Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace
 				)
 				.Select(analyzer => analyzer.SupportedDiagnostics.Single().Id),
 
@@ -149,7 +165,7 @@ internal static partial class PresetFiles
 		Dictionary<string, string> files = new(StringComparer.Ordinal)
 		{
 			[NoRules] = BuildFile(
-				$"# The {NoRules} level of Nickelony.Stanza.Analyzers, which turns every rule off.",
+				$"# The {NoRules} level of Nickelony.Stanza.Analyzers, which turns every rule of the levels off.",
 				LevelRank,
 				table.Rows.Select(row => (row.Id, NoRules))
 			),
@@ -240,16 +256,21 @@ internal static partial class PresetFiles
 	internal sealed record LevelTable(List<LevelRow> Rows, List<string> Problems)
 	{
 		/// <summary>The rules of the level and of each level before it.</summary>
-		internal string[] ReadEnabled(string level)
+		/// <remarks>
+		/// At strong csharpier swaps in its overlay; <c>none</c> or an unknown level has no rules.
+		/// </remarks>
+		internal string[] ReadEnabled(string level, string? formatter = null)
 		{
 			string[] held = [.. Levels.Take(Array.IndexOf(Levels, level) + 1)];
+			HashSet<string> enabled = [.. Rows.Where(row => held.Contains(row.Level)).Select(row => row.Id)];
 
-			return
-			[
-				.. Rows.Where(row => held.Contains(row.Level))
-					.Select(row => row.Id)
-					.Order(StringComparer.Ordinal),
-			];
+			if (level == Levels[^1] && formatter == CSharpier)
+			{
+				enabled.ExceptWith(ReadChanged(CSharpierOff));
+				enabled.UnionWith(ReadChanged(CSharpierOn));
+			}
+
+			return [.. enabled.Order(StringComparer.Ordinal)];
 		}
 
 		internal string[] ReadChanged(string change)

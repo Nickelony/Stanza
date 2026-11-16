@@ -154,6 +154,69 @@ public sealed class UsePatternForNullCheckTests
 			"value /* first */ == null",
 			"value /* first */ is null",
 		],
+
+		["an == that touches both sides", "", "object value", "value==null", "value is null"],
+		["an == that touches null", "", "object value", "value ==null", "value is null"],
+		["an == that touches the operand", "", "object value", "value== null", "value is null"],
+		["a != that touches both sides", "", "object value", "value!=null", "value is not null"],
+		["a != that touches null", "", "object value", "value !=null", "value is not null"],
+		["a != that touches the operand", "", "object value", "value!= null", "value is not null"],
+
+		[
+			"a comment that touches the operator",
+			"",
+			"object value",
+			"value/* first */==null",
+			"value/* first */ is null",
+		],
+
+		[
+			"a comment after the operator",
+			"",
+			"object value",
+			"value==/* first */null",
+			"value is /* first */null",
+		],
+
+		[
+			"an operand on the line above a touching ==",
+			"",
+			"object value",
+			"value\n\t\t==null",
+			"value\n\t\tis null",
+		],
+
+		[
+			"null on the line below a touching ==",
+			"",
+			"object value",
+			"value==\n\t\tnull",
+			"value is\n\t\tnull",
+		],
+
+		[
+			"a touching parenthesized operand",
+			"",
+			"object value",
+			"(value)==null",
+			"(value) is null",
+		],
+
+		[
+			"a touching conditional access",
+			"",
+			"string name",
+			"name?.Length==null",
+			"name?.Length is null",
+		],
+
+		[
+			"a touching equality that returns an object",
+			Pair,
+			"Pair left, Pair right",
+			"left==right==null",
+			"(left==right) is null",
+		],
 	];
 
 	// A comparison whose pattern would not mean the same, or would not compile, with the types it needs and the parameters.

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -8,15 +9,20 @@ namespace Nickelony.Stanza.Analyzers.BlankLines;
 /// <summary>Reports the blank line a tight rule can remove from a gap.</summary>
 internal static class RemovableBlankLineAnalysis
 {
-	/// <summary>Reports a blank line between two single-line siblings, including the one above a comment.</summary>
+	/// <summary>
+	/// Reports a blank line between two single-line siblings, but not one that ZA0016 keeps above a comment.
+	/// </summary>
 	public static void ReportSingleLineBoundaries(SyntaxNodeAnalysisContext context, ImmutableArray<SyntaxNode> siblings, StanzaRule rule)
 	{
 		for (int boundary = 1; boundary < siblings.Length; boundary++)
 		{
 			context.CancellationToken.ThrowIfCancellationRequested();
 
-			if (!IsMultiLineBoundary(siblings, boundary))
-				ReportRemovableBoundary(context, previous: siblings[boundary - 1], next: siblings[boundary], rule);
+			SyntaxNode previous = siblings[boundary - 1];
+			SyntaxNode next = siblings[boundary];
+
+			if (!IsMultiLineBoundary(siblings, boundary) && !BlankLineOwnership.IsListGapKeptByCommentedSibling(context, previous, next, rule))
+				ReportRemovableBoundary(context, previous, next, rule);
 		}
 	}
 
@@ -104,6 +110,42 @@ internal static class RemovableBlankLineAnalysis
 			}
 
 			ReportRemovableBoundary(context, previous, next, rule);
+		}
+	}
+
+	/// <summary>Reports the blank line of each gap a keep rule claims for the pair of units beside it.</summary>
+	/// <remarks>
+	/// A gap that a run rule already reports belongs to that rule, whose fix removes the blank line too.
+	/// </remarks>
+	public static void ReportClaimedBoundaries(
+		ContainerContext container,
+		StanzaRule rule,
+		Func<ImmutableHashSet<int>> readRunBoundaries,
+		ImmutableHashSet<int> connectedBoundaries
+	)
+	{
+		ImmutableArray<SyntaxNode> siblings = container.Siblings;
+		ImmutableHashSet<int>? runBoundaries = null;
+
+		for (int boundary = 1; boundary < siblings.Length; boundary++)
+		{
+			container.CancellationToken.ThrowIfCancellationRequested();
+
+			SyntaxNode previous = siblings[boundary - 1];
+			SyntaxNode next = siblings[boundary];
+
+			if (
+				!BlankLineGaps.HasBlankLineBetween(previous, next)
+				|| (!connectedBoundaries.Contains(boundary) && !BlankLineKeptPairs.Claims(container, boundary, rule))
+			)
+			{
+				continue;
+			}
+
+			runBoundaries ??= readRunBoundaries();
+
+			if (!runBoundaries.Contains(boundary))
+				ReportRemovableBoundary(context: container.Context, previous, next, rule);
 		}
 	}
 

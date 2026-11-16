@@ -32,7 +32,8 @@ public sealed class ToolDocumentationTests
 		FormatFacts facts = new(
 			Solution: "App.slnx",
 			HasMarkup: true,
-			ChangedFiles: [],
+			SelectedFiles: [],
+			InScopeFiles: [],
 			SkippedSources: [],
 			CompiledFiles: [new CompiledFile("A.cs", "A.csproj", "net8.0|")]
 		);

@@ -24,6 +24,9 @@ public sealed partial class ConvergenceTests
 	private static readonly DiagnosticDescriptor[][] s_looseRuleSets =
 	[
 		[
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+			DiagnosticDescriptors.KeepDependentBindingsTogether,
 			DiagnosticDescriptors.GatherRunOfLooseStatements,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
@@ -302,7 +305,7 @@ public sealed partial class ConvergenceTests
 		DiagnosticDescriptors.SeparateAssertionRuns,
 		DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 		DiagnosticDescriptors.SeparateMultiLineConstructs,
-		DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+		DiagnosticDescriptors.SeparateConditionalBlock,
 	];
 
 	private static readonly LooseCorpus s_statementCorpus = new(
@@ -311,6 +314,7 @@ public sealed partial class ConvergenceTests
 
 		Asking:
 		[
+			DiagnosticDescriptors.SeparateReceiverGroups,
 			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateInvocationRuns,
 			DiagnosticDescriptors.SeparateAssertionRuns,
@@ -349,9 +353,9 @@ public sealed partial class ConvergenceTests
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateFileScopedNamespaceDeclarationFromFirstMember,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateFileScopedNamespace,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 		],
 
@@ -394,7 +398,7 @@ public sealed partial class ConvergenceTests
 
 		[
 			DiagnosticDescriptors.GatherRunOfLooseMembers,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateConditionalBlock,
 		],
 
 		[
@@ -412,9 +416,9 @@ public sealed partial class ConvergenceTests
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateFileScopedNamespaceDeclarationFromFirstMember,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+			DiagnosticDescriptors.SeparateFileScopedNamespace,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 		],
 
@@ -449,7 +453,7 @@ public sealed partial class ConvergenceTests
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateJumpStatement,
 		],
@@ -487,7 +491,7 @@ public sealed partial class ConvergenceTests
 			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
 			DiagnosticDescriptors.SeparateImportSection,
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
+			DiagnosticDescriptors.SeparateRegionMarker,
 			DiagnosticDescriptors.SeparateCommentedSibling,
 			DiagnosticDescriptors.SeparateJumpStatement,
 		],
@@ -507,13 +511,13 @@ public sealed partial class ConvergenceTests
 		DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 		DiagnosticDescriptors.SeparateMultiLineConstructs,
 		DiagnosticDescriptors.SeparateImportSection,
-		DiagnosticDescriptors.SeparateFileScopedNamespaceDeclarationFromFirstMember,
-		DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
+		DiagnosticDescriptors.SeparateFileScopedNamespace,
+		DiagnosticDescriptors.SeparateRegionMarker,
 		DiagnosticDescriptors.SeparateAwaitRuns,
 		DiagnosticDescriptors.SeparateEventSubscriptionRuns,
 		DiagnosticDescriptors.SeparateAssignmentRuns,
 		DiagnosticDescriptors.SeparateModifierGroups,
-		DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
+		DiagnosticDescriptors.SeparateConditionalBlock,
 		DiagnosticDescriptors.SeparateCommentedSibling,
 	];
 

@@ -9,7 +9,8 @@ import { jsSourcePaths, pythonSourcePaths } from '../../../build/readers/source.
 import { blobUrl } from '../../../src/address/links.ts';
 import { optionId } from '../../../src/state/model.ts';
 import { expandHtml } from '../../../src/util/compact.ts';
-import { failsOnJavascript, failsOnPython, realJavascript, realPython, repositoryRoot } from '../../fixtures.ts';
+import type { MetadataJson } from '../../fixtures.ts';
+import { failsOnJavascript, failsOnPython, failsOnPythonMetadata, realJavascript, realPython, repositoryRoot } from '../../fixtures.ts';
 
 const pagesIn = (directory: string): string[] =>
 	readdirSync(join(repositoryRoot, directory))
@@ -54,6 +55,7 @@ describe('the catalog of JS Stanza', () => {
 			'assertionRoots',
 			'keep-single-line-elements-together.callArguments',
 			'separate-multi-line-elements.callArguments',
+			'declarationShapes',
 			'keep-single-line-elements-together.enumMembers',
 			'separate-multi-line-elements.enumMembers',
 			'guardRoots',
@@ -62,6 +64,8 @@ describe('the catalog of JS Stanza', () => {
 			'separate-multi-line-elements.objectMembers',
 			'keep-single-line-elements-together.parameters',
 			'separate-multi-line-elements.parameters',
+			'receiverComparison',
+			'receiverRoots',
 			'testRoots',
 			'separate-import-groups.typeImports',
 		]);
@@ -78,9 +82,19 @@ describe('the catalog of JS Stanza', () => {
 			kind: 'list',
 			defaultValue: 'assert, invariant',
 			global: true,
-			rules: ['separate-guard-clauses', 'separate-base-call'],
+
+			rules: [
+				'separate-guard-clauses',
+				'separate-base-call',
+				'separate-checked-stanzas',
+				'keep-guard-clauses-together',
+				'keep-guard-with-binding',
+				'keep-assertion-with-binding',
+			],
 		});
 
+		expect(options.get('declarationShapes')).toMatchObject({ kind: 'enum', defaultValue: 'merge', choices: ['merge', 'split'], global: true });
+		expect(options.get('receiverRoots')).toMatchObject({ kind: 'list', defaultValue: null, global: true });
 		expect(options.get('assertionRoots')).toMatchObject({ kind: 'list', defaultValue: 'assert, expect, expectTypeOf, t', global: true });
 		expect(options.get('testRoots')?.defaultValue).toMatch(/^describe, it, test, /);
 		expect(options.get('assertionRoots')?.examples).toHaveLength(1);
@@ -102,10 +116,20 @@ describe('the catalog of JS Stanza', () => {
 		const optIn = realJavascript.rules.filter((rule) => rule.level === 'opt-in');
 
 		expect(optIn.map((rule) => rule.id)).toEqual([
+			'separate-checked-stanzas',
 			'keep-statement-runs-together',
 			'keep-member-runs-together',
 			'keep-multi-line-switch-cases-together',
 			'keep-multi-line-jsx-children-together',
+			'keep-guard-clauses-together',
+			'keep-guard-with-binding',
+			'keep-accumulator-with-loop',
+			'keep-jump-with-binding',
+			'keep-assertion-with-binding',
+			'keep-initialization-with-calls',
+			'separate-receiver-groups',
+			'keep-receiver-groups-together',
+			'keep-dependent-bindings-together',
 		]);
 
 		expect(optIn.every((rule) => rule.group === 'Opt-in' && !rule.onByDefault && rule.tierText === 'Level: opt-in')).toBe(true);
@@ -136,7 +160,7 @@ describe('the catalog of JS Stanza', () => {
 		expect(byId.get('separate-import-groups')?.options).toEqual(['separate-import-groups.typeImports']);
 		expect(byId.get('separate-multi-line-constructs')?.options).toEqual([]);
 		expect(byId.get('separate-multi-line-jsx-children')?.options).toEqual([]);
-		expect(byId.get('separate-declaration-runs')?.options).toEqual([]);
+		expect(byId.get('separate-declaration-runs')?.options).toEqual(['declarationShapes']);
 		expect(byId.get('separate-assertion-runs')?.options).toEqual(['assertionRoots']);
 		expect(byId.get('separate-guard-clauses')?.options).toEqual(['guardRoots']);
 		expect(byId.get('separate-base-call')?.options).toEqual(['guardRoots']);
@@ -209,6 +233,19 @@ describe('the catalog of JS Stanza', () => {
 		]);
 
 		expect(realJavascript.rules.find((rule) => rule.id === 'separate-directives')?.opposite).toBeUndefined();
+		expect(realJavascript.rules.find((rule) => rule.id === 'separate-checked-stanzas')?.opposite).toBeUndefined();
+	});
+
+	it('keeps separator ownership dependencies out of the opposite-pair table', () => {
+		const sources = readJavascript(repositoryRoot);
+		const checked = sources.ruleCode.find((source) => source.file.endsWith('/separate-checked-stanzas.ts'))!;
+
+		checked.text +=
+			"\ncontext.isEnabled('separate-guard-clauses');\ncontext.isEnabled('separate-jump-statements');\ncontext.isEnabled('keep-receiver-groups-together');";
+
+		const catalog = extractJavascript(sources);
+
+		expect(catalog.rules.find((rule) => rule.id === 'separate-checked-stanzas')?.opposite).toBeUndefined();
 	});
 
 	it('fails with the file when the pair table and the rule sources describe other pairs', () => {
@@ -230,22 +267,19 @@ describe('the catalog of JS Stanza', () => {
 		failsOnJavascript(
 			'ruleMap',
 			(text) => text.replace(/^\| Two cases of a `switch` statement.*\n/m, ''),
-			/Rule-map\.md: separate-multi-line-switch-cases asks context\.isEnabled about keep-multi-line-switch-cases-together in its source, but the pair table has no row that separates with it/,
+			/Rule-map\.md: separate-multi-line-switch-cases declares keep-multi-line-switch-cases-together as its opposite, but the pair table has no row that separates with it/,
 		);
 
 		failsOnJavascript(
 			'ruleCode:separate-multi-line-switch-cases.ts',
-
-			(text) =>
-				text.replace("context.isEnabled('keep-multi-line-switch-cases-together')", "context.isEnabled('keep-multi-line-jsx-children-together')"),
-
-			/Rule-map\.md: the pair table pairs separate-multi-line-switch-cases with keep-multi-line-switch-cases-together, but its source asks context\.isEnabled about keep-multi-line-jsx-children-together/,
+			(text) => text.replace("opposite: 'keep-multi-line-switch-cases-together'", "opposite: 'keep-multi-line-jsx-children-together'"),
+			/Rule-map\.md: the pair table pairs separate-multi-line-switch-cases with keep-multi-line-switch-cases-together, but its source declares keep-multi-line-jsx-children-together/,
 		);
 
 		failsOnJavascript(
 			'ruleCode:separate-multi-line-jsx-children.ts',
-			(text) => text.replace(/ \|\| context\.isEnabled\('keep-multi-line-jsx-children-together'\)/, ''),
-			/Rule-map\.md: the pair table pairs separate-multi-line-jsx-children with keep-multi-line-jsx-children-together, but its source asks context\.isEnabled about no rule/,
+			(text) => text.replace(/\t+opposite: 'keep-multi-line-jsx-children-together',\n/, ''),
+			/Rule-map\.md: the pair table pairs separate-multi-line-jsx-children with keep-multi-line-jsx-children-together, but its source declares no opposite/,
 		);
 	});
 
@@ -285,6 +319,18 @@ describe('the catalog of JS Stanza', () => {
 
 		failsOnJavascript(
 			'presets',
+			(text) => text.replace("\t\t'gather-loose-members': 'error',\n", "\t\t'gather-loose-members': 'error',\n\t\t'no-such-rule': 'error',\n"),
+			/js\/src\/presets\.ts: no-such-rule is in the strong preset but has no page under js\/docs\/rules/,
+		);
+
+		failsOnJavascript(
+			'presets',
+			(text) => text.replace("\t'keep-statement-runs-together',\n", "\t'keep-statement-runs-together',\n\t'no-such-rule',\n"),
+			/js\/src\/presets\.ts: no-such-rule is in the opt-in list but has no page under js\/docs\/rules/,
+		);
+
+		failsOnJavascript(
+			'presets',
 			(text) => text.replace('export const optInRules', 'const optInRules'),
 			/js\/src\/presets\.ts: there is no "export const optInRules/,
 		);
@@ -293,6 +339,18 @@ describe('the catalog of JS Stanza', () => {
 			'ruleCode:separate-import-groups.ts',
 			(text) => text.replace('typeImports: false', 'typeImports: true'),
 			/separate-import-groups\.md: .*typeImports.*default/,
+		);
+
+		failsOnJavascript(
+			'environment',
+			(text) => text.replace("defaultDeclarationShapes = 'merge'", "defaultDeclarationShapes = 'other'"),
+			/environment\.ts: defaultDeclarationShapes has no matching literal union/,
+		);
+
+		failsOnJavascript(
+			'rules:separate-declaration-runs.md',
+			(text) => text.replace("declarationShapes: 'merge'", "declarationShapes: 'other'"),
+			/separate-declaration-runs\.md: the example of declarationShapes names a value outside its literal union/,
 		);
 
 		failsOnJavascript(
@@ -363,6 +421,12 @@ describe('the catalog of JS Stanza', () => {
 	});
 });
 
+/** The facts `py/metadata.json` holds for a key, which a test changes. */
+const option = (metadata: MetadataJson, key: string): Record<string, any> => metadata.options[key]!;
+
+/** The entry of a rule in `py/metadata.json`, which a test changes. */
+const rule = (metadata: MetadataJson, code: string): Record<string, any> => metadata.rules.find((entry) => entry.code === code)!;
+
 describe('the catalog of Python Stanza', () => {
 	it('holds a rule for every page, named by its code, each with an example', () => {
 		expect(realPython.rules.map((rule) => `${rule.id}-${rule.title}`).toSorted()).toEqual(pagesIn(pythonSourcePaths.rules).toSorted());
@@ -387,6 +451,7 @@ describe('the catalog of Python Stanza', () => {
 
 		expect([...options.keys()]).toEqual([
 			'assertion-roots',
+			'declaration-shapes',
 			'exclude',
 			'formatter',
 			'guard-roots',
@@ -397,6 +462,8 @@ describe('the catalog of Python Stanza', () => {
 			'named-argument-methods',
 			'named-argument-min-arguments',
 			'named-argument-sources',
+			'receiver-comparison',
+			'receiver-roots',
 			'source-roots',
 			'subscription-roots',
 		]);
@@ -408,7 +475,7 @@ describe('the catalog of Python Stanza', () => {
 		});
 
 		expect(options.get('exclude')).toMatchObject({ kind: 'list', defaultValue: null });
-		expect(options.get('guard-roots')?.rules).toEqual(['ZA3010', 'ZA3011']);
+		expect(options.get('guard-roots')?.rules).toEqual(['ZA3014', 'ZA3011', 'ZA3012', 'ZA3057', 'ZA3058']);
 
 		expect(options.get('formatter')).toMatchObject({
 			kind: 'enum',
@@ -473,15 +540,31 @@ describe('the catalog of Python Stanza', () => {
 		const byId = new Map(realPython.rules.map((rule) => [rule.id, rule]));
 
 		expect(byId.get('ZA3001')?.options).toEqual([]);
-		expect(byId.get('ZA3010')?.options).toEqual(['guard-roots']);
+		expect(byId.get('ZA3014')?.options).toEqual(['guard-roots']);
 		expect(byId.get('ZA3005')?.options).toEqual(['assertion-roots']);
-		expect(byId.get('ZA3017')?.options).toEqual([]);
+		expect(byId.get('ZA3021')?.options).toEqual([]);
 	});
 
 	it('lists the rules no level enables as opt-in, which the tool does not apply by default', () => {
 		const optIn = realPython.rules.filter((rule) => rule.level === 'opt-in');
 
-		expect(optIn.map((rule) => rule.id)).toEqual(['ZA3054', 'ZA3055', 'ZA3112', 'ZA3201']);
+		expect(optIn.map((rule) => rule.id)).toEqual([
+			'ZA3012',
+			'ZA3010',
+			'ZA3055',
+			'ZA3056',
+			'ZA3057',
+			'ZA3058',
+			'ZA3063',
+			'ZA3059',
+			'ZA3060',
+			'ZA3062',
+			'ZA3064',
+			'ZA3061',
+			'ZA3112',
+			'ZA3201',
+		]);
+
 		expect(optIn.every((rule) => rule.group === 'Opt-in' && !rule.onByDefault && rule.tierText === 'Level: opt-in')).toBe(true);
 	});
 
@@ -498,40 +581,31 @@ describe('the catalog of Python Stanza', () => {
 	});
 
 	it('shows the examples whose labels are comments of Python', () => {
-		const header = realPython.rules.find((rule) => rule.id === 'ZA3017')!;
+		const header = realPython.rules.find((rule) => rule.id === 'ZA3021')!;
 
 		expect(header.examples[0]?.before.code).toContain('#!/usr/bin/env python');
 		expect(header.examples[0]?.afters).toHaveLength(1);
 	});
 
 	it('fails with the file when a source disagrees with the others', () => {
-		failsOnPython(
-			'ruleCode:separate_guard_clauses.py',
-			(text) => text.replace('level="strong"', 'level="moderate"'),
-			/ZA3011 is moderate in its module/,
+		failsOnPythonMetadata(
+			(metadata) => (rule(metadata, 'ZA3011').level = 'moderate'),
+			/ZA3011 is moderate in py\/metadata\.json, but its page says strong/,
 		);
 
-		failsOnPython('config', (text) => text.replace('"guard-roots",', ''), /Keys table lists guard-roots/);
+		failsOnPythonMetadata((metadata) => (metadata.keys = metadata.keys.filter((key) => key !== 'guard-roots')), /Keys table lists guard-roots/);
 
-		failsOnPython(
-			'config',
-			(text) => text.replace('not 0 <= value <= limit', 'not value <= limit'),
-			/config\.py: _read_bounded checks no "not <least> <= value <= limit"/,
+		failsOnPythonMetadata(
+			(metadata) => metadata.keys.push('new-key'),
+			/py\/metadata\.json accepts the key new-key, which the Keys table does not list/,
 		);
 
-		failsOnPython(
-			'config',
-			(text) => text.replace('def _read_bounded(', 'def _read_limited('),
-			/config\.py: there is no function "_read_bounded" that checks the whole numbers/,
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'max-loose-run-size').default = 4),
+			/metadata\.json: the default of max-loose-run-size differs/,
 		);
 
-		failsOnPython(
-			'options',
-			(text) => text.replace('DEFAULT_MAX_LOOSE_RUN_SIZE = 3', 'DEFAULT_MAX_LOOSE_RUN_SIZE = 4'),
-			/options\.py: the default of max-loose-run-size differs/,
-		);
-
-		failsOnPython('options', (text) => text.replace('"expect"', '"verify"'), /options\.py: .*assertion-roots/);
+		failsOnPythonMetadata((metadata) => (option(metadata, 'assertion-roots').default = ['assert*', 'verify']), /metadata\.json: .*assertion-roots/);
 
 		failsOnPython(
 			'configuration',
@@ -539,34 +613,21 @@ describe('the catalog of Python Stanza', () => {
 			/py\/docs\/Configuration\.md: the default `yes` is none of true, false, a whole number, a list of strings and a quoted word/,
 		);
 
-		failsOnPython(
-			'formatter',
-			(text) => text.replace('["auto", "ruff", "black", "none"]', '["auto", "ruff", "black", "yapf", "none"]'),
-			/Configuration\.md: the effect of formatter names auto, ruff, black, none, but .*formatter\.py accepts auto, ruff, black, yapf, none/,
+		failsOnPythonMetadata(
+			(metadata) => option(metadata, 'formatter').choices.splice(3, 0, 'yapf'),
+			/Configuration\.md: the effect of formatter names auto, ruff, black, none, but .*metadata\.json accepts auto, ruff, black, yapf, none/,
 		);
 
-		failsOnPython(
-			'formatter',
-			(text) => text.replace('["auto", "ruff", "black", "none"]', '["auto", "ruff", "none"]'),
-			/Configuration\.md: the effect of formatter names auto, ruff, black, none, but .*formatter\.py accepts auto, ruff, none/,
+		failsOnPythonMetadata(
+			(metadata) => option(metadata, 'formatter').choices.splice(2, 1),
+			/Configuration\.md: the effect of formatter names auto, ruff, black, none, but .*metadata\.json accepts auto, ruff, none/,
 		);
 
-		failsOnPython(
-			'formatter',
-			(text) => text.replace('DEFAULT_FORMATTER: FormatterName = "auto"', 'DEFAULT_FORMATTER: FormatterName = "black"'),
-			/formatter\.py: the default of formatter differs/,
-		);
+		failsOnPythonMetadata((metadata) => (option(metadata, 'formatter').default = 'black'), /metadata\.json: the default of formatter differs/);
 
-		failsOnPython(
-			'formatter',
-			(text) => text.replace('DEFAULT_FORMATTER: FormatterName = "auto"', 'DEFAULT_FORMATTER: FormatterName = "yapf"'),
-			/formatter\.py: DEFAULT_FORMATTER "yapf" is none of the values auto, ruff, black, none/,
-		);
-
-		failsOnPython(
-			'formatter',
-			(text) => text.replace('FormatterName = Literal', 'FormatterNames = Literal'),
-			/formatter\.py: there is no `FormatterName = Literal/,
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'formatter').default = 'yapf'),
+			/metadata\.json: the default of formatter "yapf" is none of the values auto, ruff, black, none/,
 		);
 
 		failsOnPython(
@@ -575,56 +636,28 @@ describe('the catalog of Python Stanza', () => {
 			/Configuration\.md: the default of formatter is not one of the values/,
 		);
 
-		failsOnPython('rules:ZA3009-separate-jump-statements.md', (text) => text.replace('# Before', '# Earlier'), /ZA3009-separate-jump-statements\.md/);
+		failsOnPython('rules:ZA3013-separate-jump-statements.md', (text) => text.replace('# Before', '# Earlier'), /ZA3013-separate-jump-statements\.md/);
 	});
 
 	it('fails with the file when the words of a key in the code and on the page differ', () => {
-		failsOnPython(
-			'options',
-			(text) => text.replace('NamedArgumentMatch = Literal["allow", "require"]', 'NamedArgumentMatch = Literal[allow, "require"]'),
-			/options\.py: \[allow, "require"\] is not a list of strings/,
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'named-argument-match').default = 'deny'),
+			/metadata\.json: the default of named-argument-match "deny" is none of the values allow, require/,
 		);
 
-		failsOnPython(
-			'options',
-
-			(text) =>
-				text.replace('DEFAULT_NAMED_ARGUMENT_MATCH: NamedArgumentMatch = "allow"', 'DEFAULT_NAMED_ARGUMENT_MATCH: NamedArgumentMatch = "deny"'),
-
-			/options\.py: DEFAULT_NAMED_ARGUMENT_MATCH "deny" is none of the values allow, require/,
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'named-argument-methods').default = 'none'),
+			/metadata\.json: the default of named-argument-methods differs from the one .*Configuration\.md gives/,
 		);
 
-		failsOnPython(
-			'options',
-			(text) => text.replace('NamedArgumentLiterals = Literal', 'NamedArgumentLiteral = Literal'),
-			/options\.py: there is no `NamedArgumentLiterals = Literal\[\.\.\.\]` for DEFAULT_NAMED_ARGUMENT_LITERALS/,
+		failsOnPythonMetadata(
+			(metadata) => option(metadata, 'named-argument-match').choices.pop(),
+			/Configuration\.md: the effect of named-argument-match names allow, require, but .*metadata\.json accepts allow$/,
 		);
 
-		failsOnPython(
-			'options',
-
-			(text) =>
-				text.replace('DEFAULT_NAMED_ARGUMENT_METHODS: NamedArgumentMethods = "all"', 'DEFAULT_NAMED_ARGUMENT_METHODS: NamedArgumentMethods = "none"'),
-
-			/options\.py: the default of named-argument-methods differs from the one .*Configuration\.md gives/,
-		);
-
-		failsOnPython(
-			'options',
-			(text) => text.replace('NamedArgumentMatch = Literal["allow", "require"]', 'NamedArgumentMatch = Literal["allow"]'),
-			/Configuration\.md: the effect of named-argument-match names allow, require, but .*options\.py accepts allow$/,
-		);
-
-		failsOnPython(
-			'options',
-
-			(text) =>
-				text.replace(
-					'NamedArgumentMethods = Literal["all", "private", "none"]',
-					'NamedArgumentMethods = Literal["all", "private", "none", "public"]',
-				),
-
-			/Configuration\.md: the effect of named-argument-methods names all, private, none, but .*options\.py accepts all, private, none, public/,
+		failsOnPythonMetadata(
+			(metadata) => option(metadata, 'named-argument-methods').choices.push('public'),
+			/Configuration\.md: the effect of named-argument-methods names all, private, none, but .*metadata\.json accepts all, private, none, public/,
 		);
 
 		failsOnPython(
@@ -636,81 +669,46 @@ describe('the catalog of Python Stanza', () => {
 		failsOnPython(
 			'configuration',
 			(text) => text.replace('`allow` or `require`.', '`allow`, `require` or `deny`.'),
-			/Configuration\.md: the effect of named-argument-match names allow, require, deny, but .*options\.py accepts allow, require/,
+			/Configuration\.md: the effect of named-argument-match names allow, require, deny, but .*metadata\.json accepts allow, require/,
 		);
 	});
 
 	it('fails with the file when the sources of a list in the code and on the page differ', () => {
-		failsOnPython(
-			'options',
-
-			(text) =>
-				text.replace(
-					'NamedArgumentSource = Literal["project", "stdlib", "installed"]',
-					'NamedArgumentSource = Literal["project", "stdlib", "installed", "vendored"]',
-				),
-
-			/Configuration\.md: the effect of named-argument-sources names project, stdlib, installed, but .*options\.py accepts project, stdlib, installed, vendored/,
-		);
-
-		failsOnPython(
-			'options',
-			(text) => text.replace('NamedArgumentSource = Literal', 'NamedArgumentSources = Literal'),
-			/options\.py: there is no `NamedArgumentSource = Literal\[\.\.\.\]` for NAMED_ARGUMENT_SOURCES/,
+		failsOnPythonMetadata(
+			(metadata) => option(metadata, 'named-argument-sources').choices.push('vendored'),
+			/Configuration\.md: the effect of named-argument-sources names project, stdlib, installed, but .*metadata\.json accepts project, stdlib, installed, vendored/,
 		);
 
 		failsOnPython(
 			'configuration',
 			(text) => text.replace('| `["project", "stdlib", "installed"]` |', '| `["project", "vendored"]` |'),
-			/Configuration\.md: the default of named-argument-sources names vendored, which .*options\.py does not accept/,
+			/Configuration\.md: the default of named-argument-sources names vendored, which .*metadata\.json does not accept/,
+		);
+
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'named-argument-sources').default = ['project']),
+			/metadata\.json: the default of named-argument-sources differs/,
 		);
 	});
 
 	it('fails with the file when the bounds of a number differ between the page and the code', () => {
-		failsOnPython(
-			'options',
-			(text) => text.replace('NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT = 1000', 'NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT = 2000'),
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'named-argument-min-arguments').max = 2000),
 			/Configuration\.md: the effect of named-argument-min-arguments says from 0 to 1000, but the code checks it from 0 to 2000/,
 		);
 
-		failsOnPython(
-			'config',
-			(text) => text.replaceAll('=_read_bounded(', '=_read_clamped('),
-			/config\.py: there is no call '_read_bounded\(table, "<key>", DEFAULT_<NAME>, <NAME>_LIMIT\)'/,
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'named-argument-min-arguments').min = 1),
+			/Configuration\.md: the effect of named-argument-min-arguments says from 0 to 1000, but the code checks it from 1 to 1000/,
 		);
 
-		failsOnPython(
-			'config',
-			(text) => text.replace(', MAX_LOOSE_RUN_SIZE_LIMIT', ', NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT'),
-			/config\.py: the call that reads max-loose-run-size names DEFAULT_MAX_LOOSE_RUN_SIZE and NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT/,
-		);
-
-		failsOnPython(
-			'config',
-			(text) => text.replace(/"named-argument-min-arguments",(\s+DEFAULT_)/, '"named-argument-min-args",$1'),
-			/config\.py: the call that reads named-argument-min-args names DEFAULT_NAMED_ARGUMENT_MIN_ARGUMENTS/,
-		);
-
-		failsOnPython(
-			'options',
-			(text) => text.replace('NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT = 1000', 'NAMED_ARGUMENT_MIN_LIMIT = 1000'),
-			/options\.py: .*config\.py reads named-argument-min-arguments with DEFAULT_NAMED_ARGUMENT_MIN_ARGUMENTS and NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT/,
-		);
-
-		failsOnPython(
-			'options',
-			(text) => text.replace('DEFAULT_MAX_LOOSE_RUN_SIZE = 3', 'DEFAULT_MAX_LOOSE_RUN = 3'),
-			/options\.py: .*config\.py reads max-loose-run-size with DEFAULT_MAX_LOOSE_RUN_SIZE and MAX_LOOSE_RUN_SIZE_LIMIT/,
-		);
-
-		failsOnPython(
-			'options',
-			(text) => text.replace('DEFAULT_NAMED_ARGUMENT_MIN_ARGUMENTS = 4', 'DEFAULT_NAMED_ARGUMENT_MIN_ARGUMENTS = 5'),
-			/options\.py: the default of named-argument-min-arguments differs/,
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'named-argument-min-arguments').default = 5),
+			/metadata\.json: the default of named-argument-min-arguments differs/,
 		);
 	});
 
-	it('fails with the file when the pair table and the modules describe other pairs', () => {
+	it('fails with the file when the pair table and the metadata describe other pairs', () => {
 		const row =
 			'| [`ZA3111`](rules/ZA3111-separate-multi-line-cases.md) and [`ZA3112`](rules/ZA3112-keep-multi-line-cases-together.md) | `ZA3111` | `ZA3112` |';
 
@@ -731,26 +729,66 @@ describe('the catalog of Python Stanza', () => {
 		failsOnPython(
 			'ruleMap',
 			(text) => text.replace(/^\| The blank line between two `case` clauses.*\n/m, ''),
-			/Rule-map\.md: ZA3112 names the opposite ZA3111 in its module, but the pair table has no row for it/,
+			/Rule-map\.md: ZA3111 names the opposite ZA3112 in py\/metadata\.json, but the pair table has no row for it/,
 		);
 
-		failsOnPython(
-			'ruleCode:keep_multi_line_cases_together.py',
-			(text) => text.replace('opposite="ZA3111"', 'opposite="ZA3001"'),
-			/Rule-map\.md: the pair table pairs ZA3112 with ZA3111, but its module names ZA3001/,
+		failsOnPythonMetadata(
+			(metadata) => (rule(metadata, 'ZA3112').opposite = 'ZA3001'),
+			/Rule-map\.md: the pair table pairs ZA3112 with ZA3111, but py\/metadata\.json names ZA3001/,
 		);
 
-		failsOnPython(
-			'ruleCode:separate_clause_keywords.py',
-			(text) => text.replace('    opposite="ZA3202",\n', ''),
-			/Rule-map\.md: the pair table pairs ZA3201 with ZA3202, but its module names no opposite/,
+		failsOnPythonMetadata(
+			(metadata) => (rule(metadata, 'ZA3201').opposite = null),
+			/Rule-map\.md: the pair table pairs ZA3201 with ZA3202, but py\/metadata\.json names no opposite/,
 		);
 
-		failsOnPython(
-			'ruleCode:keep_clause_keywords_adjacent.py',
-			(text) => text.replace('role="keep"', 'role="separate"'),
+		failsOnPythonMetadata(
+			(metadata) => (rule(metadata, 'ZA3202').role = 'separate'),
 			/Rule-map\.md: ZA3201 and ZA3202 are owned by ZA3202 when both are enabled, but no half removes the blank line/,
 		);
+	});
+
+	it('fails with the file when a page has a rule that the metadata lacks, or the metadata a rule that has no page', () => {
+		failsOnPythonMetadata(
+			(metadata) => (metadata.rules = metadata.rules.filter((entry) => entry.code !== 'ZA3011')),
+			/ZA3011 has a page but py\/metadata\.json does not list it/,
+		);
+
+		failsOnPythonMetadata(
+			(metadata) => metadata.rules.push({ code: 'ZA3999', name: 'new-rule', level: 'strong', opposite: null, role: 'separate' }),
+			/ZA3999 is listed in py\/metadata\.json but has no row in the rule table/,
+		);
+	});
+
+	it('fails with the file when py/metadata.json is not the file the build reads', () => {
+		failsOnPython('metadata', () => '{', /^py\/metadata\.json: is not JSON/);
+		failsOnPython('metadata', () => '[]', /^py\/metadata\.json: the file is not an object/);
+
+		failsOnPythonMetadata((metadata) => (metadata.format = 2), /^py\/metadata\.json: has format 2, but this build reads format 1/);
+		failsOnPythonMetadata((metadata) => delete (metadata as Partial<MetadataJson>).keys, /^py\/metadata\.json: keys is not a list of strings/);
+
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'max-loose-run-size').max = '1000'),
+			/^py\/metadata\.json: options.max-loose-run-size\.max is not a whole number/,
+		);
+
+		failsOnPythonMetadata(
+			(metadata) => delete option(metadata, 'formatter').choices,
+			/^py\/metadata\.json: options.formatter\.choices is not a list of strings/,
+		);
+
+		failsOnPythonMetadata(
+			(metadata) => (option(metadata, 'formatter').kind = 'enum'),
+			/^py\/metadata\.json: options.formatter\.kind is enum, which is none of number, word, words, list/,
+		);
+
+		failsOnPythonMetadata(
+			(metadata) => (metadata.options['unlisted-key'] = { kind: 'list', default: [] }),
+			/^py\/metadata\.json: options.unlisted-key describes a key that keys does not list/,
+		);
+
+		failsOnPythonMetadata((metadata) => delete rule(metadata, 'ZA3011').name, /^py\/metadata\.json: rules\[\d+\].name is not a string/);
+		failsOnPythonMetadata((metadata) => (rule(metadata, 'ZA3011').opposite = 3), /^py\/metadata\.json: rules\[\d+\].opposite is not a string/);
 	});
 
 	it('names the configuration page when a Keys cell holds Markdown the renderer refuses', () => {
@@ -769,10 +807,9 @@ describe('the catalog of Python Stanza', () => {
 		);
 	});
 
-	it('names the page of a rule whose module gives it another name', () => {
-		failsOnPython(
-			'ruleCode:separate_guard_clauses.py',
-			(text) => text.replace('name="separate-guard-clauses"', 'name="guard-clauses"'),
+	it('names the page of a rule whose metadata gives it another name', () => {
+		failsOnPythonMetadata(
+			(metadata) => (rule(metadata, 'ZA3011').name = 'guard-clauses'),
 			/^py\/docs\/rules\/ZA3011-separate-guard-clauses\.md: ZA3011 is named guard-clauses/,
 		);
 	});

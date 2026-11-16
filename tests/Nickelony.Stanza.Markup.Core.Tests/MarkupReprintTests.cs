@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Xml;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Core.DocComments;
 using Nickelony.Stanza.Markup.Core.Formatting;
@@ -74,6 +76,57 @@ public sealed class MarkupReprintTests
 
 			result.Text
 		);
+	}
+
+	// A reader turns each line break inside an attribute value into a space, so the reprint writes one space for each.
+	[TestMethod]
+	[DataRow("\"", "\n")]
+	[DataRow("\"", "\r\n")]
+	[DataRow("'", "\n")]
+	[DataRow("'", "\r\n")]
+	public void AReprintKeepsTheValueOfAnAttributeThatSpansLines(string quote, string lineEnding)
+	{
+		string[] bodies =
+		[
+			"<summary t=Qa\n\nbQ>alpha beta gamma</summary>",
+			"<summary t=Qa\n  \nbQ>alpha beta gamma</summary>",
+			"<summary>alpha <see t=Qa\n\nbQ/> beta gamma</summary>",
+			"<summary>alpha <see t=Qa \n\n bQ/> beta gamma</summary>",
+		];
+
+		foreach (string body in bodies)
+		{
+			string source = Member(body.Replace("Q", quote, StringComparison.Ordinal))
+				.Replace("\n", lineEnding, StringComparison.Ordinal);
+
+			MarkupFormatResult first = FormatReprint(source);
+
+			Assert.IsTrue(first.HasEdits, $"{body}: the body was not reprinted.");
+
+			Assert.AreEqual(
+				ReadAttribute(source),
+				ReadAttribute(first.Text),
+				$"{body}: the attribute value changed."
+			);
+
+			Assert.IsFalse(
+				FormatReprint(first.Text).HasEdits,
+				$"{body}: the second pass rewrote the body."
+			);
+		}
+	}
+
+	private static string? ReadAttribute(string source)
+	{
+		using var reader = XmlReader.Create(new StringReader(source));
+
+		while (reader.Read())
+		{
+			if (reader.NodeType == XmlNodeType.Element && reader.GetAttribute("t") is { } value)
+				return value;
+		}
+
+		return null;
 	}
 
 	[TestMethod]
@@ -182,6 +235,52 @@ public sealed class MarkupReprintTests
 		FormatReprint(Member(body));
 
 		Assert.IsLessThan(10, clock.Elapsed.TotalSeconds, "the read took too long.");
+	}
+
+	// The walk judges a member inside a member it leaves as written, so copying each body out before judging it
+	// would allocate the square of the depth: four times the depth allocated fourteen times the bytes.
+	// A nest on one line is left as written, and one on many lines is reprinted from the first member within the depth bound.
+	[TestMethod]
+	[DoNotParallelize]
+	[DataRow("")]
+	[DataRow("\n")]
+	public void NestedMembersAreReadInLinearSpace(string lineBreak)
+	{
+		string source = NestedMembers(250, lineBreak);
+		MarkupFormatResult result = FormatReprint(source, contentWidth: 400);
+
+		Assert.HasCount(lineBreak.Length == 0 ? 0 : 1, result.Edits);
+
+		long small = MeasureReprint(source);
+		long large = MeasureReprint(NestedMembers(1000, lineBreak));
+
+		Assert.IsLessThan(small * 6, large, $"{small:N0} bytes grew to {large:N0}.");
+	}
+
+	private static string NestedMembers(int levels, string lineBreak)
+	{
+		string open = string.Concat(Enumerable.Repeat("<member name=\"X\">" + lineBreak, levels));
+		string close = string.Concat(Enumerable.Repeat(lineBreak + "</member>", levels));
+
+		return open + "<summary>alpha beta gamma</summary>" + close;
+	}
+
+	// A collection during a run adds to its bytes, so the lowest of a few runs after a warm-up stands for the run.
+	private static long MeasureReprint(string source)
+	{
+		long lowest = long.MaxValue;
+
+		FormatReprint(source, contentWidth: 400);
+
+		for (int run = 0; run < 3; run++)
+		{
+			long before = GC.GetAllocatedBytesForCurrentThread();
+
+			FormatReprint(source, contentWidth: 400);
+			lowest = Math.Min(lowest, GC.GetAllocatedBytesForCurrentThread() - before);
+		}
+
+		return lowest;
 	}
 
 	// Each tag stands on its own line and the text sits flush, so a rewrite can only come from the layout.
@@ -444,19 +543,94 @@ public sealed class MarkupReprintTests
 		Assert.DoesNotContain("don`t beta gamma delta", text);
 	}
 
-	// A lone mark joins the word before it as a comma does, so only a code element or a span keeps it apart.
+	// A lone mark keeps the space the author wrote and stays on the line of the word before it, whether or not it stands in code.
 	[TestMethod]
-	public void ALoneQuestionMarkOrColonJoinsTheWordBeforeItOutsideCode()
+	[DataRow("Is a ? b : c, or <c>a ? b : c</c> or `a ? b : c`.")]
+	[DataRow("The marks #, ?, and % and (* and ?) and [ U+0000 ] and ( see above ) stay.")]
+	[DataRow("Returns the value .")]
+	public void ALoneMarkKeepsItsSpacing(string content)
 	{
 		string text = FormatReprint(
-			Member("<summary>Is a ? b : c, or <c>a ? b : c</c> or `a ? b : c`.</summary>"),
-			contentWidth: 80
+			Member("<summary>" + content + "</summary>"),
+			contentWidth: 200
 		).Text;
 
-		Assert.AreEqual(
-			Member("<summary>Is a? b: c, or <c>a ? b : c</c> or `a ? b : c`.</summary>"),
-			text
+		Assert.AreEqual(Member("<summary>" + content + "</summary>"), text);
+	}
+
+	// Each word is ten ideographs, so three of them are 32 code units and 62 display columns, past a width of 50.
+	[TestMethod]
+	public void AWideCharacterCountsTwoColumnsAgainstTheWidth()
+	{
+		string word = string.Concat(Enumerable.Repeat(char.ConvertFromUtf32(0x6771), 10));
+		string words = string.Join(" ", word, word, word);
+
+		string text = FormatReprint(
+			Member("<summary>" + words + "</summary>"),
+			contentWidth: 50
+		).Text;
+
+		string[] lines =
+		[
+			.. text.Split('\n').Where(line => line.Contains(word, StringComparison.Ordinal)),
+		];
+
+		Assert.IsGreaterThan(1, lines.Length, "Three words of 62 columns fit no line of 50.");
+
+		Assert.IsTrue(
+			lines.All(line => TextColumns.GetColumns(line.Trim(), tabColumns: 4) <= 50),
+			"A line is wider than the width in columns."
 		);
+	}
+
+	// An opening mark that stands alone binds to the element after it, as it does to a word, so no line ends on the mark.
+	[TestMethod]
+	public void NoLineEndsOnALoneOpeningMarkBeforeAnElement()
+	{
+		for (int width = 12; width <= 60; width++)
+		{
+			string text = FormatReprint(
+				Member("<summary>bbbbbbbbbbbbbbbbbbbb ( <see cref=\"M\"/> ) and then</summary>"),
+				contentWidth: width
+			).Text;
+
+			foreach (string line in text.Split('\n'))
+			{
+				Assert.IsFalse(
+					line.TrimEnd().EndsWith(" (", StringComparison.Ordinal),
+					$"Width {width} ends a line on an opening mark: {line}"
+				);
+			}
+		}
+	}
+
+	[TestMethod]
+	public void ALoneMarkIsNeverLeftAloneOnALineAtANarrowWidth()
+	{
+		string text = FormatReprint(
+			Member(
+				"<summary>The marks #, ?, and % and (* and ?) and [ U+0000 ] and ( see above ) stay.</summary>"
+			),
+
+			contentWidth: 12
+		).Text;
+
+		foreach (string line in text.Split('\n'))
+		{
+			string trimmed = line.Trim();
+
+			Assert.IsFalse(
+				trimmed.StartsWith('?') || trimmed.StartsWith(']') || trimmed.StartsWith(')'),
+				$"A line opens with a closing mark: {trimmed}"
+			);
+
+			Assert.IsFalse(
+				trimmed.EndsWith(" [", StringComparison.Ordinal)
+					|| trimmed.EndsWith(" (", StringComparison.Ordinal),
+
+				$"A line ends on an opening mark: {trimmed}"
+			);
+		}
 	}
 
 	// The words of a code element are filled as text, so their spaces collapse, and a backtick span keeps its own.

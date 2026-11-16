@@ -6,7 +6,7 @@ namespace Nickelony.Stanza.Markup.Core.Xml;
 /// <summary>The HTML elements that are not void, which a browser reads self-closing as an opening tag.</summary>
 internal static class MarkupHtmlElements
 {
-	private static readonly HashSet<string> s_requiringEndTag = new(StringComparer.OrdinalIgnoreCase)
+	private static readonly HashSet<string> s_requiringEndTag = new(StringComparer.Ordinal)
 	{
 		"a",
 		"abbr",
@@ -126,7 +126,7 @@ internal static class MarkupHtmlElements
 		"xmp",
 	};
 
-	/// <summary>Whether the name, compared without case, is an HTML element that is not void.</summary>
+	/// <summary>Whether the name is a lowercase HTML element that is not void, as XHTML writes it.</summary>
 	/// <remarks>
 	/// A name with a namespace prefix is not one.
 	/// </remarks>

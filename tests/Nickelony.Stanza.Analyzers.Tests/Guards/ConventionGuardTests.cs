@@ -26,7 +26,7 @@ public sealed partial class ConventionGuardTests
 		"""
 		Add Analyze Append Apply Arrange Break Build Can Cannot Carries Check Claims Close Collapse
 		Collect Compare Compile Conflicts Contains Copy Count Covers Create Crosses Declares
-		Describe Detect Discard Display End Ends Ensure Enumerate Equals Escape Evaluate Fail
+		Describe Detect Discard Display Dispose End Ends Ensure Enumerate Equals Escape Evaluate Fail
 		Fails Find Finish Fits Fix Flush Fold For Format From Get Has Holds Is Join Joins Keep
 		Keeps Lay Leaves Mark Matches Measure Merge Names Narrow Normalize Open Opens Order Owns
 		Pair Parse Peek Plan Pop Process Push Rank Read Record Remove Reorder Repeat Replace
@@ -152,6 +152,13 @@ public sealed partial class ConventionGuardTests
 		@"^(?:Task<)?(?:(?:Immutable)?(?:Array|List)<)?\w*(?:Change|Edit)>?>?(?:\[\])?$"
 	)]
 	private static partial Regex ChangeShape();
+
+	// A package manager writes a lockfile from the names of the packages it resolved, so it holds no prose of this repository.
+	private static readonly string[] s_machineOwnedFiles =
+	[
+		"package-lock.json",
+		"npm-shrinkwrap.json",
+	];
 
 	// A solution's <Folder> element and Microsoft's .editorconfig key keep their word, so each is cut from a line before the search.
 	private static readonly string[] s_keptUses =
@@ -515,14 +522,45 @@ public sealed partial class ConventionGuardTests
 	{
 		string root = RepositoryPaths.Root();
 
+		// The rule reads the prose of the whole repository, js/, py/ and site/ included, and skips the files a tool generates.
 		string[] files =
 		[
-			.. s_textFilePatterns.SelectMany(pattern => RepositoryFiles.Under(root, pattern)),
+			.. s_textFilePatterns
+				.SelectMany(pattern => RepositoryFiles.Under(root, pattern))
+				.Where(static path => !IsMachineOwned(path)),
 		];
 
 		Assert.IsNotEmpty(files, "No text file is listed, so the check below reads nothing.");
 
-		string[] offenders =
+		AssertNone(
+			FindOtherWordsForDirectory(root, files),
+			rule: "N12: a place that holds files is not called a directory"
+		);
+	}
+
+	[TestMethod]
+	public void ThePlaceGuardReadsAGovernedFileAndSkipsALockfile()
+	{
+		using TempDirectory directory = new();
+
+		string governed = directory.Write("notes.md", "Put it in the " + "fo" + "lder.");
+
+		string lockfile = directory.Write(
+			"package-lock.json",
+			"{ \"" + "fo" + "lder-hash\": \"1.0.0\" }"
+		);
+
+		Assert.IsFalse(IsMachineOwned(governed));
+		Assert.IsTrue(IsMachineOwned(lockfile));
+		Assert.HasCount(1, FindOtherWordsForDirectory(directory.Root, [governed]));
+	}
+
+	private static bool IsMachineOwned(string path) =>
+		s_machineOwnedFiles.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+
+	private static string[] FindOtherWordsForDirectory(string root, IEnumerable<string> files)
+	{
+		return
 		[
 			.. from path in files
 			from line in File.ReadLines(path)
@@ -534,8 +572,6 @@ public sealed partial class ConventionGuardTests
 			where OtherWordForDirectory().IsMatch(searched)
 			select $"{Path.GetRelativePath(root, path).Replace('\\', '/')}:{line.Number}",
 		];
-
-		AssertNone(offenders, rule: "N12: a place that holds files is not called a directory");
 	}
 
 	[TestMethod]

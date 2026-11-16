@@ -155,6 +155,31 @@ public sealed class EditorConfigReaderTests
 		Assert.AreEqual(1, configuration.GetOptions(plain, MarkupProfiles.Xml).MaxBlankLines);
 	}
 
+	// A brace inside a class is a character of that class, so it does not open or close an alternative.
+	[TestMethod]
+	public void ABraceSectionWithAClassInAnAlternativeStillMatchesEachAlternative()
+	{
+		using TempDirectory directory = new();
+
+		string spelled = directory.Write("x.xml", string.Empty);
+		string braced = directory.Write("{.xml", string.Empty);
+		string other = directory.Write("y.xml", string.Empty);
+
+		_ = directory.Write(
+			".editorconfig",
+			MarkupFixtures.EditorConfig("[{[{],x}.xml]\nstanza_markup_max_blank_lines = 3\n")
+		);
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out _
+		);
+
+		Assert.AreEqual(3, configuration.GetOptions(spelled, MarkupProfiles.Xml).MaxBlankLines);
+		Assert.AreEqual(3, configuration.GetOptions(braced, MarkupProfiles.Xml).MaxBlankLines);
+		Assert.AreEqual(1, configuration.GetOptions(other, MarkupProfiles.Xml).MaxBlankLines);
+	}
+
 	[TestMethod]
 	public void AProblemInASharedEditorConfigIsReportedOnce()
 	{
@@ -202,11 +227,13 @@ public sealed class EditorConfigReaderTests
 
 		Assert.HasCount(1, notices.Items);
 
-		Assert.Contains(
+		Assert.AreEqual(
 			".editorconfig",
-			notices.Items[0].Message,
+			notices.Items[0].DisplayPath,
 			"The warning names the file that set the key."
 		);
+
+		Assert.DoesNotContain(".editorconfig", notices.Items[0].Message);
 	}
 
 	[TestMethod]
@@ -749,7 +776,8 @@ public sealed class EditorConfigReaderTests
 
 		string message = notices.Items[0].Message;
 
-		Assert.StartsWith("'nested/.editorconfig' could not be read (", message);
+		Assert.AreEqual("nested/.editorconfig", notices.Items[0].DisplayPath);
+		Assert.StartsWith("could not be read (", message);
 		Assert.EndsWith("); its settings were ignored.", message);
 	}
 }

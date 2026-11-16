@@ -165,7 +165,8 @@ public sealed class CompileItemsTests
 		FormatFacts facts = new(
 			Solution: "App.slnx",
 			HasMarkup: false,
-			ChangedFiles: [],
+			SelectedFiles: [],
+			InScopeFiles: [],
 			SkippedSources: [],
 			CompiledFiles: files
 		);
@@ -396,6 +397,94 @@ public sealed class CompileItemsTests
 		Assert.HasCount(1, files.Select(static file => file.View).Distinct());
 		Assert.Contains("net8.0;netstandard2.0", files[0].View);
 	}
+
+	[TestMethod]
+	public void TwoMultiTargetedProjectsThatDefineAnotherSymbolForOneFrameworkAreTwoViewsOfAFileTheyShare()
+	{
+		ImmutableArray<CompiledFile> files = CollectMultiTargeted(
+			DefineForNet8("FAST"),
+			DefineForNet8("SAFE")
+		);
+
+		Assert.HasCount(2, files.Select(static file => file.View).Distinct());
+
+		FormatFacts facts = new(
+			Solution: "App.slnx",
+			HasMarkup: false,
+			SelectedFiles: [],
+			InScopeFiles: [],
+			SkippedSources: [],
+			CompiledFiles: files
+		);
+
+		// The shared file is held out of the solution's pass and goes through each project in turn.
+		ImmutableArray<FormatTarget> targets = FormatTargets.ForSolution(facts);
+
+		Assert.AreSequenceEqual(
+			["App.slnx", "src/A/A.csproj", "src/B/B.csproj"],
+			[.. targets.Select(static target => target.Path)]
+		);
+
+		Assert.AreSequenceEqual(["--include", "./", "--exclude", "./shared"], targets[0].Filter);
+	}
+
+	[TestMethod]
+	public void TwoMultiTargetedProjectsThatLoadAnotherAnalyzerForOneFrameworkAreTwoViewsOfAFileTheyShare()
+	{
+		ImmutableArray<CompiledFile> files = CollectMultiTargeted(
+			string.Empty,
+			"<ItemGroup><Analyzer Include=\"Checks.dll\" Condition=\"'$(TargetFramework)' == 'net8.0'\" /></ItemGroup>"
+		);
+
+		Assert.HasCount(2, files.Select(static file => file.View).Distinct());
+	}
+
+	[TestMethod]
+	public void TwoMultiTargetedProjectsThatAgreeOnEachFrameworkAreOneViewOfAFileTheyShare()
+	{
+		ImmutableArray<CompiledFile> files = CollectMultiTargeted(
+			DefineForNet8("FAST"),
+			DefineForNet8("FAST")
+		);
+
+		Assert.HasCount(1, files.Select(static file => file.View).Distinct());
+	}
+
+	// Two projects that target net8.0 and net10.0 and compile shared/Shared.cs alone, each with its own extra elements.
+	private static ImmutableArray<CompiledFile> CollectMultiTargeted(string first, string second)
+	{
+		using TempDirectory directory = new();
+
+		_ = directory.Write("shared/Shared.cs", "namespace Shared;\n");
+		_ = directory.Write("src/A/A.csproj", BuildMultiTargeted(first));
+		_ = directory.Write("src/B/B.csproj", BuildMultiTargeted(second));
+
+		_ = directory.Write(
+			"App.slnx",
+			"""<Solution><Project Path="src/A/A.csproj" /><Project Path="src/B/B.csproj" /></Solution>"""
+		);
+
+		return CompileItems.Collect(directory.Root, "App.slnx", CancellationToken.None);
+	}
+
+	private static string BuildMultiTargeted(string extra)
+	{
+		return $"""
+			<Project Sdk="Microsoft.NET.Sdk">
+				<PropertyGroup>
+					<TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+					<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+				</PropertyGroup>
+				<ItemGroup>
+					<Compile Include="../../shared/Shared.cs" />
+				</ItemGroup>
+				{extra}
+			</Project>
+			""";
+	}
+
+	private static string DefineForNet8(string symbol) =>
+		$"<PropertyGroup Condition=\"'$(TargetFramework)' == 'net8.0'\"><DefineConstants>$(DefineConstants);{symbol}</DefineConstants></PropertyGroup>";
 
 	private static string BuildProject(string properties, string items = "")
 	{

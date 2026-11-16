@@ -189,7 +189,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"a single-line tight rule that is on takes the blank line above a comment out of its list",
+			"a single-line tight rule that is on leaves the blank line above a comment in its list",
 
 			CommentedSiblingRuleSetWith(
 				DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether
@@ -204,6 +204,7 @@ public sealed partial class ConvergenceTests
 
 						// Note.
 						2,
+
 						3,
 					};
 				}
@@ -215,6 +216,7 @@ public sealed partial class ConvergenceTests
 					int[] numbers = new[]
 					{
 						1,
+
 						// Note.
 						2,
 						3,
@@ -224,7 +226,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"a single-line tight rule that is on leaves a commented list tight",
+			"the commented sibling rule separates a comment in a list whose tight rule is on",
 			CommentedSiblingRuleSetWith(DiagnosticDescriptors.KeepSingleLineArgumentsTogether),
 
 			"""
@@ -251,6 +253,7 @@ public sealed partial class ConvergenceTests
 					{
 						Call(
 							1,
+
 							// Note.
 							2,
 							3
@@ -263,7 +266,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"the two-unit rule that is on leaves the comment of its container without a blank line",
+			"the commented sibling rule separates the comment of a container of two units",
 			CommentedSiblingRuleSetWith(DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether),
 
 			"""
@@ -286,6 +289,7 @@ public sealed partial class ConvergenceTests
 					void M()
 					{
 						DoThing();
+
 						// Note.
 						DoThing();
 					}
@@ -359,6 +363,158 @@ public sealed partial class ConvergenceTests
 		);
 	}
 
+	// Under `blocks` the commented sibling rule judges no list, while it still separates the comment of a container of two units.
+	public static IEnumerable<object[]> CommentedSiblingBlocksRows { get; } =
+	[
+		[
+			"under blocks a single-line tight rule takes the blank line above a comment out of its list",
+
+			CommentedSiblingRuleSetWith(
+				DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether
+			),
+
+			"""
+				class C
+				{
+					int[] numbers = new[]
+					{
+						1,
+
+						// Note.
+						2,
+						3,
+					};
+				}
+				""",
+
+			"""
+				class C
+				{
+					int[] numbers = new[]
+					{
+						1,
+						// Note.
+						2,
+						3,
+					};
+				}
+				""",
+		],
+
+		[
+			"under blocks a single-line tight rule leaves a commented list tight",
+			CommentedSiblingRuleSetWith(DiagnosticDescriptors.KeepSingleLineArgumentsTogether),
+
+			"""
+				class C
+				{
+					void M()
+					{
+						Call(
+							1,
+							// Note.
+							2,
+							3
+						);
+					}
+
+					void Call(int a, int b, int c) { }
+				}
+				""",
+
+			"""
+				class C
+				{
+					void M()
+					{
+						Call(
+							1,
+							// Note.
+							2,
+							3
+						);
+					}
+
+					void Call(int a, int b, int c) { }
+				}
+				""",
+		],
+
+		[
+			"under blocks the commented sibling rule separates the comment of a container of two units",
+			CommentedSiblingRuleSetWith(DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether),
+
+			"""
+				class C
+				{
+					void M()
+					{
+						DoThing();
+						// Note.
+						DoThing();
+					}
+
+					void DoThing() { }
+				}
+				""",
+
+			"""
+				class C
+				{
+					void M()
+					{
+						DoThing();
+
+						// Note.
+						DoThing();
+					}
+
+					void DoThing() { }
+				}
+				""",
+		],
+	];
+
+	[TestMethod]
+	[DynamicData(
+		nameof(CommentedSiblingBlocksRows),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task ACommentedSiblingUnderBlocksSettlesTheSameWayInEitherFixOrder(
+		string name,
+		IReadOnlyDictionary<string, ReportDiagnostic> rules,
+		string source,
+		string fixedSource
+	)
+	{
+		Dictionary<string, string> blocks = new(StringComparer.Ordinal)
+		{
+			["stanza_commented_sibling_scope"] = "blocks",
+		};
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			diagnosticOptions: rules,
+			analyzerConfigOptions: blocks
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result, name);
+
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
+			expected: fixedSource,
+			source,
+
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = rules,
+				AnalyzerConfigOptions = blocks,
+			},
+
+			message: $"{name}:"
+		);
+	}
+
 	// The commented sibling rule on beside the rules that ship on, less the ones named.
 	private static Dictionary<string, ReportDiagnostic> CommentedSiblingRuleSet(
 		params DiagnosticDescriptor[] disabled
@@ -425,14 +581,10 @@ public sealed partial class ConvergenceTests
 			)
 		);
 
-		// The rules it defers to ship on and would take the gap, so they stay off.
+		// The single-line tight rules ship on beside it, and they leave the gap above a comment to it.
 		AnalyzerRunResult reported = await RoslynTestHarness.ReportAllAsync(
 			source,
-
-			TestRuleSets.OnSuppressingOthersOf(
-				[DiagnosticDescriptors.SeparateCommentedSibling],
-				[.. StanzaRules.SeparateCommentedSibling.DefersTo]
-			)
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateCommentedSibling)
 		);
 
 		Assert.IsTrue(
