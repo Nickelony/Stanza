@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.Bodies;
@@ -63,19 +64,105 @@ public sealed class BreakExpressionOffSignatureLineTests
 		RoslynTestHarness.AssertFixedText(PickFixedSource, result);
 	}
 
-	// The tab after `int` ends at column 8, so the line is 29 columns wide and fits the limit of 30.
+	// The tab after `byte` counts one column, as CSharpier counts it, so the line is 30 columns wide and fits the limit of 30.
 	[TestMethod]
-	public async Task ATabInsideTheSignatureReachesTheNextTabStop()
+	public async Task ATabInsideTheSignatureCountsOneColumn()
 	{
-		const string source = "class C\n{\n\tint _value;\n\n\tint\tGetValue() => _value;\n}\n";
+		const string source = "class C\n{\n\tbyte _value;\n\n\tbyte\tGetValue() => _value;\n}\n";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
-				source,
-				analyzerConfigOptions: Width(30)
-			);
+		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(30)
+		);
 
-		Assert.IsEmpty(result.Diagnostics);
+		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(29)
+		);
+
+		Assert.IsEmpty(fits.Diagnostics);
+		Assert.HasCount(1, oneShort.Diagnostics);
+	}
+
+	// The tabs of the string count one column each, as CSharpier counts them: the member is 4 + 31 + 36 + 2 = 73 columns wide.
+	// CSharpier joins it to one line, so a rule that counted each tab to its stop would fight the formatter in a loop.
+	[TestMethod]
+	public async Task ATabInsideTheBodyCountsOneColumn()
+	{
+		string source = $$"""
+			class C
+			{
+				public static string Tsv() => "{{string.Concat(Enumerable.Repeat("a\t", 18))}}";
+			}
+			""";
+
+		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(73)
+		);
+
+		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(72)
+		);
+
+		Assert.IsEmpty(fits.Diagnostics);
+		Assert.HasCount(1, oneShort.Diagnostics);
+	}
+
+	// A code point is written as its number, so no file holds the character itself.
+	private static string Repeated(int codePoint, int count) =>
+		string.Concat(Enumerable.Repeat(char.ConvertFromUtf32(codePoint), count));
+
+	// One code unit counts one column as CSharpier counts it, so this member is 75 columns wide with its tab,
+	// where a terminal would show the 35 check marks in 70.
+	// CSharpier joins it to one line, so a rule that broke it would be fought by the formatter.
+	[TestMethod]
+	public async Task ACheckMarkCountsOneColumnLikeItsCodeUnit()
+	{
+		string source = $$"""
+			class C
+			{
+				public static string Status() => "{{Repeated(0x2705, 35)}}";
+			}
+			""";
+
+		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(75)
+		);
+
+		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(74)
+		);
+
+		Assert.IsEmpty(fits.Diagnostics);
+		Assert.HasCount(1, oneShort.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task AnIdeographCountsTwoColumnsAsCSharpierCountsIt()
+	{
+		string source = $$"""
+			class C
+			{
+				public static string Status() => "{{Repeated(0x6771, 35)}}";
+			}
+			""";
+
+		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(110)
+		);
+
+		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+			source,
+			analyzerConfigOptions: Width(109)
+		);
+
+		Assert.IsEmpty(fits.Diagnostics, "The member is 4 + 34 + 70 + 2 = 110 columns.");
+		Assert.HasCount(1, oneShort.Diagnostics);
 	}
 
 	[TestMethod]

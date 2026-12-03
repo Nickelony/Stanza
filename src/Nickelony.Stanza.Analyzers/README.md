@@ -23,12 +23,14 @@ dotnet format analyzers --verify-no-changes --severity info
 
 The first command applies the fixes, suggestions included, and the second fails a run that would change a file.
 With CSharpier, run the commands of the [run order](https://github.com/Nickelony/Stanza/wiki/Working-with-formatters#run-order) instead,
-so each tool lays out what the one before it wrote.
+so each tool lays out what the one before it wrote;
+the [`stanza-format`](https://github.com/Nickelony/Stanza/blob/main/src/Nickelony.Stanza.Format/README.md) tool runs them in that order.
 [Adopting the analyzers](https://github.com/Nickelony/Stanza/wiki/Adopting-the-analyzers) lists the steps in order.
 
-The rules of the Moderate level ship on as suggestions, which a build never reports, so no first build fails on them.
-The `StanzaLevel`, `StanzaFormatter` and `StanzaSeverity` MSBuild properties pick another level, the formatter and the severity, as [Presets](#presets) shows.
-Once the fixes have run, `<StanzaSeverity>warning</StanzaSeverity>` makes a build enforce the level.
+The rules of the default level ship on as suggestions, which a build never reports, so no first build fails on them.
+A configuration check, which reports a setting no rule reads, ships as a warning instead.
+Once the fixes have run, the `warning` severity makes a build enforce the level.
+The [presets page](https://github.com/Nickelony/Stanza/wiki/Presets) names the default level and shows the MSBuild properties that pick the level, the formatter and the severity.
 
 Next, read [Severity and enablement](#severity-and-enablement), [Presets](#presets) and [Configuration](#configuration), which follow the rule tables.
 [Disabling and silencing a rule](https://github.com/Nickelony/Stanza/wiki/Disabling-and-silencing-a-rule) covers a rule that does not fit,
@@ -68,6 +70,7 @@ The **Ships as** column gives the tier, and [Severity and enablement](#severity-
 
 The **Level** column names the first [level](#presets) that enables the rule, and *Opt-in* marks a rule that no level enables.
 *No level* marks a markup rule, which no level holds: only its own severity line enables it, the line `stanza-markup` reads too.
+*Every level* marks a configuration check, which sits outside the levels and reports at warning in each of them.
 
 ### Blank lines between units
 
@@ -79,23 +82,35 @@ The **Level** column names the first [level](#presets) that enables the rule, an
 | `ZA0004` | [Adds a blank line between a run of invocations and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0004-Separate-invocation-runs) | Suggestion | Moderate |
 | `ZA0005` | [Adds a blank line between a run of assertions and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0005-Separate-assertion-runs) | Suggestion | Moderate |
 | `ZA0006` | [Adds a blank line between a run of await statements and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0006-Separate-await-runs) | Suggestion, off by default | Strong |
-| `ZA0007` | [Adds a blank line between a run of event subscriptions and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0007-Separate-event-subscription-runs) | Suggestion, off by default | Strong |
-| `ZA0008` | [Adds a blank line between a run of assignments and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0008-Separate-assignment-runs) | Suggestion, off by default | Strong |
-| `ZA0009` | [Adds a blank line above a jump statement that follows a stanza of two or more lines](https://github.com/Nickelony/Stanza/wiki/ZA0009-Separate-a-jump-statement) | Suggestion, off by default | Strong |
-| `ZA0010` | [Adds a blank line below the base call that opens a member body and above the one that closes it](https://github.com/Nickelony/Stanza/wiki/ZA0010-Separate-the-base-call) | Suggestion, off by default | Strong |
+| `ZA0007` | [Adds a blank line between a run of `yield return` statements and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0007-Separate-yield-runs) | Suggestion, off by default | Strong |
+| `ZA0008` | [Adds a blank line between a run of event subscriptions and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0008-Separate-event-subscription-runs) | Suggestion, off by default | Strong |
+| `ZA0009` | [Adds a blank line between a run of assignments and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0009-Separate-assignment-runs) | Suggestion, off by default | Strong |
+| `ZA0010` | [Adds blank lines around a group of operations through a selected receiver](https://github.com/Nickelony/Stanza/wiki/ZA0010-Separate-receiver-groups) | Suggestion, off by default | Opt-in |
 | `ZA0011` | [Adds a blank line below the guard clauses that open a block](https://github.com/Nickelony/Stanza/wiki/ZA0011-Separate-the-guard-clauses) | Suggestion, off by default | Strong |
-| `ZA0012` | [Adds a blank line above the comment that leads a single-line unit](https://github.com/Nickelony/Stanza/wiki/ZA0012-Separate-a-commented-sibling) | Suggestion, off by default | Strong |
-| `ZA0013` | [Adds a blank line between a run of members of one kind and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0013-Separate-member-groups) | Suggestion | Moderate |
-| `ZA0014` | [Adds a blank line between a run of members that share their access, `static` and `readonly` modifiers and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0014-Separate-modifier-groups) | Suggestion, off by default | Strong |
-| `ZA0015` | [Adds a blank line between the import section and the first member](https://github.com/Nickelony/Stanza/wiki/ZA0015-Separate-the-import-section) | Suggestion | Minimal |
-| `ZA0016` | [Adds a blank line between import directives of different kinds](https://github.com/Nickelony/Stanza/wiki/ZA0016-Separate-the-import-directive-groups) | Suggestion, off by default | Strong |
-| `ZA0017` | [Adds a blank line between a file-scoped namespace declaration and its first member](https://github.com/Nickelony/Stanza/wiki/ZA0017-Separate-a-file-scoped-namespace-declaration-from-its-first-member) | Suggestion | Minimal |
-| `ZA0051` | [Removes the blank line between the only two single-line units of a container](https://github.com/Nickelony/Stanza/wiki/ZA0051-Keep-the-two-units-of-a-container-together) | Suggestion, off by default | Strong |
+| `ZA0012` | [Adds blank lines around a guard chain and the bindings it checks](https://github.com/Nickelony/Stanza/wiki/ZA0012-Separate-a-checked-stanza) | Suggestion, off by default | Opt-in |
+| `ZA0013` | [Adds a blank line above a jump statement that follows a stanza of two or more lines](https://github.com/Nickelony/Stanza/wiki/ZA0013-Separate-a-jump-statement) | Suggestion, off by default | Strong |
+| `ZA0014` | [Adds a blank line below the base call that opens a member body and above the one that closes it](https://github.com/Nickelony/Stanza/wiki/ZA0014-Separate-the-base-call) | Suggestion, off by default | Strong |
+| `ZA0015` | [Adds a blank line between a run of single-line local functions and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0015-Separate-local-function-runs) | Suggestion, off by default | Strong |
+| `ZA0016` | [Adds a blank line above the comment that leads a single-line unit](https://github.com/Nickelony/Stanza/wiki/ZA0016-Separate-a-commented-sibling) | Suggestion, off by default | Strong |
+| `ZA0017` | [Adds a blank line between a run of members of one kind and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0017-Separate-member-groups) | Suggestion | Moderate |
+| `ZA0018` | [Adds a blank line between a run of members that share their access, `static` and `readonly` modifiers and its neighbors](https://github.com/Nickelony/Stanza/wiki/ZA0018-Separate-modifier-groups) | Suggestion, off by default | Strong |
+| `ZA0019` | [Adds a blank line between the import section and the first member](https://github.com/Nickelony/Stanza/wiki/ZA0019-Separate-the-import-section) | Suggestion | Minimal |
+| `ZA0020` | [Adds a blank line between import directives of different kinds](https://github.com/Nickelony/Stanza/wiki/ZA0020-Separate-the-import-groups) | Suggestion, off by default | Strong |
+| `ZA0021` | [Adds a blank line between a file-scoped namespace declaration and its first member](https://github.com/Nickelony/Stanza/wiki/ZA0021-Separate-the-file-scoped-namespace) | Suggestion | Minimal |
+| `ZA0051` | [Removes the blank lines of a run past `stanza_max_blank_lines`](https://github.com/Nickelony/Stanza/wiki/ZA0051-Collapse-extra-blank-lines) | Suggestion | Minimal |
 | `ZA0052` | [Removes the blank lines between the statements of a loose run that holds more than `stanza_max_loose_run_size` statements](https://github.com/Nickelony/Stanza/wiki/ZA0052-Gather-a-run-of-loose-statements) | Suggestion, off by default | Strong |
 | `ZA0053` | [Removes the blank lines between the members of a loose run that holds more than `stanza_max_loose_run_size` members](https://github.com/Nickelony/Stanza/wiki/ZA0053-Gather-a-run-of-loose-members) | Suggestion, off by default | Strong |
-| `ZA0054` | [Removes the blank lines inside a run of statements that the grouping rules read as one, and adds those they then ask for](https://github.com/Nickelony/Stanza/wiki/ZA0054-Keep-a-run-of-statements-together) | Suggestion, off by default | Opt-in |
-| `ZA0055` | [Removes the blank lines inside a run of members that the member group rules read as one, and adds those they then ask for](https://github.com/Nickelony/Stanza/wiki/ZA0055-Keep-a-run-of-members-together) | Suggestion, off by default | Opt-in |
-| `ZA0056` | [Removes the blank lines of a run past `stanza_max_blank_lines`](https://github.com/Nickelony/Stanza/wiki/ZA0056-Collapse-extra-blank-lines) | Suggestion | Minimal |
+| `ZA0054` | [Removes the blank line between the only two single-line units of a container](https://github.com/Nickelony/Stanza/wiki/ZA0054-Keep-the-two-units-of-a-container-together) | Suggestion, off by default | Strong |
+| `ZA0055` | [Removes the blank lines inside a run of statements that the grouping rules read as one, and adds those they then ask for](https://github.com/Nickelony/Stanza/wiki/ZA0055-Keep-a-run-of-statements-together) | Suggestion, off by default | Opt-in |
+| `ZA0056` | [Removes the blank lines inside a run of members that the member group rules read as one, and adds those they then ask for](https://github.com/Nickelony/Stanza/wiki/ZA0056-Keep-a-run-of-members-together) | Suggestion, off by default | Opt-in |
+| `ZA0057` | [Removes the blank line between two neighboring guard clauses](https://github.com/Nickelony/Stanza/wiki/ZA0057-Keep-guard-clauses-together) | Suggestion, off by default | Opt-in |
+| `ZA0058` | [Removes the blank line between a statement that binds a name and the guard clause below it that tests that name](https://github.com/Nickelony/Stanza/wiki/ZA0058-Keep-a-guard-with-its-binding) | Suggestion, off by default | Opt-in |
+| `ZA0059` | [Removes the blank line between a lone single-line binding and the `return` or `throw` below it that uses what it binds](https://github.com/Nickelony/Stanza/wiki/ZA0059-Keep-a-jump-with-its-binding) | Suggestion, off by default | Opt-in |
+| `ZA0060` | [Removes the blank line between a statement that binds a name and the assertion below it that narrows that name](https://github.com/Nickelony/Stanza/wiki/ZA0060-Keep-a-narrowing-assertion-with-its-binding) | Suggestion, off by default | Opt-in |
+| `ZA0061` | [Removes the blank lines between neighboring single-line bindings that each read the binding above](https://github.com/Nickelony/Stanza/wiki/ZA0061-Keep-dependent-bindings-together) | Suggestion, off by default | Opt-in |
+| `ZA0062` | [Removes the blank line between a stanza-opening initialization and its first single-line call on that local](https://github.com/Nickelony/Stanza/wiki/ZA0062-Keep-an-initialization-with-its-calls) | Suggestion, off by default | Opt-in |
+| `ZA0063` | [Removes the blank lines between the single-line seeds of a name and the loop below them that builds it](https://github.com/Nickelony/Stanza/wiki/ZA0063-Keep-an-accumulator-with-its-loop) | Suggestion, off by default | Opt-in |
+| `ZA0064` | [Removes eligible blank lines within a selected receiver group](https://github.com/Nickelony/Stanza/wiki/ZA0064-Keep-a-receiver-group-together) | Suggestion, off by default | Opt-in |
 
 ### Delimited lists
 
@@ -132,12 +147,13 @@ The **Level** column names the first [level](#presets) that enables the rule, an
 
 | Rule | Gap | Ships as | Level |
 | ---- | --- | -------- | ----- |
-| `ZA0201` | [Adds a blank line between a closing brace and the clause keyword after it](https://github.com/Nickelony/Stanza/wiki/ZA0201-Separate-a-clause-keyword-from-the-brace-before-it) | Suggestion, off by default | Opt-in |
+| `ZA0201` | [Adds a blank line between a closing brace and the clause keyword after it](https://github.com/Nickelony/Stanza/wiki/ZA0201-Separate-clause-keywords) | Suggestion, off by default | Opt-in |
 | `ZA0202` | [Removes the blank line between a closing brace and the clause keyword after it](https://github.com/Nickelony/Stanza/wiki/ZA0202-Keep-clause-keywords-adjacent) | Suggestion | Minimal |
 | `ZA0203` | [Removes the blank padding beside a brace](https://github.com/Nickelony/Stanza/wiki/ZA0203-Remove-brace-padding) | Suggestion | Minimal |
-| `ZA0204` | [Joins an empty pair of braces that sit on separate lines](https://github.com/Nickelony/Stanza/wiki/ZA0204-Collapse-empty-blocks) | Suggestion | Minimal |
-| `ZA0205` | [Braces of a chain or a body](https://github.com/Nickelony/Stanza/wiki/ZA0205-Use-braces-consistently) | Suggestion | Moderate |
-| `ZA0206` | [Redundant braces](https://github.com/Nickelony/Stanza/wiki/ZA0206-Remove-redundant-braces) | Suggestion, off by default | Strong |
+| `ZA0204` | [Removes the blank line below a `case` or `default` label](https://github.com/Nickelony/Stanza/wiki/ZA0204-Remove-switch-label-padding) | Suggestion | Minimal |
+| `ZA0205` | [Joins an empty pair of braces that sit on separate lines](https://github.com/Nickelony/Stanza/wiki/ZA0205-Collapse-empty-blocks) | Suggestion | Minimal |
+| `ZA0206` | [Braces of a chain or a body](https://github.com/Nickelony/Stanza/wiki/ZA0206-Use-braces-consistently) | Suggestion | Moderate |
+| `ZA0207` | [Redundant braces](https://github.com/Nickelony/Stanza/wiki/ZA0207-Remove-redundant-braces) | Suggestion, off by default | Strong |
 
 ### Member bodies
 
@@ -151,15 +167,17 @@ The **Level** column names the first [level](#presets) that enables the rule, an
 | `ZA0306` | [The arrow of an expression body from the line it opens](https://github.com/Nickelony/Stanza/wiki/ZA0306-Keep-the-arrow-on-the-signature-line) | Suggestion, off by default | Strong |
 | `ZA0307` | [The arrow of an expression body from the signature line](https://github.com/Nickelony/Stanza/wiki/ZA0307-Put-the-arrow-on-the-line-after-the-signature) | Suggestion, off by default | Opt-in |
 
-### Regions and conditional blocks
+### Directives
 
 | Rule | Gap | Ships as | Level |
 | ---- | --- | -------- | ----- |
-| `ZA0401` | [Adds a blank line on each side of a region marker](https://github.com/Nickelony/Stanza/wiki/ZA0401-Separate-the-region-marker-from-its-neighbors) | Suggestion | Minimal |
-| `ZA0402` | [Adds a blank line above an `#if` and below its `#endif`](https://github.com/Nickelony/Stanza/wiki/ZA0402-Separate-the-conditional-block-from-its-neighbors) | Suggestion | Moderate |
-| `ZA0403` | [The closing region marker from the name of its region](https://github.com/Nickelony/Stanza/wiki/ZA0403-Name-the-closing-region-directive) | Suggestion, off by default | Strong |
-| `ZA0404` | [The closing `#endif` of a long conditional block from the condition of its `#if`](https://github.com/Nickelony/Stanza/wiki/ZA0404-Name-the-closing-conditional-directive) | Suggestion, off by default | Strong |
-| `ZA0405` | [An empty region from the two markers that bound it](https://github.com/Nickelony/Stanza/wiki/ZA0405-Remove-empty-regions) | Suggestion | Moderate |
+| `ZA0401` | [Adds a blank line on each side of a region marker](https://github.com/Nickelony/Stanza/wiki/ZA0401-Separate-a-region-marker) | Suggestion | Minimal |
+| `ZA0402` | [Adds a blank line above an `#if` and below its `#endif`](https://github.com/Nickelony/Stanza/wiki/ZA0402-Separate-a-conditional-block) | Suggestion | Moderate |
+| `ZA0403` | [Adds a blank line above a `#pragma warning disable` and below its `restore`](https://github.com/Nickelony/Stanza/wiki/ZA0403-Separate-a-suppression-block) | Suggestion | Moderate |
+| `ZA0404` | [Removes the blank lines inside a region, a conditional block or a suppression block that its key sets to `tight`](https://github.com/Nickelony/Stanza/wiki/ZA0404-Remove-directive-block-padding) | Suggestion | Moderate |
+| `ZA0405` | [The closing region marker from the name of its region](https://github.com/Nickelony/Stanza/wiki/ZA0405-Name-the-closing-region-directive) | Suggestion, off by default | Strong |
+| `ZA0406` | [The closing `#endif` of a long conditional block from the condition of its `#if`](https://github.com/Nickelony/Stanza/wiki/ZA0406-Name-the-closing-conditional-directive) | Suggestion, off by default | Strong |
+| `ZA0407` | [An empty region from the two markers that bound it](https://github.com/Nickelony/Stanza/wiki/ZA0407-Remove-empty-regions) | Suggestion | Moderate |
 
 ### Argument names
 
@@ -222,6 +240,12 @@ The **Level** column names the first [level](#presets) that enables the rule, an
 | `ZA1006` | [Reports an `if` chain that holds more branches than `stanza_max_else_if_branches`](https://github.com/Nickelony/Stanza/wiki/ZA1006-Break-up-a-long-else-if-chain) | Suggestion, off by default | Strong |
 | `ZA1007` | [Reports a ternary chain that holds more `?` operators than `stanza_max_ternary_operators`](https://github.com/Nickelony/Stanza/wiki/ZA1007-Break-up-a-long-ternary-chain) | Suggestion, off by default | Strong |
 
+### Configuration checks
+
+| Rule | Gap | Ships as | Level |
+| ---- | --- | -------- | ----- |
+| `ZA1101` | [Reports a `stanza_` key that no Stanza rule or tool reads](https://github.com/Nickelony/Stanza/wiki/ZA1101-Use-a-known-Stanza-key) | Warning | Every level |
+
 ### Markup rules
 
 | Rule | Gap | Ships as | Level |
@@ -247,6 +271,7 @@ No analyzer reports those two.
 ## Severity and enablement
 
 Each rule ships as a suggestion, and the rules of the Moderate level ship on.
+A configuration check is the exception: it ships on as a warning, whatever the level and the severity.
 The **Ships as** column marks every other rule *off by default*:
 it reports nothing until a [level](#presets) or a line [enables](https://github.com/Nickelony/Stanza/wiki/Terms) it.
 
@@ -266,17 +291,8 @@ When a file enables one half of a pair, that half owns the gap.
 ## Presets
 
 A bulk key never reaches a rule that is off by default,
-so MSBuild properties pick a level of rules, their severity and the formatter the team runs:
-
-```xml
-<PropertyGroup>
-	<StanzaLevel>strong</StanzaLevel>
-	<StanzaSeverity>warning</StanzaSeverity>
-	<StanzaFormatter>csharpier</StanzaFormatter>
-</PropertyGroup>
-```
-
-The [presets page](https://github.com/Nickelony/Stanza/wiki/Presets) lists the defaults, says which level and formatter to pick,
+so the `StanzaLevel`, `StanzaSeverity` and `StanzaFormatter` MSBuild properties pick a level of rules, their severity and the formatter the team runs.
+The [presets page](https://github.com/Nickelony/Stanza/wiki/Presets) shows them with their defaults, says which level and formatter to pick,
 and says what wins over a level, such as a rule's own `.editorconfig` line.
 
 ## Configuration
@@ -288,8 +304,11 @@ and [Terms](https://github.com/Nickelony/Stanza/wiki/Terms) says which of them e
 [Disabling and silencing a rule](https://github.com/Nickelony/Stanza/wiki/Disabling-and-silencing-a-rule) covers `none`, `silent` and the pragma.
 
 The rules are in the `Formatting` category, which `dotnet_analyzer_diagnostic.category-Formatting.severity` sets.
-A `dotnet_analyzer_diagnostic` category or bulk key reaches only the rules that are on by default, and with a level file it reaches none,
+A `dotnet_analyzer_diagnostic` category or bulk key reaches only the rules that are on by default,
+and with a level file it reaches no rule of a level,
 so a rule that is off needs its own `dotnet_diagnostic` line.
+A configuration check is in the `Configuration` category instead, and no level file names it,
+so `category-Configuration` and the analyzer-wide `dotnet_analyzer_diagnostic.severity` reach it, and a formatting key does not.
 
 A rule's own line, even one set to `default`, keeps a bulk key from reaching it.
 The sample raises one rule, disables one, and shows how to enable one that is off by default:
@@ -300,10 +319,10 @@ The sample raises one rule, disables one, and shows how to enable one that is of
 dotnet_diagnostic.ZA0002.severity = warning
 
 # Disabled: the rule reports nothing, and a bulk key never reaches it.
-dotnet_diagnostic.ZA0204.severity = none
+dotnet_diagnostic.ZA0205.severity = none
 
 # Off by default until a line like this enables it.
-# dotnet_diagnostic.ZA0051.severity = warning
+# dotnet_diagnostic.ZA0054.severity = warning
 
 stanza_max_line_length = 100
 ```
@@ -314,7 +333,16 @@ Each key links to its own page, which says what the key controls and lists the v
 | --- | --- |
 | [`stanza_assertion_roots`](https://github.com/Nickelony/Stanza/wiki/stanza_assertion_roots) | `Assert`, `Expect`, `Should` |
 | [`stanza_guard_roots`](https://github.com/Nickelony/Stanza/wiki/stanza_guard_roots) | `none` |
-| [`stanza_assignment_targets`](https://github.com/Nickelony/Stanza/wiki/stanza_assignment_targets) | `mixed` |
+| [`stanza_assignment_targets`](https://github.com/Nickelony/Stanza/wiki/stanza_assignment_targets) | `merge` |
+| [`stanza_declaration_shapes`](https://github.com/Nickelony/Stanza/wiki/stanza_declaration_shapes) | `merge` |
+| [`stanza_declaration_typing`](https://github.com/Nickelony/Stanza/wiki/stanza_declaration_typing) | `split` |
+| [`stanza_local_function_modifiers`](https://github.com/Nickelony/Stanza/wiki/stanza_local_function_modifiers) | `merge` |
+| [`stanza_receiver_comparison`](https://github.com/Nickelony/Stanza/wiki/stanza_receiver_comparison) | `root` |
+| [`stanza_receiver_roots`](https://github.com/Nickelony/Stanza/wiki/stanza_receiver_roots) | `none` |
+| [`stanza_region_padding`](https://github.com/Nickelony/Stanza/wiki/stanza_region_padding) | `padded` |
+| [`stanza_conditional_block_padding`](https://github.com/Nickelony/Stanza/wiki/stanza_conditional_block_padding) | `tight` |
+| [`stanza_suppression_block_padding`](https://github.com/Nickelony/Stanza/wiki/stanza_suppression_block_padding) | `tight` |
+| [`stanza_commented_sibling_scope`](https://github.com/Nickelony/Stanza/wiki/stanza_commented_sibling_scope) | `all` |
 | [`stanza_max_line_length`](https://github.com/Nickelony/Stanza/wiki/stanza_max_line_length) | `max_line_length`, then `100` |
 | [`stanza_doc_max_line_length`](https://github.com/Nickelony/Stanza/wiki/stanza_doc_max_line_length) | `stanza_max_line_length`, then `max_line_length`, then `100` |
 | [`stanza_named_argument_min_arguments`](https://github.com/Nickelony/Stanza/wiki/stanza_named_argument_min_arguments) | `4` |

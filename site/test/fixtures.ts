@@ -39,15 +39,36 @@ export function failsOnJavascript(
 }
 
 /** Changes one file of the real Python sources and expects the extraction to fail with a message that matches. */
-export function failsOnPython(
-	file: keyof PythonSources | `rules:${string}` | `ruleCode:${string}`,
-	change: (text: string) => string,
-	message: RegExp,
-): void {
+export function failsOnPython(file: keyof PythonSources | `rules:${string}`, change: (text: string) => string, message: RegExp): void {
 	const sources = readPython(repositoryRoot);
 
 	swapFile(sources, file, change);
 	expectExtractionError(() => extractPython(sources), message);
+}
+
+/** The shape of `py/metadata.json` that a test changes before the extraction reads it again. */
+export interface MetadataJson {
+	format: number;
+	keys: string[];
+	options: Record<string, Record<string, any>>;
+	rules: Record<string, any>[];
+}
+
+/** Changes the parsed `py/metadata.json` and expects the extraction to fail with a message that matches. */
+export function failsOnPythonMetadata(change: (metadata: MetadataJson) => void, message: RegExp): void {
+	failsOnPython(
+		'metadata',
+
+		(text) => {
+			const metadata = JSON.parse(text) as MetadataJson;
+
+			change(metadata);
+
+			return JSON.stringify(metadata);
+		},
+
+		message,
+	);
 }
 
 /** Replaces the text of the named source in place: a single file by its key, or one of a list as `key:file name`. */
@@ -223,7 +244,7 @@ export function catalog(rules: Rule<Snippet>[], options: Option<Snippet>[], pair
 
 /** Two rules and four options, which the tests of the form, the address and the selection read. */
 export const sample = catalog(
-	[rule('ZA0002'), rule('ZA0014', { tier: 'suggestion', onByDefault: false })],
+	[rule('ZA0002'), rule('ZA0018', { tier: 'suggestion', onByDefault: false })],
 
 	[
 		option('stanza_max_line_length'),

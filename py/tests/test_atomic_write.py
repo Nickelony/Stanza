@@ -118,3 +118,20 @@ def test_a_directory_scan_skips_the_temporary_file_a_killed_write_leaves(tmp_pat
     (tmp_path / f"a.py{TEMPORARY_SUFFIX}").write_text(BEFORE)
 
     assert [path.name for path in collect_files([str(tmp_path)], [])] == ["a.py"]
+
+
+def test_a_directory_scan_skips_a_link_inside_an_excluded_directory_even_to_a_kept_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "kept.py").write_text(BEFORE)
+    (tmp_path / "excluded").mkdir()
+
+    try:
+        (tmp_path / "excluded" / "link.py").symlink_to(tmp_path / "kept.py")
+    except OSError:
+        pytest.skip("this machine cannot make a symbolic link")
+
+    files = collect_files(["."], ["excluded/**"])
+
+    assert [path.as_posix() for path in files] == ["kept.py"]

@@ -169,6 +169,62 @@ public sealed class KeepRunOfStatementsTogetherTests
 		],
 
 		[
+			"two yield returns",
+			new[] { DiagnosticDescriptors.SeparateYieldRuns },
+
+			"""
+				class C
+				{
+					System.Collections.Generic.IEnumerable<int> M()
+					{
+						yield return 1;
+
+						yield return 2;
+					}
+				}
+				""",
+
+			"""
+				class C
+				{
+					System.Collections.Generic.IEnumerable<int> M()
+					{
+						yield return 1;
+						yield return 2;
+					}
+				}
+				""",
+		],
+
+		[
+			"two single-line local functions",
+			new[] { DiagnosticDescriptors.SeparateLocalFunctionRuns },
+
+			"""
+				class C
+				{
+					void M()
+					{
+						int Twice(int value) => value * 2;
+
+						int Thrice(int value) => value * 3;
+					}
+				}
+				""",
+
+			"""
+				class C
+				{
+					void M()
+					{
+						int Twice(int value) => value * 2;
+						int Thrice(int value) => value * 3;
+					}
+				}
+				""",
+		],
+
+		[
 			"two event subscriptions",
 			new[] { DiagnosticDescriptors.SeparateEventSubscriptionRuns },
 
@@ -698,6 +754,38 @@ public sealed class KeepRunOfStatementsTogetherTests
 		],
 
 		[
+			"yield returns, while the yield rule is off",
+
+			"""
+				class C
+				{
+					System.Collections.Generic.IEnumerable<int> M()
+					{
+						yield return 1;
+
+						yield return 2;
+					}
+				}
+				""",
+		],
+
+		[
+			"single-line local functions, while the local function rule is off",
+
+			"""
+				class C
+				{
+					void M()
+					{
+						int Twice(int value) => value * 2;
+
+						int Thrice(int value) => value * 3;
+					}
+				}
+				""",
+		],
+
+		[
 			"members, which the member rule judges",
 
 			"""
@@ -1135,7 +1223,7 @@ public sealed class KeepRunOfStatementsTogetherTests
 			""";
 
 		Dictionary<string, string> split = new() { ["stanza_assignment_targets"] = "split" };
-		Dictionary<string, string> mixed = new() { ["stanza_assignment_targets"] = "mixed" };
+		Dictionary<string, string> merged = new() { ["stanza_assignment_targets"] = "merge" };
 
 		AnalyzerRunResult apart = await RunAsync(
 			source,
@@ -1146,7 +1234,7 @@ public sealed class KeepRunOfStatementsTogetherTests
 		AnalyzerRunResult together = await RunAsync(
 			source,
 			[DiagnosticDescriptors.SeparateAssignmentRuns],
-			mixed
+			merged
 		);
 
 		Assert.IsEmpty(apart.Diagnostics);
@@ -1299,11 +1387,11 @@ public sealed class KeepRunOfStatementsTogetherTests
 			{
 				void M()
 				{
-			#pragma warning disable ZA0054
+			#pragma warning disable ZA0055
 					DoThing(1);
 
 					DoThing(2);
-			#pragma warning restore ZA0054
+			#pragma warning restore ZA0055
 				}
 
 				void DoThing(int value) { }
@@ -1657,11 +1745,10 @@ public sealed class KeepRunOfStatementsTogetherTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
-	// Each group crosses as above, and its borders cost two tries: the gap below the using declaration, then the one above the call.
-	// The fix of one run tries eight, so it writes the borders of four groups and leaves those of the fifth to the rules that ask for them.
-	// The fixes of the other rules and runs then write them, and every fix order settles on the same text.
+	// Each group crosses as above, and the run of one type ends at the blank line the declaration rule asks for, as the same-type rule reads it.
+	// So the first read of the fix of one run asks for the borders of every group, and it writes them all without a try.
 	[TestMethod]
-	public async Task TheFixOfOneRunTriesEightCrossingsAndLeavesTheRestToTheRulesThatAskForThem()
+	public async Task TheFixOfOneRunWritesTheBordersOfEveryGroupWhoseRunsCross()
 	{
 		const int groups = 5;
 
@@ -1669,13 +1756,11 @@ public sealed class KeepRunOfStatementsTogetherTests
 		static string Calls(bool joined) =>
 			string.Join(joined ? string.Empty : "\n", Enumerable.Repeat("\t\tDoThing();\n", 6));
 
-		static string Group(int index, bool joined, bool bordered)
+		static string Group(int index, bool joined)
 		{
-			string gap = bordered ? "\n" : string.Empty;
-
 			return Calls(joined)
-				+ $"\n\t\tusing IDisposable a{index} = Open();\n{gap}"
-				+ $"\t\tIDisposable b{index} = Open();\n\t\tstring c{index} = \"\";\n{gap}\t\tBuild({index});\n";
+				+ $"\n\t\tusing IDisposable a{index} = Open();\n\n"
+				+ $"\t\tIDisposable b{index} = Open();\n\t\tstring c{index} = \"\";\n\n\t\tBuild({index});\n";
 		}
 
 		static string Method(string statements)
@@ -1701,13 +1786,13 @@ public sealed class KeepRunOfStatementsTogetherTests
 				"\n",
 
 				indexes.Select(index =>
-					Group(index, joined: index == 0, bordered: index < groups - 1)
+					Group(index, joined: index == 0)
 				)
 			)
 		);
 
 		string settledSource = Method(
-			string.Join("\n", indexes.Select(index => Group(index, joined: true, bordered: true)))
+			string.Join("\n", indexes.Select(index => Group(index, joined: true)))
 		);
 
 		DiagnosticDescriptor[] alsoOn =

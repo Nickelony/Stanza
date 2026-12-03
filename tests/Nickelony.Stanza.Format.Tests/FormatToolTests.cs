@@ -1,5 +1,8 @@
+using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Format.Cli;
 using Nickelony.Stanza.Tests.Shared;
@@ -36,7 +39,7 @@ public sealed class FormatToolTests
 	{
 		using TempDirectory directory = new(editorConfig: false);
 
-		// dotnet format cannot restore a missing project, so it fails rather than finding a change.
+		// dotnet restore cannot restore a missing project, so it fails rather than finding a change.
 		_ = directory.Write(
 			"App.slnx",
 			"""<Solution><Project Path="Missing/Missing.csproj" /></Solution>"""
@@ -47,7 +50,7 @@ public sealed class FormatToolTests
 		(int exitCode, _, string error) = Run(directory.Root, "--check", "--layout", "none");
 
 		Assert.AreEqual(2, exitCode, error);
-		Assert.Contains("\nerror: Analyzers could not run", error);
+		Assert.Contains("error: Restore could not run", error);
 		Assert.DoesNotContain("--all", error);
 	}
 
@@ -1102,6 +1105,588 @@ public sealed class FormatToolTests
 
 		Assert.AreEqual(0, againCode, againError);
 	}
+
+	[TestMethod]
+	public async Task ASourceLayoutCheckTalksToItsServerWithoutTheSystemProxy()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("A.cs", "class  A{}\n");
+
+		TestGit.Init(directory.Root);
+
+		// The check runs in a child, as a proxy variable of this process would reach every parallel test.
+		// Nothing listens on the discard port, so a request that goes through the proxy fails.
+		ProcessStartInfo start = new(DotnetHost.Executable)
+		{
+			WorkingDirectory = directory.Root,
+			RedirectStandardError = true,
+			RedirectStandardOutput = true,
+			UseShellExecute = false,
+		};
+
+		foreach (
+			string argument in (string[])
+				[
+					Path.Combine(AppContext.BaseDirectory, "Nickelony.Stanza.Format.dll"),
+					"--check",
+					"--layout",
+					"csharpier",
+				]
+		)
+		{
+			start.ArgumentList.Add(argument);
+		}
+
+		foreach (string name in (string[])["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"])
+			start.Environment[name] = "http://127.0.0.1:9";
+
+		start.Environment["NO_PROXY"] = string.Empty;
+		start.Environment["no_proxy"] = string.Empty;
+
+		RunResult result = await ChildProcess.RunAsync(
+			start,
+			"stanza-format --check behind a proxy"
+		);
+
+		Assert.AreEqual(1, result.ExitCode, result.Error);
+		Assert.Contains("    A.cs", result.Output);
+	}
+
+	[TestMethod]
+	public void AnAllRunWithIncludesFormatsTheUnchangedFilesTheyNameFromTheWorkingDirectory()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		WriteIncludeFixture(directory, "A/One.cs", "A/Sub/Two.cs", "A/-Three.cs", "A/Left.cs");
+
+		(int exitCode, string output, string error) = Run(
+			Path.Combine(directory.Root, "A"),
+			"--all",
+			"--layout",
+			"none",
+			"--include",
+			"One.cs",
+			"--include",
+			"Sub",
+			"--include=-Three.cs",
+			".."
+		);
+
+		Assert.AreEqual(0, exitCode, error);
+
+		Assert.Contains(
+			"==> Format 3 file(s) under --include of App.slnx, laid out by none",
+			output
+		);
+
+		Assert.Contains("Formatting finished.", output);
+
+		Assert.StartsWith("namespace A;", directory.Read("A/One.cs"));
+		Assert.StartsWith("namespace A;", directory.Read("A/Sub/Two.cs"));
+		Assert.StartsWith("namespace A;", directory.Read("A/-Three.cs"));
+		Assert.StartsWith("namespace A\n", directory.Read("A/Left.cs"));
+		Assert.DoesNotContain("Left.cs", output);
+	}
+
+	[TestMethod]
+	public void ADefaultRunWithAnIncludedDirectoryLeavesAChangedFileOutsideItAndSettlesOnItsOwnFiles()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		WriteIncludeFixture(directory);
+
+		_ = directory.Write("A/In/X.cs", BuildOldStyleSource("X"));
+		_ = directory.Write("A/Out/Y.cs", BuildOldStyleSource("Y"));
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--layout",
+			"none",
+			"--include",
+			"A/In"
+		);
+
+		// A settle check of every changed file would fail on Y.cs, which no pass formatted.
+		Assert.AreEqual(0, exitCode, error);
+		Assert.Contains("==> Format 1 changed file(s) under --include of App.slnx", output);
+		Assert.Contains("Formatting finished.", output);
+		Assert.StartsWith("namespace A;", directory.Read("A/In/X.cs"));
+		Assert.StartsWith("namespace A\n", directory.Read("A/Out/Y.cs"));
+		Assert.DoesNotContain("Y.cs", output);
+	}
+
+	[TestMethod]
+	public void ACheckWithAnIncludeReadsItsFilesAloneAndNamesTheRunThatFixesThem()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		WriteIncludeFixture(directory, "A/One.cs", "A/Left.cs");
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--check",
+			"--layout",
+			"none",
+			"--include",
+			"A/One.cs"
+		);
+
+		Assert.AreEqual(1, exitCode, error);
+		Assert.Contains("==> Check 1 file(s) under --include of App.slnx", output);
+		Assert.DoesNotContain("Left.cs", output + error);
+
+		Assert.Contains(
+			"Run stanza-format --all --include A/One.cs --layout none, then fix by hand each diagnostic it leaves",
+			error
+		);
+
+		(int writeCode, _, string writeError) = Run(
+			directory.Root,
+			"--all",
+			"--include",
+			"A/One.cs",
+			"--layout",
+			"none"
+		);
+
+		Assert.AreEqual(0, writeCode, writeError);
+
+		(int againCode, string againOutput, string againError) = Run(
+			directory.Root,
+			"--check",
+			"--layout",
+			"none",
+			"--include",
+			"A/One.cs"
+		);
+
+		Assert.AreEqual(0, againCode, againError);
+		Assert.Contains("The working tree is formatted.", againOutput);
+
+		(int wholeCode, _, _) = Run(directory.Root, "--check", "--layout", "none");
+
+		Assert.AreEqual(1, wholeCode);
+	}
+
+	[TestMethod]
+	public void AnIncludedSourceThatTwoViewsCompileGoesThroughEachOfThemAndNotTheSolution()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write(
+			".editorconfig",
+			"root = true\n\n[*.cs]\ncsharp_style_namespace_declarations = file_scoped:suggestion\n"
+		);
+
+		_ = directory.Write(
+			"App.slnx",
+			"""<Solution><Project Path="A/A.csproj" /><Project Path="B/B.csproj" /></Solution>"""
+		);
+
+		// Each project defines a symbol of its own, so the source both link has two views.
+		foreach (string project in (string[])["A", "B"])
+		{
+			_ = directory.Write(
+				$"{project}/{project}.csproj",
+
+				$"""
+				<Project Sdk="Microsoft.NET.Sdk">
+					<PropertyGroup>
+						<TargetFramework>net8.0</TargetFramework>
+						<DefineConstants>$(DefineConstants);WITH_{project}</DefineConstants>
+					</PropertyGroup>
+					<ItemGroup><Compile Include="../Shared/S.cs" Link="S.cs" /></ItemGroup>
+				</Project>
+				"""
+			);
+		}
+
+		_ = directory.Write("Shared/S.cs", BuildOldStyleSource("S"));
+		_ = directory.Write("A/Other.cs", BuildOldStyleSource("Other"));
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--all",
+			"--layout",
+			"none",
+			"--include",
+			"Shared"
+		);
+
+		Assert.AreEqual(0, exitCode, error);
+		Assert.StartsWith("namespace A;", directory.Read("Shared/S.cs"));
+		Assert.StartsWith("namespace A\n", directory.Read("A/Other.cs"));
+		Assert.Contains("dotnet format A/A.csproj style", output);
+		Assert.Contains("dotnet format B/B.csproj style", output);
+		Assert.DoesNotContain("dotnet format App.slnx", output);
+		Assert.DoesNotContain("Other.cs", output);
+	}
+
+	[TestMethod]
+	public void AnAllRunWithAnIncludedMarkupFileLaysOutThatFileAlone()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		const string unformatted = "<root><item   name=\"a\"/></root>\n";
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("docs/In.xml", unformatted);
+		_ = directory.Write("docs/Out.xml", unformatted);
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--all",
+			"--include",
+			"docs/In.xml"
+		);
+
+		Assert.AreEqual(0, exitCode, error);
+		Assert.AreNotEqual(unformatted, directory.Read("docs/In.xml"));
+		Assert.AreEqual(unformatted, directory.Read("docs/Out.xml"));
+		Assert.DoesNotContain("Out.xml", output);
+
+		(int checkCode, _, string checkError) = Run(
+			directory.Root,
+			"--check",
+			"--include",
+			"docs/In.xml"
+		);
+
+		Assert.AreEqual(0, checkCode, checkError);
+	}
+
+	[TestMethod]
+	public void AnIncludeScopesTheLineEndingsAndMergeMarkersOfACheckAndAWriteRun()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".gitattributes", "*.txt text eol=lf\n");
+		_ = directory.Write("In/a.txt", "notes\n");
+		_ = directory.Write("Out/b.txt", "notes\n");
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		_ = directory.Write("In/a.txt", "<<<<<<< ours\r\n");
+		_ = directory.Write("Out/b.txt", "<<<<<<< ours\r\n");
+
+		(int checkCode, string checkOutput, string checkError) = Run(
+			directory.Root,
+			"--check",
+			"--layout",
+			"none",
+			"--include",
+			"In"
+		);
+
+		Assert.AreEqual(1, checkCode, checkError);
+
+		Assert.Contains(
+			"These steps would change a file or hold one to fix by hand:\n  - Line endings\n  - Merge markers\n",
+			checkError
+		);
+
+		Assert.Contains("In/a.txt", checkOutput);
+		Assert.DoesNotContain("Out/b.txt", checkOutput);
+
+		(int writeCode, string writeOutput, _) = Run(
+			directory.Root,
+			"--all",
+			"--layout",
+			"none",
+			"--include",
+			"In"
+		);
+
+		Assert.AreEqual(2, writeCode);
+		Assert.Contains("    In/a.txt", writeOutput);
+		Assert.DoesNotContain("Out/b.txt", writeOutput);
+
+		(int cleanCode, string cleanOutput, string cleanError) = Run(
+			directory.Root,
+			"--all",
+			"--layout",
+			"none",
+			"--include",
+			".gitattributes"
+		);
+
+		Assert.AreEqual(0, cleanCode, cleanError);
+
+		Assert.Contains(
+			"No source, project or markup file under --include to format.",
+			cleanOutput
+		);
+	}
+
+	[TestMethod]
+	public void AnIncludedPathThatStartsWithADashIsReadAfterAnEqualsSignAndNeverAsAnOption()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write("-notes.txt", "<<<<<<< ours\n");
+		_ = directory.Write("other.txt", "<<<<<<< ours\n");
+
+		TestGit.Init(directory.Root);
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--check",
+			"--layout",
+			"none",
+			"--include=-notes.txt"
+		);
+
+		Assert.AreEqual(1, exitCode, error);
+		Assert.Contains("    -notes.txt", output);
+		Assert.DoesNotContain("other.txt", output);
+
+		(int usageCode, _, string usageError) = Run(directory.Root, "--include", "-notes.txt");
+
+		Assert.AreEqual(2, usageCode);
+		Assert.StartsWith("error: the --include option needs a value.", usageError);
+	}
+
+	[TestMethod]
+	public void AnIncludeThatSelectsNoChangedFileFormatsNothingAndPasses()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write("notes.txt", "notes\n");
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		_ = directory.Write("changed.txt", "<<<<<<< ours\n");
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--layout",
+			"none",
+			"--include",
+			"notes.txt"
+		);
+
+		Assert.AreEqual(0, exitCode, error);
+		Assert.Contains("==> Format 0 changed file(s) under --include of App.slnx", output);
+		Assert.Contains("No changed source, project or markup file to format.", output);
+	}
+
+	[TestMethod]
+	public void AnIncludedPathThatDoesNotExistEndsTheRunBeforeAnyStep()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		_ = directory.Write("App.slnx", "<Solution />\n");
+
+		TestGit.Init(directory.Root);
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--all",
+			"--include",
+			"Missing.cs"
+		);
+
+		Assert.AreEqual(2, exitCode, error);
+		Assert.AreEqual("error: the included path 'Missing.cs' does not exist.\n", error);
+		Assert.DoesNotContain("==>", output);
+	}
+
+	[TestMethod]
+	public void AnIncludedPathOutsideTheRepositoryEndsTheRunBeforeAnyStep()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("repo/App.slnx", "<Solution />\n");
+		_ = directory.Write("other/O.cs", "class O;\n");
+
+		string repository = Path.Combine(directory.Root, "repo");
+		TestGit.Init(repository);
+
+		(int exitCode, string output, string error) = Run(
+			repository,
+			"--all",
+			"--include",
+			"../other"
+		);
+
+		Assert.AreEqual(2, exitCode, error);
+
+		Assert.StartsWith(
+			"error: the included path '../other' lies outside the git repository",
+			error
+		);
+
+		Assert.DoesNotContain("==>", output);
+	}
+
+	[TestMethod]
+	public void AnIncludedLinkedDirectoryOrAPathBelowItEndsTheRunBeforeAnyStep()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write("real/a.txt", "<<<<<<< ours\n");
+
+		if (
+			!TempDirectory.TryCreateDirectoryLink(
+				Path.Combine(directory.Root, "linked"),
+				Path.Combine(directory.Root, "real")
+			)
+		)
+		{
+			Assert.Inconclusive(
+				"This machine allows neither a symbolic link nor a junction for a directory."
+			);
+		}
+
+		TestGit.Init(directory.Root);
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--check",
+			"--layout",
+			"none",
+			"--include",
+			"linked"
+		);
+
+		Assert.AreEqual(2, exitCode, error);
+
+		Assert.AreEqual(
+			"error: the included path 'linked' is a link, which a run never follows. "
+				+ "Name the directory it points to.\n",
+
+			error
+		);
+
+		Assert.DoesNotContain("==>", output);
+
+		(int belowCode, string belowOutput, string belowError) = Run(
+			directory.Root,
+			"--check",
+			"--layout",
+			"none",
+			"--include",
+			"linked/a.txt"
+		);
+
+		Assert.AreEqual(2, belowCode, belowError);
+
+		Assert.AreEqual(
+			"error: the included path 'linked/a.txt' lies below the link 'linked', which a run never follows. "
+				+ "Name the directory it points to.\n",
+
+			belowError
+		);
+
+		Assert.DoesNotContain("==>", belowOutput);
+
+		// The directory the link points to is read as any other.
+		(int realCode, string realOutput, _) = Run(
+			directory.Root,
+			"--check",
+			"--layout",
+			"none",
+			"--include",
+			"real"
+		);
+
+		Assert.AreEqual(1, realCode);
+		Assert.Contains("    real/a.txt", realOutput);
+	}
+
+	[TestMethod]
+	public void AnIncludedLinkedFileEndsTheRunBeforeAnyStep()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		string target = directory.Write("real.txt", "notes\n");
+
+		if (
+			!TempDirectory.TryCreateLink(
+				Path.Combine(directory.Root, "linked.txt"),
+				target,
+				directory: false
+			)
+		)
+		{
+			Assert.Inconclusive(
+				"This machine does not allow a symbolic link to be created without elevation."
+			);
+		}
+
+		TestGit.Init(directory.Root);
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"--all",
+			"--layout",
+			"none",
+			"--include",
+			"linked.txt"
+		);
+
+		Assert.AreEqual(2, exitCode, error);
+
+		Assert.AreEqual(
+			"error: the included path 'linked.txt' is a link, which a run never follows. "
+				+ "Name the file it points to.\n",
+
+			error
+		);
+
+		Assert.DoesNotContain("==>", output);
+	}
+
+	/// <summary>
+	/// A project in <c>A</c> whose style rule asks for a file-scoped namespace, and the sources
+	/// it commits.
+	/// </summary>
+	private static void WriteIncludeFixture(TempDirectory directory, params string[] sources)
+	{
+		_ = directory.Write(
+			".editorconfig",
+			"root = true\n\n[*.cs]\ncsharp_style_namespace_declarations = file_scoped:suggestion\n"
+		);
+
+		_ = directory.Write("App.slnx", """<Solution><Project Path="A/A.csproj" /></Solution>""");
+
+		_ = directory.Write(
+			"A/A.csproj",
+
+			"""
+			<Project Sdk="Microsoft.NET.Sdk">
+				<PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+			</Project>
+			"""
+		);
+
+		foreach (string source in sources)
+		{
+			_ = directory.Write(
+				source,
+				BuildOldStyleSource(Path.GetFileNameWithoutExtension(source).TrimStart('-'))
+			);
+		}
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+	}
+
+	private static string BuildOldStyleSource(string type) =>
+		$"namespace A\n{{\n\tpublic static class {type}\n\t{{\n\t}}\n}}\n";
 
 	private static string ReadRepositoryManifest() =>
 		File.ReadAllText(RepositoryPaths.Below(".config", "dotnet-tools.json"));

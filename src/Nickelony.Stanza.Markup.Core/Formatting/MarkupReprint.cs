@@ -63,73 +63,94 @@ internal static class MarkupReprint
 		// The parser gives an element its source text when it opens it, so an element with an end tag always has one.
 		Debug.Assert(element.SourceText is not null, "An element with an end tag has no source text.");
 
+		string source = sourceText.Text;
+
 		int start = element.OpenTagEnd;
 		int end = element.CloseTagStart;
 
-		string raw = sourceText.Text.Substring(start, end - start);
-
-		if (!TryReadShape(raw, out string baseIndent, out string memberIndent))
+		// The walk judges each member inside one it leaves as written, so no check copies the body,
+		// and the checks that read all of it run once its elements are read, which stops within the depth bound.
+		// Otherwise a nest of members would cost the square of its depth.
+		if (!TryReadShape(sourceText, start, end, out string baseIndent, out string memberIndent))
 			return null;
 
-		// A body holding `&`, CDATA, a comment or a processing instruction is left as written.
+		// The member itself stands at depth 0, so its children stand at depth 1.
+		if (BuildMemberBody(element.Body, baseIndent) is not { } body)
+			return null;
+
+		// A bare carriage return is a line break the shape does not see, so a body that holds one is left as written.
+		// So is a body holding `&`, CDATA, a comment or a processing instruction.
 		// The reader expands a character reference and resolves a CDATA section,
 		// so the check reads the raw text, where the source still shows them.
-		if (HoldsUnreadableText(raw))
+		if (HoldsBareCarriageReturn(source, start, end) || HoldsUnreadableText(source, start, end))
 			return null;
 
-		DocLayoutOptions layout = reprintLayout.NarrowBy(reprintLayout.GetColumns(baseIndent));
+		DocLayoutOptions layout = reprintLayout.NarrowBy(TextColumns.GetColumns(baseIndent, reprintLayout.TabColumns));
 
 		// The body begins on the line its start tag closes on, which a tag broken across lines leaves apart from the one it opens on.
 		string lineEnding = sourceText.GetLineEnding(sourceText.GetLineFromOffset(start).LineIndex);
 		MemberBodyShape shape = new(BaseIndent: baseIndent, LineEnding: lineEnding, MemberIndent: memberIndent);
 
-		return Write(element, layout, cleanup, shape) is { } written
+		return Write(body, layout, cleanup, shape) is { } written
 			? new MarkupReprintedBody(Span: new MarkupSpan(start, end - start), Text: written, LineIndex: element.StartLineIndex)
 			: null;
 	}
 
-	private static bool HoldsUnreadableText(string raw)
+	private static bool HoldsUnreadableText(string source, int start, int end)
 	{
-		return raw.IndexOf('&') >= 0
-			|| raw.IndexOf("<![CDATA[", StringComparison.Ordinal) >= 0
-			|| raw.IndexOf("<!--", StringComparison.Ordinal) >= 0
-			|| raw.IndexOf("<?", StringComparison.Ordinal) >= 0;
+		int length = end - start;
+
+		return source.IndexOf('&', start, length) >= 0
+			|| source.IndexOf(value: "<![CDATA[", startIndex: start, count: length, comparisonType: StringComparison.Ordinal) >= 0
+			|| source.IndexOf(value: "<!--", startIndex: start, count: length, comparisonType: StringComparison.Ordinal) >= 0
+			|| source.IndexOf(value: "<?", startIndex: start, count: length, comparisonType: StringComparison.Ordinal) >= 0;
 	}
 
-	private static bool TryReadShape(string raw, out string baseIndent, out string memberIndent)
+	/// <summary>
+	/// Reads the indentation of the body between the offsets, or fails when the body is not block-shaped.
+	/// </summary>
+	private static bool TryReadShape(MarkupSourceText sourceText, int start, int end, out string baseIndent, out string memberIndent)
 	{
 		baseIndent = string.Empty;
 		memberIndent = string.Empty;
 
-		int firstBreak = raw.IndexOf('\n');
-		int lastBreak = raw.LastIndexOf('\n');
-
-		// A bare carriage return is a line break the split below cannot see, so a body that holds one is left as written.
-		if (firstBreak < 0 || lastBreak < 0 || HoldsBareCarriageReturn(raw))
+		// The line table finds a body on one line without reading it.
+		if (sourceText.GetLineFromOffset(start).LineIndex == sourceText.GetLineFromOffset(end).LineIndex)
 			return false;
+
+		string source = sourceText.Text;
+		int firstBreak = source.IndexOf('\n', start, end - start);
+
+		if (firstBreak < 0)
+			return false;
+
+		int lastBreak = source.LastIndexOf('\n', end - 1, end - start);
 
 		// The member's opening line holds nothing but the layout that follows its tag,
 		// and its closing line holds the indentation its end tag stands at.
-		if (!MarkupWhitespace.IsBlank(raw.Substring(0, firstBreak)))
+		if (!MarkupWhitespace.IsBlank(source, start, firstBreak) || !MarkupWhitespace.IsBlank(source, lastBreak + 1, end))
 			return false;
 
-		memberIndent = raw.Substring(lastBreak + 1);
+		memberIndent = source.Substring(lastBreak + 1, end - (lastBreak + 1));
 
-		if (!MarkupWhitespace.IsBlank(memberIndent))
-			return false;
-
-		foreach (string line in raw.Split('\n'))
+		// Each line between the two breaks ends at a break, the last of them at the last break.
+		for (int lineStart = firstBreak + 1; lineStart <= lastBreak; )
 		{
-			if (MarkupWhitespace.IsBlank(line))
+			int lineEnd = source.IndexOf('\n', lineStart, lastBreak + 1 - lineStart);
+
+			if (MarkupWhitespace.IsBlank(source, lineStart, lineEnd))
+			{
+				lineStart = lineEnd + 1;
 				continue;
+			}
 
 			// The indentation is the spaces and tabs before the text; a CRLF break leaves its carriage return at the line's end.
-			int offset = 0;
+			int offset = lineStart;
 
-			while (offset < line.Length && line[offset] is ' ' or '\t')
+			while (offset < lineEnd && source[offset] is ' ' or '\t')
 				offset++;
 
-			baseIndent = line.Substring(0, offset);
+			baseIndent = source.Substring(lineStart, offset - lineStart);
 
 			return true;
 		}
@@ -137,23 +158,19 @@ internal static class MarkupReprint
 		return false;
 	}
 
-	private static bool HoldsBareCarriageReturn(string raw)
+	private static bool HoldsBareCarriageReturn(string source, int start, int end)
 	{
-		for (int offset = raw.IndexOf('\r'); offset >= 0; offset = raw.IndexOf('\r', offset + 1))
+		for (int offset = source.IndexOf('\r', start, end - start); offset >= 0; offset = source.IndexOf('\r', offset + 1, end - (offset + 1)))
 		{
-			if (offset + 1 >= raw.Length || raw[offset + 1] != '\n')
+			if (offset + 1 >= end || source[offset + 1] != '\n')
 				return true;
 		}
 
 		return false;
 	}
 
-	private static string? Write(MarkupElement element, DocLayoutOptions layout, DocCleanupOptions cleanup, MemberBodyShape shape)
+	private static string? Write(List<DocNode> body, DocLayoutOptions layout, DocCleanupOptions cleanup, MemberBodyShape shape)
 	{
-		// The member itself stands at depth 0, so its children stand at depth 1.
-		if (BuildMemberBody(element.Body, shape.BaseIndent) is not { } body)
-			return null;
-
 		// The clean-ups rewrite the body the walk lays out rather than the lines it writes,
 		// so a sentence that gains a period is filled into the width the way any other is.
 		body = DocCleanup.Apply(body, cleanup);

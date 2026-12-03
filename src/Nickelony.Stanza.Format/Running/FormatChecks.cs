@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
-using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Format.Running;
 
@@ -86,8 +85,11 @@ internal static partial class FormatChecks
 	}
 
 	/// <summary>A scope that was never set holds every file, which a <see langword="null"/> set stands for.</summary>
+	/// <remarks>
+	/// Git names the scope and the files alike, each as written, so two names that differ in case alone are two files.
+	/// </remarks>
 	private static HashSet<string>? ToSet(ImmutableArray<string> scope) =>
-		scope.IsDefault ? null : new HashSet<string>(scope, PathComparison.Comparer);
+		scope.IsDefault ? null : new HashSet<string>(scope, StringComparer.Ordinal);
 
 	/// <summary>Reads the lines that are not empty, and the runs of empty lines that a match compares.</summary>
 	private static List<string> ReadLayout(string text)

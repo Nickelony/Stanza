@@ -73,6 +73,14 @@ public sealed class MarkupEncodingsTests
 
 		""";
 
+	private const string PaddedDeclarationBody = """
+		?>
+		<root>
+		  <child>café</child>
+		</root>
+
+		""";
+
 	public static IEnumerable<object[]> GetRoundTripRows()
 	{
 		List<object[]> rows =
@@ -245,8 +253,8 @@ public sealed class MarkupEncodingsTests
 	{
 		const string declaration = "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>";
 
-		// The comment fills the window to byte 255, so the two bytes of the next character straddle byte 256.
-		string padding = new('a', 255 - declaration.Length - "<!---->".Length);
+		// The comment fills the window to byte 4095, so the two bytes of the next character straddle byte 4096.
+		string padding = new('a', 4095 - declaration.Length - "<!---->".Length);
 		string text = declaration + "<!--" + padding + "-->" + "é<root/>";
 
 		using TempDirectory directory = new();
@@ -258,6 +266,98 @@ public sealed class MarkupEncodingsTests
 
 		Assert.IsNull(source, "a declaration that disagrees with the mark is refused.");
 		Assert.Contains("iso-8859-1", error!);
+	}
+
+	private static string PaddedDeclaration(string encoding, int spaces)
+	{
+		return "<?xml version=\"1.0\""
+			+ new string(' ', spaces)
+			+ (encoding.Length == 0 ? string.Empty : $" encoding='{encoding}'")
+			+ PaddedDeclarationBody;
+	}
+
+	[TestMethod]
+	public void ADeclarationPaddedWithHundredsOfSpacesStillNamesItsEncoding()
+	{
+		string text = PaddedDeclaration("iso-8859-1", spaces: 300);
+		AssertRoundTrips(text, Encoding.Latin1);
+	}
+
+	[TestMethod]
+	public void APaddedDeclarationIsReadBehindAMarkInUtf8AndUtf16()
+	{
+		AssertRoundTrips(PaddedDeclaration("utf-8", spaces: 300), Utf8(mark: true));
+
+		AssertRoundTrips(
+			PaddedDeclaration("utf-16", spaces: 300),
+			Utf16(bigEndian: false, mark: true)
+		);
+
+		AssertRoundTrips(
+			PaddedDeclaration("utf-16", spaces: 300),
+			Utf16(bigEndian: false, mark: false)
+		);
+
+		AssertRoundTrips(
+			PaddedDeclaration("utf-32", spaces: 300),
+			Utf32(bigEndian: true, mark: false)
+		);
+	}
+
+	[TestMethod]
+	public void APaddedDeclarationNamingAnotherEncodingThanItsMarkIsRefused()
+	{
+		using TempDirectory directory = new();
+		string path = directory.Write("sample.xml", string.Empty);
+
+		File.WriteAllText(path, PaddedDeclaration("iso-8859-1", spaces: 300), Utf8(mark: true));
+
+		Assert.IsFalse(MarkupSource.TryRead(path, out _, out string? error));
+		Assert.AreEqual(Mismatch("iso-8859-1"), error);
+	}
+
+	[TestMethod]
+	public void ADeclarationWithNoEncodingIsReadAsUtf8WhenItEndsWithinTheWindow() =>
+		AssertRoundTrips(PaddedDeclaration(string.Empty, spaces: 300), Utf8(mark: false));
+
+	[TestMethod]
+	[DataRow(false, DisplayName = "no mark")]
+	[DataRow(true, DisplayName = "utf-8 mark")]
+	public void ADeclarationThatDoesNotEndWithinTheWindowIsRefusedAndTheFileIsLeftAlone(
+		bool mark
+	) => AssertUnterminatedIsRefused(PaddedDeclaration("iso-8859-1", spaces: 5000), Utf8(mark));
+
+	[TestMethod]
+	public void AnUnterminatedDeclarationInUtf16IsRefused()
+	{
+		AssertUnterminatedIsRefused(
+			PaddedDeclaration("utf-16", spaces: 5000),
+			Utf16(bigEndian: false, mark: true)
+		);
+	}
+
+	[TestMethod]
+	public void AFileWithoutADeclarationIsReadAsUtf8() =>
+		AssertRoundTrips("<root>" + new string(' ', 5000) + "café</root>", Utf8(mark: false));
+
+	private static void AssertUnterminatedIsRefused(string text, Encoding encoding)
+	{
+		using TempDirectory directory = new();
+		string path = directory.Write("sample.xml", string.Empty);
+
+		File.WriteAllText(path, text, encoding);
+
+		byte[] written = File.ReadAllBytes(path);
+
+		Assert.IsFalse(MarkupSource.TryRead(path, out MarkupSource? source, out string? error));
+		Assert.IsNull(source);
+
+		Assert.AreEqual(
+			"could not be read: the XML declaration does not end within 4096 bytes, so it was left alone.",
+			error
+		);
+
+		Assert.AreSequenceEqual(written, File.ReadAllBytes(path));
 	}
 
 	private static void AssertRoundTrips(string text, Encoding encoding, string message = "")

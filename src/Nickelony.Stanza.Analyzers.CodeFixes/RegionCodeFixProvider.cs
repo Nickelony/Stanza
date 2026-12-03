@@ -9,22 +9,22 @@ namespace Nickelony.Stanza.Analyzers.CodeFixes;
 internal sealed class RegionCodeFixProvider : StanzaCodeFixProvider
 {
 	private static readonly FixTable s_fixes = new([
-		FixRow.For(
-			DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors,
-			"Add the blank line",
-
-			FromCarriedChange(
-				static (document, cancellationToken) => RegionEdits.CreateMarkerGapEdits(document.Root.SyntaxTree, document.Text, cancellationToken)
-			)
-		),
+		BuildMarkerGapFix(DiagnosticDescriptors.SeparateRegionMarker),
+		BuildMarkerGapFix(DiagnosticDescriptors.SeparateConditionalBlock),
+		BuildMarkerGapFix(DiagnosticDescriptors.SeparateSuppressionBlock),
 
 		FixRow.For(
-			DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors,
-			"Add the blank line",
+			DiagnosticDescriptors.RemoveDirectiveBlockPadding,
+			"Remove the blank line",
 
 			FromCarriedChange(
 				static (document, cancellationToken) =>
-					RegionEdits.CreateConditionalBlockGapEdits(document.Root.SyntaxTree, document.Text, cancellationToken)
+					RegionEdits.CreateBlockPaddingEdits(
+						syntaxTree: document.Root.SyntaxTree,
+						sourceText: document.Text,
+						options: ReadOptions(document),
+						cancellationToken
+					)
 			)
 		),
 
@@ -59,4 +59,30 @@ internal sealed class RegionCodeFixProvider : StanzaCodeFixProvider
 	]);
 
 	protected override FixTable Fixes => s_fixes;
+
+	/// <summary>Builds the fix that pads the block its rule judges.</summary>
+	private static FixRow BuildMarkerGapFix(DiagnosticDescriptor rule)
+	{
+		var block = DirectiveBlock.For(rule);
+
+		return FixRow.For(
+			rule,
+			"Add the blank line",
+
+			FromCarriedChange(
+				(document, cancellationToken) =>
+					RegionEdits.CreateMarkerGapEdits(
+						block,
+						syntaxTree: document.Root.SyntaxTree,
+						sourceText: document.Text,
+						options: ReadOptions(document),
+						cancellationToken
+					)
+			)
+		);
+	}
+
+	/// <summary>Reads the options the project sets for the file, for a diagnostic that carries no change.</summary>
+	private static StanzaOptions ReadOptions(FixDocument document) =>
+		StanzaOptions.From(document.Document.Project.AnalyzerOptions, document.Root.SyntaxTree);
 }

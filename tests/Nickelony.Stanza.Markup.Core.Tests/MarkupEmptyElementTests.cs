@@ -175,8 +175,6 @@ public sealed class MarkupEmptyElementTests
 
 	[TestMethod]
 	[DataRow("div")]
-	[DataRow("DIV")]
-	[DataRow("Span")]
 	[DataRow("script")]
 	[DataRow("style")]
 	[DataRow("p")]
@@ -235,12 +233,49 @@ public sealed class MarkupEmptyElementTests
 		Assert.AreEqual($"<root xmlns:x=\"urn:x\">\n  <{name} />\n</root>\n", result.Text);
 	}
 
+	// XHTML writes its names in lowercase, so a XAML Button or an MSBuild Output is not one.
 	[TestMethod]
-	public void TheListOfHtmlElementsComparesNamesWithoutCase()
+	[DataRow("DIV")]
+	[DataRow("Span")]
+	[DataRow("Button")]
+	[DataRow("Output")]
+	[DataRow("Label")]
+	public void ACapitalizedHtmlNameTakesTheSelfClosingTag(string name)
+	{
+		MarkupFormatResult result = MarkupFormatter.Format(
+			$"<root>\n  <{name}></{name}>\n</root>\n",
+			s_alone
+		);
+
+		Assert.IsNull(result.Failure);
+		Assert.AreEqual($"<root>\n  <{name} />\n</root>\n", result.Text);
+	}
+
+	[TestMethod]
+	[DataRow("div")]
+	[DataRow("script")]
+	[DataRow("button")]
+	[DataRow("label")]
+	public void APolicyThatKeepsNoHtmlEndTagGivesAnHtmlNameTheSelfClosingTag(string name)
+	{
+		MarkupOptions options = s_alone with { Policy = new MarkupPolicy(ContainersOnly: true) };
+
+		MarkupFormatResult result = MarkupFormatter.Format(
+			$"<root>\n  <{name}></{name}>\n</root>\n",
+			options
+		);
+
+		Assert.IsNull(result.Failure);
+		Assert.AreEqual($"<root>\n  <{name} />\n</root>\n", result.Text);
+	}
+
+	[TestMethod]
+	public void TheListOfHtmlElementsMatchesOnlyLowercaseNames()
 	{
 		Assert.IsTrue(MarkupHtmlElements.RequiresEndTag("div"));
-		Assert.IsTrue(MarkupHtmlElements.RequiresEndTag("DIV"));
-		Assert.IsTrue(MarkupHtmlElements.RequiresEndTag("Textarea"));
+		Assert.IsTrue(MarkupHtmlElements.RequiresEndTag("textarea"));
+		Assert.IsFalse(MarkupHtmlElements.RequiresEndTag("DIV"));
+		Assert.IsFalse(MarkupHtmlElements.RequiresEndTag("Textarea"));
 		Assert.IsFalse(MarkupHtmlElements.RequiresEndTag("br"));
 		Assert.IsFalse(MarkupHtmlElements.RequiresEndTag("Item"));
 		Assert.IsFalse(MarkupHtmlElements.RequiresEndTag("x:div"));

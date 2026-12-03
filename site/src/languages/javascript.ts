@@ -25,11 +25,13 @@ export const javascript: Language = {
 	},
 
 	levelHints: {
-		minimal: 'The file header: the shebang, the directives and the imports, and the blank lines between single-line list elements and switch cases.',
-		moderate: 'Minimal, plus the multi-line, switch case, run, member and test rules. The preset to start from.',
+		minimal:
+			'The file header: the shebang, the directives and the imports, and the blank lines between single-line list elements, single-line switch cases and stacked case labels.',
+
+		moderate: 'Minimal, plus the multi-line, switch case, run, member, test and two-unit rules. The preset to start from.',
 
 		strong:
-			'Moderate, plus the import group, await, assignment, guard, base call, jump, comment, modifier, list and JSX child rules, and the rules that gather loose runs.',
+			'Moderate, plus the import group, await, yield, assignment, guard, base call, jump, comment, modifier, list element and JSX child rules, and the rules that gather loose runs.',
 
 		none: 'Registers the plugin and enables no rule; enable rules one by one below. No level enables the opt-in rules.',
 	},

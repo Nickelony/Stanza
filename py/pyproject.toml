@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nickelony-stanza"
-version = "0.9.0"
+dynamic = ["version"]
 description = "Rules that lay out the blank lines of Python code and name the arguments of its calls, the sibling of the Stanza C# analyzers."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,13 +26,27 @@ dependencies = ["tomli>=2.0; python_version < '3.11'"]
 Repository = "https://github.com/Nickelony/Stanza"
 
 [project.optional-dependencies]
-dev = ["black", "build", "flake8", "mypy", "pytest", "ruff"]
+# Pinned, so that a new release of a tool cannot fail a CI leg; CONTRIBUTING says how to bump them.
+# The newest flake8 needs Python 3.11, so the 3.10 leg takes the newest one that supports it, until the project drops 3.10.
+dev = [
+    "black==26.10.1",
+    "build==1.6.1",
+    "flake8==7.5.0; python_version >= '3.11'",
+    "flake8==7.3.0; python_version < '3.11'",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "ruff==0.17.4",
+]
 
 [project.scripts]
 stanza-py = "nickelony_stanza.cli:main"
 
 [project.entry-points."flake8.extension"]
 ZA3 = "nickelony_stanza.flake8_plugin:StanzaChecker"
+
+# The package states its version once, in __version__, which the build reads.
+[tool.hatch.version]
+path = "src/nickelony_stanza/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nickelony_stanza"]
@@ -60,7 +74,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "C4", "PIE", "PT"]
 
 [tool.stanza]
 level = "strong"
-enable = ["ZA3055"]
+enable = ["ZA3055", "ZA3056"]
 exclude = ["tests/corpus/**"]
 # The code here passes its arguments by position, so the rules that name them stay off until it names them itself.
 disable = ["ZA3501", "ZA3502"]

@@ -16,7 +16,8 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 	private const int MaxNamedSkippedSources = 5;
 
 	private const string ToolName = "stanza-format";
-	private const string NothingToFormat = "No changed source, project or markup file to format.";
+	private const string NothingChangedToFormat = "No changed source, project or markup file to format.";
+	private const string NothingIncludedToFormat = "No source, project or markup file under --include to format.";
 	private const string FormattingFinished = "Formatting finished. Review the changes and commit them.";
 	private const string NotSettled = "https://github.com/Nickelony/Stanza/wiki/Troubleshooting#stanza-format-says-the-run-did-not-settle";
 
@@ -64,6 +65,8 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 		string solutionDirectory = Path.GetDirectoryName(solution) ?? workingDirectory;
 		string root = GitRepository.ReadRoot(solutionDirectory, cancellationToken);
 
+		ImmutableArray<string> includes = ResolveIncludes(options.Includes, root);
+
 		// The manifest decides the layout, so a run refuses a layout it cannot use before it reads the changes.
 		var manifest = ToolManifest.Read(solutionDirectory);
 		FormatLayout layout = FormatPlanner.ResolveLayout(options, manifest.HasCSharpier);
@@ -80,31 +83,34 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 			);
 		}
 
-		FormatFacts facts = ReadFacts(options, root, solution: SlashPath.ToRelative(root, solution), manifest);
+		FormatFacts facts = ReadFacts(options, root, solution: SlashPath.ToRelative(root, solution), manifest, includes);
 		ImmutableArray<FormatStep> steps = FormatPlanner.Plan(options, facts, layout);
 
-		string scope = DescribeScope(options, facts.ChangedFiles.Length);
+		string scope = DescribeScope(options, facts.InScopeFiles.Length);
 
 		output.WriteLine(
 			$"==> {scope} of {ToolHost.EscapeNonPrintingCharacters(facts.Solution)}, laid out by {layout.ToString().ToLowerInvariant()}"
 		);
 
 		if (!facts.SkippedSources.IsEmpty)
-			output.WriteLine(DescribeSkippedSources(facts.SkippedSources));
+			output.WriteLine(DescribeSkippedSources(facts.SkippedSources, options));
+
+		// A write run of the marker step alone formatted nothing, so it does not ask for a review of its changes.
+		bool formatsNothing = !options.Check && steps.All(static step => step.Kind == FormatStepKind.Markers);
+		string nothingToFormat = options.ReadsChanges ? NothingChangedToFormat : NothingIncludedToFormat;
 
 		if (steps.IsEmpty)
 		{
-			output.WriteLine(NothingToFormat);
+			output.WriteLine(nothingToFormat);
 			return 0;
 		}
 
 		FormatRunner runner = new(root, output, error, cancellationToken);
 		ImmutableArray<FormatStep> failed = runner.Run(steps, options.Check);
 
-		// A write run of the marker step alone formatted nothing, so it does not ask for a review of its changes.
-		if (failed.IsEmpty && !options.Check && steps.All(static step => step.Kind == FormatStepKind.Markers))
+		if (failed.IsEmpty && formatsNothing)
 		{
-			output.WriteLine(NothingToFormat);
+			output.WriteLine(nothingToFormat);
 			return 0;
 		}
 
@@ -156,52 +162,119 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 		};
 	}
 
-	private static string DescribeScope(FormatOptions options, int changedFiles)
+	private static string DescribeScope(FormatOptions options, int selectedFiles)
 	{
 		string verb = options.Check ? "Check" : "Format";
+		string included = options.Includes.IsEmpty ? string.Empty : " under --include";
 
 		if (options.Since is not null)
-			return $"{verb} {changedFiles} file(s) changed since {ToolHost.EscapeNonPrintingCharacters(options.Since)}";
+			return $"{verb} {selectedFiles} file(s) changed since {ToolHost.EscapeNonPrintingCharacters(options.Since)}{included}";
 
-		if (options.Check || options.All)
-			return $"{verb} the whole solution";
+		if (options.ReadsChanges)
+			return $"Format {selectedFiles} changed file(s){included}";
 
-		return $"Format {changedFiles} changed file(s)";
+		return options.IsWhole ? $"{verb} the whole solution" : $"{verb} {selectedFiles} file(s){included}";
 	}
 
-	private FormatFacts ReadFacts(FormatOptions options, string root, string solution, ToolManifest manifest)
+	/// <summary>
+	/// Reads the files the mode selects, the changed ones or every one, and keeps those an include selects.
+	/// </summary>
+	private FormatFacts ReadFacts(FormatOptions options, string root, string solution, ToolManifest manifest, ImmutableArray<string> includes)
 	{
-		ImmutableArray<string> changed = options switch
+		ImmutableArray<string> selected = options switch
 		{
 			{ Since: { } since } => GitRepository.CollectChangedFilesSince(root, since, cancellationToken),
-			{ All: true } or { Check: true } => [],
-			_ => GitRepository.CollectChangedFiles(root, cancellationToken),
+			{ ReadsChanges: true } => GitRepository.CollectChangedFiles(root, cancellationToken),
+			{ IsWhole: true } => [],
+			_ => GitRepository.CollectFiles(root, path => includes.Any(include => FormatPlanner.IsIncluded(path, include)), cancellationToken),
 		};
 
-		// A whole check reads the solution whole, and a run with no changed source formats no project, so neither needs the projects' files.
-		bool readsProjects = (options.Since is not null || !options.Check) && (options.All || changed.Any(FormatPlanner.IsSource));
+		if (!includes.IsEmpty)
+			selected = FormatPlanner.CollectIncluded(selected, includes);
+
+		// A whole check reads the solution whole, and a run with no selected source formats no project, so neither needs the projects' files.
+		bool readsProjects = options.IsWhole ? !options.Check : selected.Any(FormatPlanner.IsSource);
 		ImmutableArray<CompiledFile> compiled = readsProjects ? CompileItems.Collect(root, solution, cancellationToken) : [];
-		ImmutableArray<string> inScope = FormatPlanner.CollectChangedFilesInScope(solution, changed, compiled);
+		ImmutableArray<string> inScope = FormatPlanner.CollectInScopeFiles(solution, selected, compiled);
 
 		return new FormatFacts(
 			Solution: solution,
 			HasMarkup: manifest.HasMarkup,
-			ChangedFiles: inScope,
-			SkippedSources: FormatPlanner.CollectSkippedSources(changed, inScope),
+			SelectedFiles: selected,
+			InScopeFiles: inScope,
+			SkippedSources: FormatPlanner.CollectSkippedSources(selected, inScope),
 			CompiledFiles: compiled
-		)
-		{
-			ScopedFiles = options.All || (options.Check && options.Since is null) ? default : changed,
-		};
+		);
 	}
 
-	/// <summary>Names the first few sources a default run leaves out, so a run that formats none says why.</summary>
-	private static string DescribeSkippedSources(ImmutableArray<string> skipped)
+	private ImmutableArray<string> ResolveIncludes(ImmutableArray<string> includes, string root) =>
+		[.. includes.Select(include => ResolveInclude(include, root)).Distinct(PathComparison.Comparer)];
+
+	/// <summary>Writes an include relative to the root, or refuses it as missing, outside or a link.</summary>
+	/// <remarks>
+	/// A path resolves from the working directory, as the solution's path does, and the root is written <c>.</c>.
+	/// </remarks>
+	private string ResolveInclude(string include, string root)
+	{
+		string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(include, workingDirectory));
+
+		if (!Path.Exists(fullPath))
+			throw new FormatRunException($"the included path '{include}' does not exist.");
+
+		string relative = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
+
+		// A run writes and reports no file outside the repository, so an include there could select nothing.
+		if (RelativePathScope.LeavesDirectory(relative))
+			throw new FormatRunException($"the included path '{include}' lies outside the git repository at '{root}'.");
+
+		// Git lists a link as one entry and never what lies below it, so an include through a link would select nothing.
+		if (FindLink(root, relative) is not { } link)
+			return relative;
+
+		if (link == relative)
+		{
+			string target = Directory.Exists(fullPath) ? "directory" : "file";
+			throw new FormatRunException($"the included path '{include}' is a link, which a run never follows. Name the {target} it points to.");
+		}
+
+		throw new FormatRunException(
+			$"the included path '{include}' lies below the link '{link}', which a run never follows. Name the directory it points to."
+		);
+	}
+
+	/// <summary>Finds the first path below the root, down to the include, that is a link.</summary>
+	/// <remarks>
+	/// The root itself is not read, as a run may reach the repository through a link.
+	/// </remarks>
+	private static string? FindLink(string root, string relative)
+	{
+		if (relative == ".")
+			return null;
+
+		string[] segments = relative.Split('/');
+
+		for (int count = 1; count <= segments.Length; count++)
+		{
+			string path = string.Join('/', segments[..count]);
+			string fullPath = Path.Combine(root, path);
+
+			FileSystemInfo entry = Directory.Exists(fullPath) ? new DirectoryInfo(fullPath) : new FileInfo(fullPath);
+
+			if (entry.LinkTarget is not null)
+				return path;
+		}
+
+		return null;
+	}
+
+	/// <summary>Names the first few selected sources a run leaves out, so a run that formats none says why.</summary>
+	private static string DescribeSkippedSources(ImmutableArray<string> skipped, FormatOptions options)
 	{
 		string names = string.Join(", ", skipped.Take(MaxNamedSkippedSources).Select(static name => ToolHost.EscapeNonPrintingCharacters(name)));
 		string more = skipped.Length > MaxNamedSkippedSources ? $" and {skipped.Length - MaxNamedSkippedSources} more" : string.Empty;
+		string kind = options.ReadsChanges ? "changed" : "included";
 
-		return $"Skipped {skipped.Length} changed source(s) outside the solution's directory that no project compiles: {names}{more}.";
+		return $"Skipped {skipped.Length} {kind} source(s) outside the solution's directory that no project compiles: {names}{more}.";
 	}
 
 	/// <summary>
@@ -277,7 +350,9 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 		};
 	}
 
-	/// <summary>Writes the run that fixes a check, with the layout and the path of the run that was checked.</summary>
+	/// <summary>
+	/// Writes the run that fixes a check, with the includes, the layout and the path of the run that was checked.
+	/// </summary>
 	private static string BuildWriteCommand(FormatOptions options)
 	{
 		string layout = options.Layout is { } named ? $" --layout {named.ToString().ToLowerInvariant()}" : string.Empty;
@@ -289,7 +364,14 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 
 		string scope = options.Since is { } since ? $"--since {BuildShownArgument(since)}" : "--all";
 
-		return $"stanza-format {scope}{layout}{path}";
+		// An include that starts with a dash is read only after an equals sign, as any other option's value is.
+		string includes = string.Concat(
+			options.Includes.Select(static include =>
+				include.StartsWith('-') ? $" {BuildShownArgument($"--include={include}")}" : $" --include {BuildShownArgument(include)}"
+			)
+		);
+
+		return $"stanza-format {scope}{includes}{layout}{path}";
 	}
 
 	private static string BuildShownArgument(string argument) =>

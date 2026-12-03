@@ -1,0 +1,399 @@
+{
+  "format": 1,
+  "keys": [
+    "assertion-roots",
+    "declaration-shapes",
+    "disable",
+    "enable",
+    "exclude",
+    "formatter",
+    "guard-roots",
+    "level",
+    "max-loose-run-size",
+    "named-argument-ignore",
+    "named-argument-literals",
+    "named-argument-match",
+    "named-argument-methods",
+    "named-argument-min-arguments",
+    "named-argument-sources",
+    "receiver-comparison",
+    "receiver-roots",
+    "source-roots",
+    "subscription-roots"
+  ],
+  "options": {
+    "assertion-roots": {
+      "default": [
+        "assert*",
+        "expect",
+        "pytest.raises",
+        "pytest.warns",
+        "pytest.deprecated_call"
+      ],
+      "kind": "list"
+    },
+    "declaration-shapes": {
+      "choices": [
+        "merge",
+        "split"
+      ],
+      "default": "merge",
+      "kind": "word"
+    },
+    "formatter": {
+      "choices": [
+        "auto",
+        "ruff",
+        "black",
+        "none"
+      ],
+      "default": "auto",
+      "kind": "word"
+    },
+    "max-loose-run-size": {
+      "default": 3,
+      "kind": "number",
+      "max": 1000,
+      "min": 0
+    },
+    "named-argument-literals": {
+      "choices": [
+        "bool",
+        "keywords"
+      ],
+      "default": "keywords",
+      "kind": "word"
+    },
+    "named-argument-match": {
+      "choices": [
+        "allow",
+        "require"
+      ],
+      "default": "allow",
+      "kind": "word"
+    },
+    "named-argument-methods": {
+      "choices": [
+        "all",
+        "private",
+        "none"
+      ],
+      "default": "all",
+      "kind": "word"
+    },
+    "named-argument-min-arguments": {
+      "default": 4,
+      "kind": "number",
+      "max": 1000,
+      "min": 0
+    },
+    "named-argument-sources": {
+      "choices": [
+        "project",
+        "stdlib",
+        "installed"
+      ],
+      "default": [
+        "project",
+        "stdlib",
+        "installed"
+      ],
+      "kind": "words"
+    },
+    "receiver-comparison": {
+      "choices": [
+        "root",
+        "path"
+      ],
+      "default": "root",
+      "kind": "word"
+    },
+    "subscription-roots": {
+      "default": [
+        "connect",
+        "disconnect",
+        "subscribe",
+        "unsubscribe",
+        "add_listener",
+        "remove_listener",
+        "add_done_callback"
+      ],
+      "kind": "list"
+    }
+  },
+  "rules": [
+    {
+      "code": "ZA3001",
+      "level": "moderate",
+      "name": "separate-multi-line-constructs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3002",
+      "level": "moderate",
+      "name": "separate-declaration-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3003",
+      "level": "strong",
+      "name": "separate-same-type-declaration-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3004",
+      "level": "moderate",
+      "name": "separate-invocation-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3005",
+      "level": "moderate",
+      "name": "separate-assertion-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3006",
+      "level": "strong",
+      "name": "separate-await-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3007",
+      "level": "strong",
+      "name": "separate-yield-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3008",
+      "level": "strong",
+      "name": "separate-subscription-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3009",
+      "level": "strong",
+      "name": "separate-assignment-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3010",
+      "level": "opt-in",
+      "name": "separate-receiver-groups",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3011",
+      "level": "strong",
+      "name": "separate-guard-clauses",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3012",
+      "level": "opt-in",
+      "name": "separate-checked-stanzas",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3013",
+      "level": "strong",
+      "name": "separate-jump-statements",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3014",
+      "level": "strong",
+      "name": "separate-base-call",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3016",
+      "level": "strong",
+      "name": "separate-commented-siblings",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3017",
+      "level": "moderate",
+      "name": "separate-member-groups",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3019",
+      "level": "minimal",
+      "name": "separate-import-section",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3021",
+      "level": "minimal",
+      "name": "separate-file-header",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3052",
+      "level": "strong",
+      "name": "gather-loose-statements",
+      "opposite": null,
+      "role": "gather"
+    },
+    {
+      "code": "ZA3053",
+      "level": "strong",
+      "name": "gather-loose-members",
+      "opposite": null,
+      "role": "gather"
+    },
+    {
+      "code": "ZA3054",
+      "level": "moderate",
+      "name": "keep-two-units-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3055",
+      "level": "opt-in",
+      "name": "keep-statement-runs-together",
+      "opposite": null,
+      "role": "keep-run"
+    },
+    {
+      "code": "ZA3056",
+      "level": "opt-in",
+      "name": "keep-member-runs-together",
+      "opposite": null,
+      "role": "keep-run"
+    },
+    {
+      "code": "ZA3057",
+      "level": "opt-in",
+      "name": "keep-guard-clauses-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3058",
+      "level": "opt-in",
+      "name": "keep-guard-with-binding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3059",
+      "level": "opt-in",
+      "name": "keep-jump-with-binding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3060",
+      "level": "opt-in",
+      "name": "keep-assertion-with-binding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3061",
+      "level": "opt-in",
+      "name": "keep-dependent-bindings-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3062",
+      "level": "opt-in",
+      "name": "keep-initialization-with-calls",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3063",
+      "level": "opt-in",
+      "name": "keep-accumulator-with-loop",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3064",
+      "level": "opt-in",
+      "name": "keep-receiver-groups-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3111",
+      "level": "moderate",
+      "name": "separate-multi-line-cases",
+      "opposite": "ZA3112",
+      "role": "separate"
+    },
+    {
+      "code": "ZA3112",
+      "level": "opt-in",
+      "name": "keep-multi-line-cases-together",
+      "opposite": "ZA3111",
+      "role": "keep"
+    },
+    {
+      "code": "ZA3113",
+      "level": "minimal",
+      "name": "keep-single-line-cases-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3201",
+      "level": "opt-in",
+      "name": "separate-clause-keywords",
+      "opposite": "ZA3202",
+      "role": "separate"
+    },
+    {
+      "code": "ZA3202",
+      "level": "minimal",
+      "name": "keep-clause-keywords-adjacent",
+      "opposite": "ZA3201",
+      "role": "keep"
+    },
+    {
+      "code": "ZA3203",
+      "level": "minimal",
+      "name": "remove-block-padding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3501",
+      "level": "strong",
+      "name": "name-call-arguments",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3502",
+      "level": "strong",
+      "name": "name-literal-arguments",
+      "opposite": null,
+      "role": "separate"
+    }
+  ]
+}

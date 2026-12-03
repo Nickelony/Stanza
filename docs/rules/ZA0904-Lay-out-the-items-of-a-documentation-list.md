@@ -37,6 +37,8 @@ so its lines are not indented.
   an empty item such as `<item/>`, or text between two items.
 - A list in a top-level element that holds a `<code>` block, an `<include>` or an `<inheritdoc>` is left alone,
   as [`ZA0901`](https://github.com/Nickelony/Stanza/wiki/ZA0901-Lay-out-a-documentation-comment) keeps that element as written.
+- A comment that holds an attribute value spanning lines is left alone,
+  for the reason [Limitations](https://github.com/Nickelony/Stanza/wiki/Limitations) gives.
 - A list that shares a line with a sentence is left alone,
   and so is one with a blank line in an item too long for one line.
 - In a `/** */` comment, the list's lines take the star column of the comment's other lines,

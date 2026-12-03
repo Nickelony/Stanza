@@ -21,7 +21,7 @@ def close(order):
 ```
 
 - A guard is an `if` with no `else` whose body is a lone `return`, `raise`, `break` or `continue`.
-  An `assert` statement is a guard too, and so is a bare call of a helper that `guard-roots` lists.
+  An `assert` statement is a guard too, and so is a bare call of a helper that `guard-roots` lists, awaited or not.
 - Only the guards that open the block count, after the docstring of a function, so a guard below another statement gets no blank line from this rule.
 - A chain of guards stays together: the blank line goes below the last guard.
 - A comment directly above the statement below moves with it, so the blank line goes above the comment.
@@ -39,7 +39,7 @@ def close(order):
 
 A pattern is a shell-style glob that matches the dotted path of the callee or any name along it, as the [configuration page](../Configuration.md#patterns) says.
 Unlike the exact names of the C# and JS roots, it can match a family of helpers.
-[`ZA3010`](ZA3010-separate-base-call.md) reads the list too, to find where the guards before a base call end.
+[`ZA3014`](ZA3014-separate-base-call.md) reads the list too, to find where the guards before a base call end.
 
 ## C# counterpart
 

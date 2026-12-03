@@ -27,6 +27,13 @@ The [command reference](https://github.com/Nickelony/Stanza/wiki/Markup-command-
 - Write `./` for the working directory: `--exclude ./sub` skips `sub` there, `--exclude ./` skips every file,
   and `--exclude .` skips none, because no file is named `.`.
 
+## Names that differ in case
+
+- `*.xml` selects both of two files whose names differ in case alone,
+  because a glob [matches without regard to case](https://github.com/Nickelony/Stanza/wiki/Markup-command-reference#paths-and-globs).
+- A file that two arguments reach is read once. Two names that differ in case alone are one file in a directory that ignores case,
+  and two files in one that tells them apart, such as a Linux directory or a Windows directory marked case-sensitive.
+
 ## Names to exclude
 
 - A plain name such as `src` skips each file of that name, and each directory of that name below the working directory.

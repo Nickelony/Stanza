@@ -19,7 +19,13 @@
 		"blank lines"
 	],
 	"engines": {
-		"node": "^22.18.0 || ^24.0.0 || >=26.0.0"
+		"node": ">=20.19.0"
+	},
+	"devEngines": {
+		"runtime": {
+			"name": "node",
+			"version": "^22.18.0 || ^24.0.0 || >=26.0.0"
+		}
 	},
 	"exports": {
 		".": "./index.mjs",
@@ -51,6 +57,7 @@
 		"eslint": "^9.39.0",
 		"postcss": "^8.5.28",
 		"prettier": "^3.9.10",
-		"stylelint": "^17.16.0"
+		"stylelint": "^17.16.0",
+		"stylelint-order": "^8.1.3"
 	}
 }

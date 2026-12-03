@@ -11,6 +11,11 @@ namespace Nickelony.Stanza.Analyzers.Tests.Harness;
 
 internal static partial class RoslynTestHarness
 {
+	/// <summary>
+	/// The timeout of a run-rule matrix, in milliseconds, which outlasts TestTimeout under load.
+	/// </summary>
+	internal const int RunRuleMatrixTimeout = 600_000;
+
 	/// <summary>Asserts that every state of the toggled rules settles on one text.</summary>
 	// The states between all off and all on run one line ending, which keeps a large matrix affordable.
 	// The inspect callback runs first in each state, for the checks that only some matrices make.

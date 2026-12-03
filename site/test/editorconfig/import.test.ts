@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { findConflicts } from '../../src/editorconfig/conflicts.ts';
-import { importEditorConfig, listedNotes, maxImportLength, maxListedNotes, refusal, sizeRefusal, summarize } from '../../src/editorconfig/import.ts';
+import {
+	braceLimits,
+	expandBraces,
+	importEditorConfig,
+	listedNotes,
+	maxImportLength,
+	maxListedNotes,
+	refusal,
+	sizeRefusal,
+	summarize,
+} from '../../src/editorconfig/import.ts';
 import { changedCount, emptyConfig, isRuleChanged, type Config } from '../../src/state/config.ts';
 import { generateEditorConfig } from '../../src/writers/editorconfig.ts';
 import { catalog, markupConfig, option, realCatalog, realMarkup, rule } from '../fixtures.ts';
@@ -9,7 +19,7 @@ import { catalog, markupConfig, option, realCatalog, realMarkup, rule } from '..
 const small = catalog(
 	[
 		rule('ZA0002'),
-		rule('ZA0014', { tier: 'suggestion', onByDefault: false }),
+		rule('ZA0018', { tier: 'suggestion', onByDefault: false }),
 		rule('ZA2001', { onByDefault: false, markupOnByDefault: true, readByMarkup: true }),
 	],
 
@@ -26,13 +36,13 @@ const read = (text: string, current: Config = emptyConfig()) => importEditorConf
 describe('an imported .editorconfig', () => {
 	it('fills in the rules and options of a C# section', () => {
 		const result = read(
-			['[*.cs]', 'dotnet_diagnostic.ZA0014.severity = warning', 'dotnet_diagnostic.ZA0002.severity = none', 'stanza_max_line_length = 120', ''].join(
+			['[*.cs]', 'dotnet_diagnostic.ZA0018.severity = warning', 'dotnet_diagnostic.ZA0002.severity = none', 'stanza_max_line_length = 120', ''].join(
 				'\n',
 			),
 		);
 
 		expect(result.refused).toBeNull();
-		expect(result.config.rules).toEqual({ ZA0014: 'warning', ZA0002: 'none' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning', ZA0002: 'none' });
 		expect(result.config.options).toEqual({ stanza_max_line_length: '120' });
 		expect(result.skipped).toEqual([]);
 		expect(result.rules).toBe(2);
@@ -40,7 +50,7 @@ describe('an imported .editorconfig', () => {
 	});
 
 	it('leaves a rule set to default at its default', () => {
-		expect(read('[*.cs]\ndotnet_diagnostic.ZA0014.severity = default\n').config.rules).toEqual({});
+		expect(read('[*.cs]\ndotnet_diagnostic.ZA0018.severity = default\n').config.rules).toEqual({});
 	});
 
 	it('leaves an option at the value its page gives as the default', () => {
@@ -48,37 +58,37 @@ describe('an imported .editorconfig', () => {
 	});
 
 	it('reads the keys without regard to case, as an .editorconfig does', () => {
-		const result = read('[*.CS]\nDOTNET_DIAGNOSTIC.za0014.SEVERITY = Warning\nSTANZA_MAX_LINE_LENGTH = 90\n');
+		const result = read('[*.CS]\nDOTNET_DIAGNOSTIC.za0018.SEVERITY = Warning\nSTANZA_MAX_LINE_LENGTH = 90\n');
 
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.config.options).toEqual({ stanza_max_line_length: '90' });
 	});
 
 	it('cuts a trailing # comment from an option and from a severity', () => {
-		const result = read('[*.cs]\nstanza_max_line_length = 120 # same as csharpier\ndotnet_diagnostic.ZA0014.severity = warning # team\n');
+		const result = read('[*.cs]\nstanza_max_line_length = 120 # same as csharpier\ndotnet_diagnostic.ZA0018.severity = warning # team\n');
 
 		expect(result.config.options).toEqual({ stanza_max_line_length: '120' });
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.skipped).toEqual([]);
 	});
 
 	it('cuts a trailing ; comment from an option and from a severity', () => {
-		const result = read('[*.cs]\nstanza_max_line_length = 120 ; same as csharpier\ndotnet_diagnostic.ZA0014.severity = warning ; team\n');
+		const result = read('[*.cs]\nstanza_max_line_length = 120 ; same as csharpier\ndotnet_diagnostic.ZA0018.severity = warning ; team\n');
 
 		expect(result.config.options).toEqual({ stanza_max_line_length: '120' });
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.skipped).toEqual([]);
 	});
 
 	it('cuts a comment from a section header', () => {
-		expect(read('[*.cs] # C# files\ndotnet_diagnostic.ZA0014.severity = warning\n').config.rules).toEqual({ ZA0014: 'warning' });
+		expect(read('[*.cs] # C# files\ndotnet_diagnostic.ZA0018.severity = warning\n').config.rules).toEqual({ ZA0018: 'warning' });
 	});
 
 	it('reads a colon as the separator of a key and its value, as stanza-markup does', () => {
-		const result = read('[*.cs]\nstanza_max_line_length: 120\ndotnet_diagnostic.ZA0014.severity : warning\n');
+		const result = read('[*.cs]\nstanza_max_line_length: 120\ndotnet_diagnostic.ZA0018.severity : warning\n');
 
 		expect(result.config.options).toEqual({ stanza_max_line_length: '120' });
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.skipped).toEqual([]);
 	});
 
@@ -90,32 +100,32 @@ describe('an imported .editorconfig', () => {
 	});
 
 	it('reads a refactoring severity as silent, which Roslyn treats as another name for it', () => {
-		const result = read('[*.cs]\ndotnet_diagnostic.ZA0014.severity = refactoring\ndotnet_diagnostic.ZA0002.severity = Refactoring\n');
+		const result = read('[*.cs]\ndotnet_diagnostic.ZA0018.severity = refactoring\ndotnet_diagnostic.ZA0002.severity = Refactoring\n');
 
-		expect(result.config.rules).toEqual({ ZA0014: 'silent', ZA0002: 'silent' });
+		expect(result.config.rules).toEqual({ ZA0018: 'silent', ZA0002: 'silent' });
 		expect(result.skipped).toEqual([]);
 	});
 
 	it('lets a later line win over an earlier one', () => {
-		const result = read('[*.cs]\ndotnet_diagnostic.ZA0014.severity = warning\n[*.cs]\ndotnet_diagnostic.ZA0014.severity = error\n');
-		expect(result.config.rules).toEqual({ ZA0014: 'error' });
+		const result = read('[*.cs]\ndotnet_diagnostic.ZA0018.severity = warning\n[*.cs]\ndotnet_diagnostic.ZA0018.severity = error\n');
+		expect(result.config.rules).toEqual({ ZA0018: 'error' });
 	});
 
 	it('reads a file with a byte order mark, CRLF and old Mac line ends, and blanks', () => {
-		const text = '﻿# a comment\r\n\r\n; another\r\n[*.cs]\r\ndotnet_diagnostic.ZA0014.severity = warning\rstanza_max_line_length=90\r\n';
+		const text = '﻿# a comment\r\n\r\n; another\r\n[*.cs]\r\ndotnet_diagnostic.ZA0018.severity = warning\rstanza_max_line_length=90\r\n';
 		const result = read(text);
 
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.config.options).toEqual({ stanza_max_line_length: '90' });
 		expect(result.skipped).toEqual([]);
 	});
 
 	it('reads the lines above the first section, which a .globalconfig puts them in', () => {
-		expect(read('is_global = true\ndotnet_diagnostic.ZA0014.severity = warning\n').config.rules).toEqual({ ZA0014: 'warning' });
+		expect(read('is_global = true\ndotnet_diagnostic.ZA0018.severity = warning\n').config.rules).toEqual({ ZA0018: 'warning' });
 	});
 
 	it.each(['[*]', '[*.cs]', '[*.{cs,vb}]', '[**.cs]', '[**/*.cs]', '[*.{vb, cs}]'])('reads the section %s, which matches C# files', (header) => {
-		expect(read(`${header}\ndotnet_diagnostic.ZA0014.severity = warning\n`).config.rules).toEqual({ ZA0014: 'warning' });
+		expect(read(`${header}\ndotnet_diagnostic.ZA0018.severity = warning\n`).config.rules).toEqual({ ZA0018: 'warning' });
 	});
 
 	it('reads a markup section and takes the markup keys from it', () => {
@@ -154,17 +164,67 @@ describe('an imported .editorconfig', () => {
 	});
 
 	it('writes the markup section only when the file has one', () => {
-		expect(read('[*.cs]\ndotnet_diagnostic.ZA0014.severity = warning\n').config.markupSection).toBe(false);
+		expect(read('[*.cs]\ndotnet_diagnostic.ZA0018.severity = warning\n').config.markupSection).toBe(false);
 		expect(read('[*.xml]\nstanza_markup_enabled = false\n').config.markupSection).toBe(true);
+	});
+
+	describe('a section that matches the C# files and the markup files', () => {
+		it.each(['[*]', '[*.{cs,xml}]', '[*.xml]', '[**/*.{xml, csproj}]'])('keeps a markup key of %s, and writes it back', (header) => {
+			const result = read(`${header}\nstanza_markup_enabled = false\n`);
+
+			expect(result.config.options).toEqual({ stanza_markup_enabled: 'false' });
+			expect(result.config.markupSection).toBe(true);
+			expect(result.skipped).toEqual([]);
+			expect(generateEditorConfig(small, result.config)).toContain('stanza_markup_enabled = false');
+		});
+
+		it.each(['[*]', '[*.{cs,xml}]'])('gives a rule of %s to both tools', (header) => {
+			const result = read(`${header}\ndotnet_diagnostic.ZA2001.severity = none\n`);
+
+			expect(result.config.rules).toEqual({ ZA2001: 'none' });
+			expect(result.config.markupSection).toBe(true);
+			expect(generateEditorConfig(small, result.config).split('[*.{xml,csproj}]')[1]).toContain('dotnet_diagnostic.ZA2001.severity = none');
+		});
+
+		it('leaves the markup section off for a file whose shared section holds only what the analyzer reads', () => {
+			const result = read('[*]\ndotnet_diagnostic.ZA0018.severity = warning\n');
+
+			expect(result.config.rules).toEqual({ ZA0018: 'warning' });
+			expect(result.config.markupSection).toBe(false);
+		});
+
+		it('keeps the C# value where a later C# section differs, and says the markup value differs for a key the tool reads', () => {
+			const result = read('[*]\ndotnet_diagnostic.ZA2001.severity = warning\n[*.cs]\ndotnet_diagnostic.ZA2001.severity = error\n');
+
+			expect(result.config.rules).toEqual({ ZA2001: 'error' });
+			expect(result.skipped.map((note) => note.line)).toEqual([2]);
+			expect(result.skipped[0]!.reason).toMatch(/differs/);
+		});
+
+		it('says nothing of a markup value for a rule the tool does not read', () => {
+			const result = read('[*]\ndotnet_diagnostic.ZA0018.severity = warning\n[*.cs]\ndotnet_diagnostic.ZA0018.severity = error\n');
+
+			expect(result.config.rules).toEqual({ ZA0018: 'error' });
+			expect(result.skipped).toEqual([]);
+		});
+
+		it('gives the file back as it wrote it, for a markup key a shared section holds', () => {
+			const config: Config = { ...emptyConfig(), options: { stanza_markup_enabled: 'false' } };
+			const text = generateEditorConfig(small, config).replace('[*.{xml,csproj}]', '[*]');
+			const back = importEditorConfig(small, text, emptyConfig());
+
+			expect(back.config.options).toEqual(config.options);
+			expect(back.config.markupSection).toBe(true);
+		});
 	});
 
 	it('keeps the choices of the page that no file holds', () => {
 		const current: Config = { ...emptyConfig(), everySetting: true, formatter: 'csharpier', rules: { ZA0002: 'none' } };
-		const result = read('[*.cs]\ndotnet_diagnostic.ZA0014.severity = warning\n', current);
+		const result = read('[*.cs]\ndotnet_diagnostic.ZA0018.severity = warning\n', current);
 
 		expect(result.config.everySetting).toBe(true);
 		expect(result.config.formatter).toBe('csharpier');
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 	});
 
 	describe('against a level', () => {
@@ -181,16 +241,16 @@ describe('an imported .editorconfig', () => {
 			const text = [
 				'[*.cs]',
 				'dotnet_diagnostic.ZA0003.severity = warning',
-				'dotnet_diagnostic.ZA0054.severity = none',
-				'dotnet_diagnostic.ZA0014.severity = error',
+				'dotnet_diagnostic.ZA0055.severity = none',
+				'dotnet_diagnostic.ZA0018.severity = error',
 				'dotnet_diagnostic.ZA0001.severity = suggestion',
 				'',
 			].join('\n');
 
 			const result = importEditorConfig(realCatalog, text, strong);
 
-			// ZA0003 is strong, so warning is its state; ZA0054 is opt-in, so none is its state; the other two differ.
-			expect(result.config.rules).toEqual({ ZA0014: 'error', ZA0001: 'suggestion' });
+			// ZA0003 is strong, so warning is its state; ZA0055 is opt-in, so none is its state; the other two differ.
+			expect(result.config.rules).toEqual({ ZA0018: 'error', ZA0001: 'suggestion' });
 			expect(result.rules).toBe(2);
 			expect(result.skipped).toEqual([]);
 		});
@@ -219,7 +279,7 @@ describe('an imported .editorconfig', () => {
 
 	it('does not change the configuration it was given', () => {
 		const current = emptyConfig();
-		read('[*.cs]\ndotnet_diagnostic.ZA0014.severity = warning\n', current);
+		read('[*.cs]\ndotnet_diagnostic.ZA0018.severity = warning\n', current);
 
 		expect(current).toEqual(emptyConfig());
 	});
@@ -236,9 +296,9 @@ describe('an imported .editorconfig', () => {
 
 describe('an import that skips', () => {
 	it('names an unknown rule and an unknown key with their lines', () => {
-		const result = read('[*.cs]\ndotnet_diagnostic.ZA9999.severity = warning\nstanza_wide = 3\ndotnet_diagnostic.ZA0014.severity = warning\n');
+		const result = read('[*.cs]\ndotnet_diagnostic.ZA9999.severity = warning\nstanza_wide = 3\ndotnet_diagnostic.ZA0018.severity = warning\n');
 
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.skipped.map((note) => note.line)).toEqual([2, 3]);
 		expect(result.skipped[0]!.reason).toMatch(/no rule/i);
 		expect(result.skipped[1]!.reason).toMatch(/no option/i);
@@ -248,11 +308,11 @@ describe('an import that skips', () => {
 		'names the severity "%s", which an .editorconfig does not give a rule',
 
 		(value) => {
-			const result = read(`[*.cs]\ndotnet_diagnostic.ZA0014.severity = ${value}\n`);
+			const result = read(`[*.cs]\ndotnet_diagnostic.ZA0018.severity = ${value}\n`);
 
 			expect(result.config.rules).toEqual({});
 			expect(result.skipped).toHaveLength(1);
-			expect(result.skipped[0]).toMatchObject({ line: 2, text: `dotnet_diagnostic.ZA0014.severity = ${value}`.trimEnd() });
+			expect(result.skipped[0]).toMatchObject({ line: 2, text: `dotnet_diagnostic.ZA0018.severity = ${value}`.trimEnd() });
 		},
 	);
 
@@ -265,35 +325,71 @@ describe('an import that skips', () => {
 	});
 
 	it('names a line that is no setting, and a header it cannot read', () => {
-		const result = read('[*.cs]\nthis is not a setting\n= value\nstanza_max_line_length\n[unclosed\ndotnet_diagnostic.ZA0014.severity = warning\n');
+		const result = read('[*.cs]\nthis is not a setting\n= value\nstanza_max_line_length\n[unclosed\ndotnet_diagnostic.ZA0018.severity = warning\n');
 
 		expect(result.skipped.map((note) => note.line)).toEqual([2, 3, 4, 5]);
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 	});
 
 	it('skips a section scoped to a path or to other files, and names each Stanza line in it by one note', () => {
 		const result = read(
 			[
 				'[tests/**/*.cs]',
-				'dotnet_diagnostic.ZA0014.severity = none',
+				'dotnet_diagnostic.ZA0018.severity = none',
 				'stanza_max_line_length = 200',
 				'[*.json]',
 				'dotnet_diagnostic.ZA0002.severity = none',
 				'[*.cs]',
-				'dotnet_diagnostic.ZA0014.severity = warning',
+				'dotnet_diagnostic.ZA0018.severity = warning',
 				'',
 			].join('\n'),
 		);
 
-		expect(result.config.rules).toEqual({ ZA0014: 'warning' });
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.config.options).toEqual({});
 		expect(result.skipped.map((note) => note.line)).toEqual([1, 4]);
 		expect(result.skipped[0]!.reason).toContain('2 Stanza lines');
 		expect(result.skipped[1]!.reason).toContain('1 Stanza line');
 	});
 
+	it('says a rule of the C# files is not read in a section of markup files only', () => {
+		const result = read('[*.xml]\ndotnet_diagnostic.ZA0018.severity = warning\ndotnet_diagnostic.ZA2001.severity = none\n');
+
+		expect(result.config.rules).toEqual({ ZA2001: 'none' });
+
+		expect(result.skipped.map((note) => [note.line, note.reason])).toEqual([
+			[2, 'ZA0018 is a rule for C# files, but this section covers only markup files, which it does not judge.'],
+		]);
+	});
+
+	it('says a C# rule in the section of the markup files is not judged there, on the page that has it', () => {
+		const result = importEditorConfig(realCatalog, '[*.xml]\ndotnet_diagnostic.ZA0018.severity = warning\n', emptyConfig());
+
+		expect(result.config.rules).toEqual({});
+		expect(result.skipped.map((note) => [note.line, note.text])).toEqual([[2, 'dotnet_diagnostic.ZA0018.severity = warning']]);
+		expect(result.skipped[0]!.reason).toMatch(/covers only markup files/);
+	});
+
+	it('says an option of the C# files is not read in a section of markup files only, and keeps one both tools read', () => {
+		const result = read('[*.xml]\nstanza_named_argument_match = require\nstanza_max_line_length = 120\n');
+
+		expect(result.config.options).toEqual({ stanza_max_line_length: '120' });
+
+		expect(result.skipped.map((note) => [note.line, note.reason])).toEqual([
+			[2, 'stanza_named_argument_match is an option for C# files, but this section covers only markup files, which do not read it.'],
+		]);
+	});
+
+	it('reads the same lines in a section that also covers C# files', () => {
+		const result = read('[*]\ndotnet_diagnostic.ZA0018.severity = warning\nstanza_named_argument_match = require\n');
+
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
+		expect(result.config.options).toEqual({ stanza_named_argument_match: 'require' });
+		expect(result.skipped).toEqual([]);
+	});
+
 	it('says nothing about a section it skips that holds no Stanza line', () => {
-		const result = read('[tests/**/*.cs]\nindent_style = tab\n[*.cs]\ndotnet_diagnostic.ZA0014.severity = warning\n');
+		const result = read('[tests/**/*.cs]\nindent_style = tab\n[*.cs]\ndotnet_diagnostic.ZA0018.severity = warning\n');
 
 		expect(result.skipped).toEqual([]);
 		expect(result.ignored).toBe(1);
@@ -340,11 +436,17 @@ describe('an import that cannot be read', () => {
 	});
 
 	it('survives text of every shape without throwing', () => {
+		// Mulberry32: a 32-bit generator whose products stay in range, so the low bits it picks from are not a short cycle.
 		let seed = 12345;
 
 		const next = (limit: number): number => {
-			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-			return seed % limit;
+			seed = (seed + 0x6d2b79f5) | 0;
+
+			let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+
+			mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+
+			return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 0x100000000) * limit);
 		};
 
 		const pieces = [
@@ -361,7 +463,7 @@ describe('an import that cannot be read', () => {
 			'#',
 			';',
 			'dotnet_diagnostic.',
-			'ZA0014',
+			'ZA0018',
 			'.severity',
 			'stanza_max_line_length',
 			'warning',
@@ -380,15 +482,62 @@ describe('an import that cannot be read', () => {
 			'"',
 		];
 
+		const reached = new Set<string>();
+
 		for (let round = 0; round < 400; round++) {
 			let text = '';
 
 			for (let piece = next(40); piece > 0; piece--) {
-				text += pieces[next(pieces.length)];
+				const chosen = pieces[next(pieces.length)]!;
+
+				reached.add(chosen);
+				text += chosen;
 			}
 
 			expect(() => importEditorConfig(small, text, emptyConfig()), JSON.stringify(text)).not.toThrow();
 		}
+
+		// A generator that never picks a piece tests nothing about it.
+		expect(pieces.filter((piece) => !reached.has(piece))).toEqual([]);
+	});
+
+	it('survives a header of thousands of alternatives and a nest of braces, which would spread an unbounded list', () => {
+		const wide = `[{${'a,'.repeat(16000)}b}${'x'.repeat(40000)}]\ndotnet_diagnostic.ZA0018.severity = warning\n`;
+		const nested = `[{{${'a,'.repeat(150000)}b},c}]\ndotnet_diagnostic.ZA0018.severity = warning\n`;
+
+		for (const text of [wide, nested]) {
+			const result = read(text);
+
+			expect(result.refused).toBeNull();
+			expect(result.config.rules).toEqual({});
+			expect(result.skipped).toHaveLength(1);
+			expect(result.skipped[0]!.reason).toMatch(/more than 64 alternatives or 4096 characters/);
+			expect(result.skipped[0]!.reason).toContain('1 Stanza line');
+			expect(result.skipped[0]!.reason).not.toMatch(/not a section/i);
+		}
+	});
+
+	it('gives the header of a section that is too large its own reason, and the other section its old one', () => {
+		const alternatives = Array.from({ length: 64 }, (_, index) => `a${index}`).join(',');
+
+		const file = [
+			`[{${alternatives},*.cs}]`,
+			'stanza_max_line_length = 120',
+			'stanza_max_line_length = 130',
+			'[*.json]',
+			'stanza_max_line_length = 140',
+			'',
+		];
+
+		const result = read(file.join('\n'));
+
+		expect(result.skipped.map((note) => note.line)).toEqual([1, 4]);
+
+		expect(result.skipped[0]!.reason).toBe(
+			'Its header needs more than 64 alternatives or 4096 characters to expand, so its 2 Stanza lines are not read.',
+		);
+
+		expect(result.skipped[1]!.reason).toMatch(/^Not a section for all C# files or the markup files/);
 	});
 
 	it('survives a value that is not a string, as a script that calls it with the wrong thing would pass', () => {
@@ -399,9 +548,80 @@ describe('an import that cannot be read', () => {
 	});
 });
 
+describe('the expansion of the braces of a section header', () => {
+	it('splits every group into its alternatives', () => {
+		expect(expandBraces('*.{cs, vb}')!.sort()).toEqual(['*.cs', '*.vb']);
+		expect(expandBraces('{a,b}.{c,d}')!.sort()).toEqual(['a.c', 'a.d', 'b.c', 'b.d']);
+		expect(expandBraces('{a,{b,c}}')!.sort()).toEqual(['a', 'b', 'c']);
+		expect(expandBraces('*.{cs}')).toEqual(['*.{cs}']);
+		expect(expandBraces('*.{cs,vb')).toEqual(['*.{cs,vb']);
+	});
+
+	it('refuses a glob that needs more alternatives than the limit, having built at most the limit', () => {
+		const budget = { ...braceLimits };
+
+		expect(expandBraces(`{${'a,'.repeat(braceLimits.alternatives)}b}`, budget)).toBeNull();
+		expect(budget.alternatives).toBeGreaterThanOrEqual(-1);
+		expect(budget.characters).toBeGreaterThanOrEqual(0);
+	});
+
+	it('refuses a glob whose first alternative is longer than the character limit before it builds any', () => {
+		const budget = { ...braceLimits };
+
+		expect(expandBraces(`{a,b}${'x'.repeat(braceLimits.characters)}`, budget)).toBeNull();
+		expect(budget.alternatives).toBe(braceLimits.alternatives - 1);
+	});
+
+	it('spends the budget on the alternatives of every group together', () => {
+		expect(expandBraces('{a,b}{c,d}{e,f}', { alternatives: 6, characters: 1000 })).toBeNull();
+		expect(expandBraces('{a,b}{c,d}{e,f}', { alternatives: 14, characters: 1000 })).toHaveLength(8);
+	});
+
+	it('does not throw on the input the review spread into a call', () => {
+		expect(() => expandBraces(`{{${'a,'.repeat(150000)}b},c}`)).not.toThrow();
+	});
+});
+
+describe('the expansion of a brace around a character class', () => {
+	it('keeps a comma in a class inside its alternative', () => {
+		expect(expandBraces('*.{c[,]s,xml}')!.sort()).toEqual(['*.c[,]s', '*.xml']);
+		expect(expandBraces('{[,],b}')!.sort()).toEqual(['[,]', 'b']);
+	});
+
+	it('keeps a brace in a class as a literal, the way the glob matcher of stanza-markup does', () => {
+		expect(expandBraces('{[}],b}')!.sort()).toEqual(['[}]', 'b']);
+		expect(expandBraces('{[{],b}.xml')!.sort()).toEqual(['[{].xml', 'b.xml']);
+	});
+
+	it('reads an unclosed bracket and an empty class as plain characters, which split as before', () => {
+		expect(expandBraces('{[,b}')!.sort()).toEqual(['[', 'b']);
+		expect(expandBraces('{[],b}')!.sort()).toEqual(['[]', 'b']);
+		expect(expandBraces('{[]],b}')!.sort()).toEqual(['[]]', 'b']);
+	});
+
+	it('does not close the brace with a bracket that closes after it', () => {
+		expect(expandBraces('{a,[b}]')).toEqual(['{a,[b}]']);
+	});
+
+	it('reads a comma in a class as part of the header, so a header that splits into `*.cs` only there is no C# section', () => {
+		const result = read('[{x[,*.cs,]y}]\nstanza_max_line_length = 120\n');
+
+		expect(result.config.options).toEqual({});
+		expect(result.skipped).toHaveLength(1);
+		expect(result.skipped[0]!.reason).toMatch(/^Not a section/);
+	});
+
+	it('reads the markup section of a header with a comma in a class as before', () => {
+		const result = read('[*.{c[,]s,xml}]\nstanza_markup_enabled = false\n');
+
+		expect(result.config.options).toEqual({ stanza_markup_enabled: 'false' });
+		expect(result.skipped).toEqual([]);
+	});
+});
+
 describe('the report of an import', () => {
 	it('says what was applied, skipped and left alone', () => {
-		const result = read('[*.cs]\ndotnet_diagnostic.ZA0014.severity = warning\nstanza_wide = 1\nindent_style = tab\nroot = true\n');
+		const result = read('[*.cs]\ndotnet_diagnostic.ZA0018.severity = warning\nstanza_wide = 1\nindent_style = tab\nroot = true\n');
 
 		expect(summarize(result, '.editorconfig')).toBe(
 			"Imported 1 rule setting and 0 options from .editorconfig. 1 line skipped, listed below. 2 lines of other settings were not Stanza's and left alone.",
@@ -481,6 +701,34 @@ describe('an import of a key the tool has no default for', () => {
 		expect(readScoped('[*.xml]\nstanza_markup_scope = all\n').config.options).toEqual({ stanza_markup_scope: 'all' });
 	});
 
+	const headers = [['[*]'], ['[*.{cs,xml}]'], ['[*.cs]', 'stanza_markup_scope = all', '[*.xml]']];
+
+	it.each(headers)('reads the analyzer default as a change when the markup section holds it too, as in %j', (...header) => {
+		const result = readScoped([...header, 'stanza_markup_scope = all', ''].join('\n'));
+
+		expect(result.config.options).toEqual({ stanza_markup_scope: 'all' });
+		expect(result.options).toBe(1);
+
+		const text = generateEditorConfig(scoped, result.config);
+
+		expect(text).toContain('stanza_markup_scope = all');
+		expect(readScoped(text).config.options).toEqual({ stanza_markup_scope: 'all' });
+	});
+
+	it.each(headers)('gives the same answer on the real Markup page, as in %j', (...header) => {
+		const config = importEditorConfig(realMarkup, [...header, 'stanza_markup_scope = all', ''].join('\n'), markupConfig({})).config;
+
+		expect(config.options).toEqual({ stanza_markup_scope: 'all' });
+		expect(importEditorConfig(realMarkup, generateEditorConfig(realMarkup, config), markupConfig({})).config.options).toEqual(config.options);
+	});
+
+	it('keeps the value of the C# section where the markup section holds another', () => {
+		const result = readScoped('[*.cs]\nstanza_markup_scope = all\n[*.xml]\nstanza_markup_scope = containers\n');
+
+		expect(result.config.options).toEqual({});
+		expect(result.skipped).toHaveLength(1);
+	});
+
 	it('holds a key only the tool reads against the tool default wherever its line stands', () => {
 		expect(readScoped('[*.cs]\nstanza_markup_enabled = false\n').config.options).toEqual({ stanza_markup_enabled: 'false' });
 		expect(readScoped('[*.cs]\nstanza_markup_enabled = true\n').config.options).toEqual({});
@@ -490,12 +738,12 @@ describe('an import of a key the tool has no default for', () => {
 describe('an import of what the page wrote', () => {
 	const configs: Config[] = [
 		emptyConfig(),
-		{ ...emptyConfig(), rules: { ZA0002: 'none', ZA0014: 'suggestion', ZA2001: 'warning' }, options: { stanza_max_line_length: '120' } },
+		{ ...emptyConfig(), rules: { ZA0002: 'none', ZA0018: 'suggestion', ZA2001: 'warning' }, options: { stanza_max_line_length: '120' } },
 
 		{
 			...emptyConfig(),
 			markupSection: false,
-			rules: { ZA0014: 'silent' },
+			rules: { ZA0018: 'silent' },
 			options: { stanza_named_argument_match: 'require', stanza_assertion_roots: 'Verify, Assert' },
 		},
 
@@ -548,13 +796,13 @@ describe('an import of what the page wrote', () => {
 
 	it('reports the sections scoped to a path', () => {
 		const back = read(
-			['[*.cs]', 'dotnet_diagnostic.ZA0014.severity = warning', '', '[tests/**/*.cs]', 'dotnet_diagnostic.ZA0014.severity = none', ''].join('\n'),
+			['[*.cs]', 'dotnet_diagnostic.ZA0018.severity = warning', '', '[tests/**/*.cs]', 'dotnet_diagnostic.ZA0018.severity = none', ''].join('\n'),
 		);
 
 		expect(back.refused).toBeNull();
 		expect(back.rules).toBe(1);
 		expect(back.skipped.some((note) => note.text === '[tests/**/*.cs]')).toBe(true);
-		expect(back.config.rules['ZA0014']).toBeDefined();
+		expect(back.config.rules['ZA0018']).toBeDefined();
 	});
 
 	it('shows the conflicts of an imported file that enables both halves of two pairs and a rule CSharpier undoes', () => {

@@ -7,10 +7,11 @@ import importlib.machinery
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
-from nickelony_stanza import Config, fix, lint
+from nickelony_stanza import Config, Options, fix, lint
 from nickelony_stanza.analysis import module_index
 from nickelony_stanza.analysis.binding import (
     SOURCES,
@@ -26,6 +27,7 @@ from nickelony_stanza.analysis.binding import (
 )
 from nickelony_stanza.analysis.module_index import differs_only_in_call_names
 from nickelony_stanza.analysis.projects import Projects
+from tests.helpers import deny_reading
 from tests.test_binding import ALL, find_call, names, reason, resolve_in, write_tree
 
 EXTENSION = importlib.machinery.EXTENSION_SUFFIXES[0]
@@ -565,3 +567,89 @@ def test_a_project_past_the_scan_caps_refuses_every_call(
 
     assert reason(_dispatch(index, tmp_path / "main.py")) == Reason.SCAN_TOO_LARGE
     assert reason(resolve_in(index, tmp_path / "main.py", "f")) == Reason.SCAN_TOO_LARGE
+
+
+@pytest.mark.parametrize(("denied", "name"), [("directory", "hidden"), ("file", "shadow.py")])
+def test_a_project_scan_that_cannot_read_a_directory_or_a_file_refuses_every_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, denied: Literal["directory", "file"], name: str
+) -> None:
+    write_tree(
+        tmp_path,
+        {"pyproject.toml": "", "main.py": _CALLER + "def f(a, b): ...\nf(1, 2)\n", "hidden/shadow.py": _SHADOW},
+    )
+
+    assert reason(_dispatch(SourceIndex([tmp_path], installed=()), tmp_path / "main.py")) == Reason.NAME_REBOUND
+
+    deny_reading(monkeypatch, denied, name)
+    index = SourceIndex([tmp_path], installed=())
+
+    assert reason(_dispatch(index, tmp_path / "main.py")) == Reason.SCAN_INCOMPLETE
+    assert reason(resolve_in(index, tmp_path / "main.py", "f")) == Reason.SCAN_INCOMPLETE
+
+
+@pytest.mark.parametrize(("denied", "name"), [("directory", "hidden"), ("file", "hazard.py")])
+def test_a_fix_names_no_argument_when_the_project_scan_misses_a_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, denied: Literal["directory", "file"], name: str
+) -> None:
+    calls = "from dep import f\n\noutput = f(1, 2, 3, 4)\n"
+
+    write_tree(
+        tmp_path,
+        {
+            "pyproject.toml": "",
+            "dep.py": "def f(old, b, c, d):\n    return 1\n",
+            "calls.py": calls,
+            "hidden/hazard.py": "import dep\n\ndep.f = lambda *args, **kwargs: 0\n",
+        },
+    )
+
+    config = Config.create("none", enable=["ZA3501"], options=Options(source_roots=(str(tmp_path),)))
+
+    # The scan reads the module that rebinds the function, so the fix leaves the call alone.
+    assert fix(calls, config, path=tmp_path / "calls.py", projects=Projects([tmp_path])).text == calls
+
+    # A scan that cannot read that module might miss the rebinding, so the fix leaves the call alone too.
+    deny_reading(monkeypatch, denied, name)
+    result = fix(calls, config, path=tmp_path / "calls.py", projects=Projects([tmp_path]))
+
+    assert result.text == calls
+    assert result.passes == 0
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_each_call_of_the_public_api_reads_the_project_as_it_stands(tmp_path: Path, configured: bool) -> None:
+    calls = "from dep import f\n\noutput = f(1, 2, 3, 4)\n"
+    write_tree(tmp_path, {"pyproject.toml": "", "dep.py": "def f(old, b, c, d):\n    return 1\n", "calls.py": calls})
+
+    roots = (str(tmp_path),) if configured else ()
+    config = Config.create("none", enable=["ZA3501"], options=Options(source_roots=roots))
+    path = tmp_path / "calls.py"
+
+    # The first call reads the definition as it stands.
+    assert fix(calls, config, path=path).text == calls.replace("f(1, 2, 3, 4)", "f(old=1, b=2, c=3, d=4)")
+
+    # The next call reads the definition that a change wrote.
+    write_tree(tmp_path, {"dep.py": "def f(new, b, c, d):\n    return 1\n"})
+    assert fix(calls, config, path=path).text == calls.replace("f(1, 2, 3, 4)", "f(new=1, b=2, c=3, d=4)")
+
+    # The last call reads a module that rebinds the function, so it names no argument.
+    write_tree(tmp_path, {"hazard.py": "import dep\n\ndep.f = lambda *args, **kwargs: 0\n"})
+
+    assert fix(calls, config, path=path).text == calls
+    assert lint(calls, config, path=path) == []
+
+
+def test_the_search_of_sys_path_follows_the_working_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    (tmp_path / "one" / "pkg.zip").write_text("")
+    monkeypatch.setattr(sys, "path", ["pkg.zip"])
+
+    monkeypatch.chdir(tmp_path / "one")
+    first = SourceIndex([], installed=None)._archives
+
+    monkeypatch.chdir(tmp_path / "two")
+    second = SourceIndex([], installed=None)._archives
+
+    assert {path.name for path in first} == {"pkg.zip"}
+    assert not second

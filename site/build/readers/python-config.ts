@@ -1,111 +1,17 @@
 import type { Option, SourceSnippet } from '../../src/state/model.ts';
 
-import {
-	buildGuideOption,
-	listOfStrings,
-	parseDefault,
-	repositoryFile,
-	resolveLinks,
-	tableOf,
-	type DeclaredNumber,
-	type GuideRule,
-} from './guides.ts';
+import { buildGuideOption, parseDefault, repositoryFile, resolveLinks, tableOf, type GuideRule } from './guides.ts';
+import type { DeclaredWords, PythonMetadata } from './python-metadata.ts';
 import { byKey, ExtractionError, normalize, type SourceFile } from './source.ts';
 
-/** The files that say which keys `[tool.stanza]` has, what each does, and what the code accepts and defaults it to. */
+/** The page that says what each key of `[tool.stanza]` does, and what Python Stanza reports about the keys it accepts and defaults. */
 export interface ConfigurationSources {
 	configuration: SourceFile;
-	options: SourceFile;
-	config: SourceFile;
-	formatter: SourceFile;
+	metadata: PythonMetadata;
 }
 
 /** The keys that the pickers and the rule dropdowns set, so they are not options of the page. */
 const pickerKeys = new Set(['level', 'enable', 'disable']);
-
-/** Reads the keys the `[tool.stanza]` table accepts, from the set `config.py` checks it against. */
-export function parseKnownKeys(file: string, text: string): Set<string> {
-	const body = /^_KEYS = \{([^}]*)\}/m.exec(normalize(text))?.[1];
-
-	if (body === undefined) {
-		throw new ExtractionError(file, 'there is no set "_KEYS = {...}" of the accepted keys');
-	}
-
-	return new Set(listOfStrings(file, `[${body}]`));
-}
-
-/** Reads the defaults `options.py` declares as tuples of strings, by the key they belong to. */
-function parseCodeDefaults(file: string, text: string): Map<string, string[]> {
-	const defaults = new Map<string, string[]>();
-
-	for (const match of normalize(text).matchAll(/^DEFAULT_(\w+) = \(([^)]*)\)/gm)) {
-		defaults.set(match[1]!.toLowerCase().replaceAll('_', '-'), listOfStrings(file, `[${match[2]}]`));
-	}
-
-	return defaults;
-}
-
-/** The closed set of words the code declares for a key, the file that declares it, and the default of a key that takes one word. */
-interface DeclaredWords {
-	file: string;
-	values: string[];
-	defaultValue: string | null;
-}
-
-const keyOf = (name: string): string => name.toLowerCase().replaceAll('_', '-');
-
-/** Reads the `Name = Literal[...]` types of a module by name, which hold the words a key accepts. */
-function parseLiterals(file: string, source: string): Map<string, string[]> {
-	const literals = new Map<string, string[]>();
-
-	for (const [, name, body] of source.matchAll(/^(\w+) = Literal\[([^\]]*)\]$/gm)) {
-		literals.set(name!, listOfStrings(file, `[${body}]`));
-	}
-
-	return literals;
-}
-
-/** Reads each `DEFAULT_<KEY>: Type = "word"` of a module with the `Literal` that `Type` names, because the code owns what a key accepts. */
-function parseWordKeys(file: string, text: string): Map<string, DeclaredWords> {
-	const source = normalize(text);
-	const literals = parseLiterals(file, source);
-	const words = new Map<string, DeclaredWords>();
-
-	for (const [, name, type, defaultValue] of source.matchAll(/^DEFAULT_(\w+): (\w+) = "([a-z-]+)"$/gm)) {
-		const values = literals.get(type!);
-
-		if (values === undefined) {
-			throw new ExtractionError(file, `there is no \`${type} = Literal[...]\` for DEFAULT_${name}`);
-		}
-
-		if (!values.includes(defaultValue!)) {
-			throw new ExtractionError(file, `DEFAULT_${name} "${defaultValue}" is none of the values ${values.join(', ')}`);
-		}
-
-		words.set(keyOf(name!), { file, values, defaultValue: defaultValue! });
-	}
-
-	return words;
-}
-
-/** Reads each `<KEYS>: tuple[Type, ...] = get_args(Type)` of a module with the `Literal` that `Type` names, which closes the items of a list key. */
-function parseListWords(file: string, text: string): Map<string, DeclaredWords> {
-	const source = normalize(text);
-	const literals = parseLiterals(file, source);
-	const words = new Map<string, DeclaredWords>();
-
-	for (const [, name, type] of source.matchAll(/^([A-Z_]+): tuple\[(\w+), \.\.\.\] = get_args\(\2\)$/gm)) {
-		const values = literals.get(type!);
-
-		if (values === undefined) {
-			throw new ExtractionError(file, `there is no \`${type} = Literal[...]\` for ${name}`);
-		}
-
-		words.set(keyOf(name!), { file, values, defaultValue: null });
-	}
-
-	return words;
-}
 
 /** The lowercase words between backticks after the last colon of an effect, which is where the Keys table lists what a key accepts. */
 const wordsNamedBy = (effect: string): string[] => [...effect.slice(effect.lastIndexOf(':') + 1).matchAll(/`([a-z]+)`/g)].map((match) => match[1]!);
@@ -144,65 +50,6 @@ function checkWords(file: string, option: Option<SourceSnippet>, effect: string,
 	}
 }
 
-/** Reads the least value that `_read_bounded` of `config.py` accepts, from its `not <least> <= value <= limit` check. */
-function parseLeastBound(config: SourceFile, text: string): number {
-	const body = /^def _read_bounded\(.*?(?=^(?:def|class) |(?![\s\S]))/ms.exec(text)?.[0];
-
-	if (body === undefined) {
-		throw new ExtractionError(config.file, 'there is no function "_read_bounded" that checks the whole numbers');
-	}
-
-	const least = /\bnot (\d+) <= value <= limit\b/.exec(body)?.[1];
-
-	if (least === undefined) {
-		throw new ExtractionError(config.file, '_read_bounded checks no "not <least> <= value <= limit"');
-	}
-
-	return Number(least);
-}
-
-/**
- * Reads the whole numbers `config.py` reads with `_read_bounded(table, "<key>", DEFAULT_<NAME>, <NAME>_LIMIT)`, by key.
- * The default and the greatest value are the constants `options.py` declares, and the least is the bound `_read_bounded` checks.
- */
-function parseNumbers(options: SourceFile, config: SourceFile): Map<string, DeclaredNumber> {
-	const optionsText = normalize(options.text);
-	const configText = normalize(config.text);
-	const min = parseLeastBound(config, configText);
-	const numbers = new Map<string, DeclaredNumber>();
-	const calls = configText.matchAll(/\b_read_bounded\(\s*table,\s*"([a-z-]+)",\s*DEFAULT_(\w+),\s*(\w+)_LIMIT,?\s*\)/g);
-
-	for (const [, key, name, limitName] of calls) {
-		if (limitName !== name || keyOf(name!) !== key) {
-			throw new ExtractionError(
-				config.file,
-				`the call that reads ${key} names DEFAULT_${name} and ${limitName}_LIMIT, which do not belong to the key`,
-			);
-		}
-
-		const value = new RegExp(`^DEFAULT_${name} = (\\d+)$`, 'm').exec(optionsText)?.[1];
-		const limit = new RegExp(`^${name}_LIMIT = (\\d+)$`, 'm').exec(optionsText)?.[1];
-
-		if (value === undefined || limit === undefined) {
-			throw new ExtractionError(
-				options.file,
-				`${config.file} reads ${key} with DEFAULT_${name} and ${name}_LIMIT, which ${options.file} does not both declare`,
-			);
-		}
-
-		numbers.set(key!, { value: Number(value), min, max: Number(limit) });
-	}
-
-	if (numbers.size === 0) {
-		throw new ExtractionError(
-			config.file,
-			'there is no call \'_read_bounded(table, "<key>", DEFAULT_<NAME>, <NAME>_LIMIT)\' that reads a whole number',
-		);
-	}
-
-	return numbers;
-}
-
 const backticked = (cell: string | undefined): string | undefined => /^`([^`]+)`$/.exec(cell ?? '')?.[1];
 
 /** The rows of the Options table of each rule page, by key; the page that lists a key gives its default when the configuration page defers. */
@@ -229,19 +76,11 @@ function pageDefaults(pages: GuideRule[]): Map<string, string> {
 }
 
 /** The options of the page: the rows of the Keys table of the configuration page that the pickers do not set. */
-export function readConfigurationOptions(sources: ConfigurationSources, pages: GuideRule[], known: Set<string>): Option<SourceSnippet>[] {
+export function readConfigurationOptions(sources: ConfigurationSources, pages: GuideRule[]): Option<SourceSnippet>[] {
 	const { file, text } = sources.configuration;
 	const keys = /^## Keys\n([\s\S]*?)(?=^## )/m.exec(resolveLinks(file, normalize(text)))?.[1];
 	const fromPages = pageDefaults(pages);
-	const fromCode = parseCodeDefaults(sources.options.file, sources.options.text);
-	const numbers = parseNumbers(sources.options, sources.config);
-
-	const words = new Map([
-		...parseWordKeys(sources.options.file, sources.options.text),
-		...parseWordKeys(sources.formatter.file, sources.formatter.text),
-	]);
-
-	const listWords = parseListWords(sources.options.file, sources.options.text);
+	const { numbers, words, lists } = sources.metadata;
 	const options: Option<SourceSnippet>[] = [];
 	const listed = new Set<string>();
 
@@ -265,7 +104,7 @@ export function readConfigurationOptions(sources: ConfigurationSources, pages: G
 			throw new ExtractionError(file, `the default of ${key} defers to a rule page, but none lists the key`);
 		}
 
-		const declared = words.get(key) ?? listWords.get(key);
+		const declared = words.get(key);
 
 		const option = buildGuideOption({
 			key,
@@ -287,32 +126,32 @@ export function readConfigurationOptions(sources: ConfigurationSources, pages: G
 			checkBounds(file, option, effect ?? '');
 		}
 
-		const inCode = numbers.get(key)?.value.toString() ?? fromCode.get(key)?.join(', ');
+		const inCode = numbers.get(key)?.value.toString() ?? lists.get(key)?.join(', ');
 
 		if (inCode !== undefined && (option.defaultValue ?? '') !== inCode) {
-			throw new ExtractionError(sources.options.file, `the default of ${key} differs from the one the configuration page gives`);
+			throw new ExtractionError(sources.metadata.file, `the default of ${key} differs from the one the configuration page gives`);
 		}
 
 		options.push(option);
 	}
 
-	checkKeySets(file, sources.config.file, listed, known);
+	checkKeySets(file, sources.metadata.file, listed, sources.metadata.keys);
 	checkPageDefaults(file, options, fromPages);
 
 	return options.sort(byKey);
 }
 
-/** Fails when the Keys table and the set of keys `config.py` accepts name other keys. */
-function checkKeySets(file: string, configFile: string, listed: Set<string>, known: Set<string>): void {
+/** Fails when the Keys table and the keys that `metadata.json` lists name other keys. */
+function checkKeySets(file: string, metadataFile: string, listed: Set<string>, known: Set<string>): void {
 	for (const key of known) {
 		if (!listed.has(key)) {
-			throw new ExtractionError(file, `${configFile} accepts the key ${key}, which the Keys table does not list`);
+			throw new ExtractionError(file, `${metadataFile} accepts the key ${key}, which the Keys table does not list`);
 		}
 	}
 
 	for (const key of listed) {
 		if (!known.has(key)) {
-			throw new ExtractionError(file, `the Keys table lists ${key}, which ${configFile} does not accept`);
+			throw new ExtractionError(file, `the Keys table lists ${key}, which ${metadataFile} does not accept`);
 		}
 	}
 }

@@ -15,7 +15,8 @@ internal static class FormatPlanner
 	public static readonly ImmutableArray<string> BodyRules = ["ZA0301", "ZA0302", "ZA0303", "ZA0304", "ZA0305", "ZA0306", "ZA0307"];
 
 	/// <summary>
-	/// The style passes leave out IDE0130, as <c>dotnet format</c> cannot move the file its fix moves.
+	/// The style passes leave out IDE0130, whose fix changes a namespace declaration to match the file's directory,
+	/// as <c>dotnet format</c> stops on that fix.
 	/// </summary>
 	private static readonly ImmutableArray<string> s_styleExclusions = ["--exclude-diagnostics", "IDE0130"];
 
@@ -29,10 +30,11 @@ internal static class FormatPlanner
 	/// </summary>
 	private const int CSharpierChangeExitCode = 1;
 
-	/// <summary>The directory of the repository root, which the commands of <c>dotnet format</c> run in.</summary>
+	/// <summary>The directory of the repository root, which the restore and <c>dotnet format</c> run in.</summary>
 	private const string RootDirectory = ".";
 	private const string SourceLayoutTitle = "Source layout (CSharpier, blank lines aside)";
 	private const string LocalToolsTitle = "Local tools";
+	private const string RestoreTitle = "Restore";
 
 	/// <summary>The extensions of the files CSharpier lays out, as the pinned version's check names them.</summary>
 	public static readonly ImmutableHashSet<string> LayoutExtensions = ImmutableHashSet.Create(
@@ -58,31 +60,33 @@ internal static class FormatPlanner
 		if (!options.Check)
 			return PlanWrite(options, facts, layout);
 
-		return options.Since is null ? PlanCheck(facts, layout) : PlanScopedCheck(facts, layout);
+		return options.IsWhole ? PlanCheck(facts, layout) : PlanScopedCheck(facts, layout);
 	}
 
 	/// <summary>Plans the check that ends a write run, so a run whose passes undo each other says so.</summary>
 	/// <remarks>
-	/// It checks the files the run formatted, through the checks of the steps it ran, so no tool or git check.
+	/// It runs the checks of the run's steps over the files it formatted; it restores nothing and runs no git check.
 	/// </remarks>
 	public static ImmutableArray<FormatStep> PlanSettleCheck(FormatOptions options, FormatFacts facts, FormatLayout layout)
 	{
-		ImmutableArray<FormatStep> checks = options.All ? PlanCheck(facts, layout) : PlanScopedCheck(facts, layout);
+		ImmutableArray<FormatStep> checks = options.IsWhole ? PlanCheck(facts, layout) : PlanScopedCheck(facts, layout);
 
 		return
 		[
-			.. checks.Where(static step => step.Kind is not (FormatStepKind.LineEndings or FormatStepKind.Markers) && step.Title != LocalToolsTitle),
+			.. checks.Where(static step =>
+				step.Kind is not (FormatStepKind.LineEndings or FormatStepKind.Markers) && step.Title is not (LocalToolsTitle or RestoreTitle)
+			),
 		];
 	}
 
-	/// <summary>Checks the changed files alone, and plans no step for a run that changed none.</summary>
+	/// <summary>Checks the selected files alone, and plans no step for a run that selected none.</summary>
 	private static ImmutableArray<FormatStep> PlanScopedCheck(FormatFacts facts, FormatLayout layout)
 	{
 		string directory = GetSolutionDirectory(facts.Solution);
-		ImmutableArray<string> inDirectory = [.. facts.ChangedFiles.Where(path => IsInDirectory(directory, path))];
-		FormatFacts directoryFacts = facts with { ChangedFiles = inDirectory };
+		ImmutableArray<string> inDirectory = [.. facts.InScopeFiles.Where(path => IsInDirectory(directory, path))];
+		FormatFacts directoryFacts = facts with { InScopeFiles = inDirectory };
 
-		ImmutableArray<FormatTarget> targets = FormatTargets.ForChangedSources(facts, [.. facts.ChangedFiles.Where(IsSource)]);
+		ImmutableArray<FormatTarget> targets = FormatTargets.ForSelectedSources(facts, [.. facts.InScopeFiles.Where(IsSource)]);
 
 		ImmutableArray<ImmutableArray<string>> layoutCommands = BuildScopedLayoutCommands(directoryFacts, layout, targets);
 		ImmutableArray<ImmutableArray<string>> markupCommands = BuildMarkupFileCommands(directoryFacts, ["stanza-markup", "check", "--strict", "--"]);
@@ -92,18 +96,20 @@ internal static class FormatPlanner
 		if ((layout == FormatLayout.CSharpier && !layoutCommands.IsEmpty) || !markupCommands.IsEmpty)
 			AddLocalTools(steps, facts, layout);
 
+		AddRestore(steps, facts, targets);
+
 		steps.Add(ForRuleCheck("Analyzers", targets, "analyzers"));
 		steps.Add(ForRuleCheck("IDE style rules", targets, "style"));
 
-		if (ForLayoutCheck(layout, directory, commands: layoutCommands, scope: facts.ScopedFiles) is { } layoutCheck)
+		if (ForLayoutCheck(layout, directory, commands: layoutCommands, scope: facts.SelectedFiles) is { } layoutCheck)
 			steps.Add(layoutCheck);
 
 		steps.Add(ForMarkupCheck(directory, markupCommands));
 
-		if (!facts.ScopedFiles.IsDefaultOrEmpty)
+		if (!facts.SelectedFiles.IsEmpty)
 		{
-			steps.Add(ForCheck("Line endings", FormatStepKind.LineEndings) with { Scope = facts.ScopedFiles });
-			steps.Add(ForCheck("Merge markers", FormatStepKind.Markers) with { Scope = facts.ScopedFiles });
+			steps.Add(ForCheck("Line endings", FormatStepKind.LineEndings) with { Scope = facts.SelectedFiles });
+			steps.Add(ForCheck("Merge markers", FormatStepKind.Markers) with { Scope = facts.SelectedFiles });
 		}
 
 		// A step that runs commands but has none to run is left out, and a git check has none of its own.
@@ -130,7 +136,7 @@ internal static class FormatPlanner
 		[
 			.. BuildFileCommands(
 					["csharpier", "check"],
-					facts.ChangedFiles.Where(IsLaidOut).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
+					facts.InScopeFiles.Where(IsLaidOut).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
 				)
 				.Select(static command => (ImmutableArray<string>)[.. command, "--log-format", "MsBuild"]),
 		];
@@ -144,6 +150,8 @@ internal static class FormatPlanner
 		AddLocalTools(steps, facts, layout);
 
 		ImmutableArray<FormatTarget> solution = [new FormatTarget(facts.Solution, FormatTargets.RepositoryFilter)];
+
+		AddRestore(steps, facts, solution);
 
 		steps.Add(ForRuleCheck("Analyzers", solution, "analyzers"));
 		steps.Add(ForRuleCheck("IDE style rules", solution, "style"));
@@ -169,46 +177,58 @@ internal static class FormatPlanner
 		return [.. steps];
 	}
 
-	/// <summary>The changed files of the solution's directory, and the changed sources the solution compiles.</summary>
-	public static ImmutableArray<string> CollectChangedFilesInScope(
+	/// <summary>
+	/// The selected files of the solution's directory, and the selected sources the solution compiles.
+	/// </summary>
+	public static ImmutableArray<string> CollectInScopeFiles(
 		string solution,
-		ImmutableArray<string> changed,
+		ImmutableArray<string> selected,
 		ImmutableArray<CompiledFile> compiledFiles
 	)
 	{
 		string directory = GetSolutionDirectory(solution);
 		HashSet<string> compiled = new(compiledFiles.Select(static file => file.Path), PathComparison.Comparer);
 
-		return [.. changed.Where(path => IsInDirectory(directory, path) || compiled.Contains(path))];
+		return [.. selected.Where(path => IsInDirectory(directory, path) || compiled.Contains(path))];
 	}
 
-	/// <summary>The changed sources outside the solution's directory that no project compiles.</summary>
-	public static ImmutableArray<string> CollectSkippedSources(ImmutableArray<string> changed, ImmutableArray<string> inScope) =>
-		[.. changed.Where(IsSource).Except(inScope, PathComparison.Comparer)];
+	/// <summary>The files an include names, or that lie below a directory it names; <c>.</c> names the root.</summary>
+	/// <remarks>
+	/// Each include is relative to the repository root, and names compare as the file system compares them.
+	/// </remarks>
+	public static ImmutableArray<string> CollectIncluded(ImmutableArray<string> files, ImmutableArray<string> includes) =>
+		[.. files.Where(path => includes.Any(include => IsIncluded(path, include)))];
+
+	public static bool IsIncluded(string path, string include) =>
+		include == "." || PathComparison.Comparer.Equals(path, include) || RelativePathScope.IsBelow(path, include);
+
+	/// <summary>The selected sources outside the solution's directory that no project compiles.</summary>
+	public static ImmutableArray<string> CollectSkippedSources(ImmutableArray<string> selected, ImmutableArray<string> inScope) =>
+		[.. selected.Where(IsSource).Except(inScope, PathComparison.Comparer)];
 
 	private static ImmutableArray<FormatStep> PlanWrite(FormatOptions options, FormatFacts facts, FormatLayout layout)
 	{
 		// A default run formats what the check reads: a source through the projects that compile it, wherever it lies,
 		// and the layout and markup files of the solution's directory.
 		string directory = GetSolutionDirectory(facts.Solution);
-		FormatFacts directoryFacts = facts with { ChangedFiles = [.. facts.ChangedFiles.Where(path => IsInDirectory(directory, path))] };
+		FormatFacts directoryFacts = facts with { InScopeFiles = [.. facts.InScopeFiles.Where(path => IsInDirectory(directory, path))] };
 
-		ImmutableArray<string> sources = [.. facts.ChangedFiles.Where(IsSource)];
-		ImmutableArray<FormatTarget> targets = options.All ? FormatTargets.ForSolution(facts) : FormatTargets.ForChangedSources(facts, sources);
+		ImmutableArray<string> sources = [.. facts.InScopeFiles.Where(IsSource)];
+		ImmutableArray<FormatTarget> targets = options.IsWhole ? FormatTargets.ForSolution(facts) : FormatTargets.ForSelectedSources(facts, sources);
 
 		ImmutableArray<ImmutableArray<string>> layoutCommands = BuildLayoutCommands(options, facts: directoryFacts, layout, targets);
 		ImmutableArray<ImmutableArray<string>> markupCommands = BuildMarkupCommands(options, directoryFacts);
 
-		// A whole run reads the markers of the repository, and any other run those of its changed files, which it may not write.
+		// A whole run reads the markers of the repository, and any other run those of its selected files, which it may not write.
 		FormatStep markers = ForCheck("Merge markers", FormatStepKind.Markers) with
 		{
-			Scope = options.All ? default : facts.ScopedFiles,
+			Scope = options.IsWhole ? default : facts.SelectedFiles,
 		};
 
 		if (targets.IsEmpty && layoutCommands.IsEmpty && markupCommands.IsEmpty)
-			return facts.ScopedFiles.IsDefaultOrEmpty ? [] : [markers];
+			return facts.SelectedFiles.IsEmpty ? [] : [markers];
 
-		ImmutableArray<string> watched = options.All
+		ImmutableArray<string> watched = options.IsWhole
 			? [.. facts.CompiledFiles.Select(static file => file.Path).Distinct(PathComparison.Comparer)]
 			: sources;
 
@@ -225,6 +245,7 @@ internal static class FormatPlanner
 		List<FormatStep> steps = [];
 
 		AddLocalTools(steps, facts, layout);
+		AddRestore(steps, facts, targets);
 
 		// The fixes and the IDE style fixes run first, so the layout step lays out the code they write.
 		// The body shapes judge the layout's lines, the layout step lays out the bodies they write,
@@ -263,6 +284,16 @@ internal static class FormatPlanner
 			steps.Add(ForCommand(LocalToolsTitle, "tool", "restore") with { WorkingDirectory = GetSolutionDirectory(facts.Solution) });
 	}
 
+	/// <summary>Restores the solution once, so no <c>dotnet format</c> command of the run restores it again.</summary>
+	/// <remarks>
+	/// A run that formats no project runs no <c>dotnet format</c> command, so it restores nothing.
+	/// </remarks>
+	private static void AddRestore(List<FormatStep> steps, FormatFacts facts, ImmutableArray<FormatTarget> targets)
+	{
+		if (!targets.IsEmpty)
+			steps.Add(ForCommand(RestoreTitle, "restore", ArgumentPath.ToProtected(facts.Solution)));
+	}
+
 	/// <summary>
 	/// A whole run lays out the files of the solution's directory, as CSharpier does when it is given that directory.
 	/// </summary>
@@ -279,7 +310,7 @@ internal static class FormatPlanner
 		if (layout == FormatLayout.Whitespace)
 			return BuildFormatCommands(targets, ["whitespace"]);
 
-		if (options.All)
+		if (options.IsWhole)
 			return ToCommands("csharpier", "format", ".");
 
 		string directory = GetSolutionDirectory(facts.Solution);
@@ -287,7 +318,7 @@ internal static class FormatPlanner
 		// Each path starts with `./`, as CSharpier reads a name that starts with `@` as a response file.
 		return BuildFileCommands(
 			["csharpier", "format"],
-			facts.ChangedFiles.Where(IsLaidOut).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
+			facts.InScopeFiles.Where(IsLaidOut).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
 		);
 	}
 
@@ -296,7 +327,7 @@ internal static class FormatPlanner
 		if (!facts.HasMarkup)
 			return [];
 
-		if (options.All)
+		if (options.IsWhole)
 			return ToCommands("stanza-markup", "format", ".");
 
 		return BuildMarkupFileCommands(facts, ["stanza-markup", "format", "--"]);
@@ -310,7 +341,7 @@ internal static class FormatPlanner
 
 		string directory = GetSolutionDirectory(facts.Solution);
 
-		IEnumerable<string> markupFiles = facts.ChangedFiles.Where(MarkupFileExtensions.IsMarkup).Select(path => ToDirectoryPath(directory, path));
+		IEnumerable<string> markupFiles = facts.InScopeFiles.Where(MarkupFileExtensions.IsMarkup).Select(path => ToDirectoryPath(directory, path));
 
 		return BuildFileCommands(command, markupFiles);
 	}
@@ -320,8 +351,15 @@ internal static class FormatPlanner
 	private static string GetSolutionDirectory(string solution) => SlashPath.GetDirectory(solution) is { Length: > 0 } directory ? directory : ".";
 	private static bool IsInDirectory(string directory, string path) => directory == "." || RelativePathScope.IsBelow(path, directory);
 
-	private static ImmutableArray<ImmutableArray<string>> BuildFormatCommands(ImmutableArray<FormatTarget> targets, ImmutableArray<string> pass) =>
-		[.. targets.Select(target => (ImmutableArray<string>)["format", ArgumentPath.ToProtected(target.Path), .. pass, .. target.Filter])];
+	private static ImmutableArray<ImmutableArray<string>> BuildFormatCommands(ImmutableArray<FormatTarget> targets, ImmutableArray<string> pass)
+	{
+		return
+		[
+			.. targets.Select(target =>
+				(ImmutableArray<string>)["format", ArgumentPath.ToProtected(target.Path), .. pass, "--no-restore", .. target.Filter]
+			),
+		];
+	}
 
 	private static ImmutableArray<ImmutableArray<string>> BuildFileCommands(ImmutableArray<string> command, IEnumerable<string> paths) =>
 		[.. CommandBatches.Split(paths).Select(batch => (ImmutableArray<string>)[.. command, .. batch])];

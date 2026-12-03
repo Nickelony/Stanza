@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { highlightCatalog } from '../../build/render/highlight.ts';
+import { findConflicts } from '../../src/editorconfig/conflicts.ts';
 import { importEditorConfig } from '../../src/editorconfig/import.ts';
-import { changedCount, emptyConfig, isRuleChanged } from '../../src/state/config.ts';
+import { changedCount, emptyConfig, isRuleChanged, withRule } from '../../src/state/config.ts';
 import { optionDefaultLabel } from '../../src/state/labels.ts';
 import { enabledAt, levels } from '../../src/state/levels.ts';
 import { lineText } from '../../src/util/line-text.ts';
@@ -12,7 +13,7 @@ import { catalog, config, markupConfig, option, realCatalog, realMarkup, rule } 
 const small = catalog(
 	[
 		rule('ZA0002'),
-		rule('ZA0014', { tier: 'suggestion', onByDefault: false, group: 'Group B', tierText: 'Suggestion, off by default' }),
+		rule('ZA0018', { tier: 'suggestion', onByDefault: false, group: 'Group B', tierText: 'Suggestion, off by default' }),
 		rule('ZA0202', { tier: 'suggestion', onByDefault: true, group: 'Group B' }),
 		rule('ZA2001', { onByDefault: false, markupOnByDefault: true, readByMarkup: true, group: 'Group B' }),
 		rule('ZA2002', { onByDefault: false, readByMarkup: true, group: 'Group B' }),
@@ -43,9 +44,9 @@ describe('the lines a preview shows', () => {
 	});
 
 	it('are the line the generator writes for a chosen rule or option', () => {
-		const chosen = config({ rules: { ZA0014: 'warning' }, options: { stanza_max_line_length: '120' } });
+		const chosen = config({ rules: { ZA0018: 'warning' }, options: { stanza_max_line_length: '120' } });
 
-		expect(writtenRuleLines(three!, chosen)).toEqual(['dotnet_diagnostic.ZA0014.severity = warning']);
+		expect(writtenRuleLines(three!, chosen)).toEqual(['dotnet_diagnostic.ZA0018.severity = warning']);
 		expect(writtenOptionLines(lineLength!, chosen)).toEqual(['stanza_max_line_length = 120']);
 	});
 
@@ -53,7 +54,7 @@ describe('the lines a preview shows', () => {
 		const every = config({ everySetting: true, markupSection: false });
 
 		expect(writtenRuleLines(zero!, every)).toEqual(['dotnet_diagnostic.ZA0002.severity = suggestion']);
-		expect(writtenRuleLines(three!, every)).toEqual(['# dotnet_diagnostic.ZA0014.severity = suggestion']);
+		expect(writtenRuleLines(three!, every)).toEqual(['# dotnet_diagnostic.ZA0018.severity = suggestion']);
 		expect(writtenOptionLines(lineLength!, every)).toEqual(['stanza_max_line_length = 100']);
 		expect(writtenOptionLines(docLineLength!, every)).toEqual([]);
 	});
@@ -87,17 +88,17 @@ describe('the generated .editorconfig', () => {
 			'[*.cs]\ndotnet_diagnostic.ZA0002.severity = warning\n',
 		);
 
-		expect(generateEditorConfig(small, config({ rules: { ZA0002: 'suggestion', ZA0014: 'none' }, markupSection: false }))).toBe(nothing);
+		expect(generateEditorConfig(small, config({ rules: { ZA0002: 'suggestion', ZA0018: 'none' }, markupSection: false }))).toBe(nothing);
 	});
 
 	it('writes a rule that differs, and the line that enables an off-by-default rule', () => {
-		const text = generateEditorConfig(small, config({ rules: { ZA0002: 'none', ZA0014: 'warning', ZA0202: 'warning' }, markupSection: false }));
+		const text = generateEditorConfig(small, config({ rules: { ZA0002: 'none', ZA0018: 'warning', ZA0202: 'warning' }, markupSection: false }));
 
 		expect(text).toBe(
 			[
 				'[*.cs]',
 				'dotnet_diagnostic.ZA0002.severity = none',
-				'dotnet_diagnostic.ZA0014.severity = warning',
+				'dotnet_diagnostic.ZA0018.severity = warning',
 				'dotnet_diagnostic.ZA0202.severity = warning',
 				'',
 			].join('\n'),
@@ -105,13 +106,13 @@ describe('the generated .editorconfig', () => {
 	});
 
 	it('writes the severity an off-by-default rule ships at, because that line enables it', () => {
-		expect(generateEditorConfig(small, config({ rules: { ZA0014: 'suggestion' }, markupSection: false }))).toContain(
-			'dotnet_diagnostic.ZA0014.severity = suggestion',
+		expect(generateEditorConfig(small, config({ rules: { ZA0018: 'suggestion' }, markupSection: false }))).toContain(
+			'dotnet_diagnostic.ZA0018.severity = suggestion',
 		);
 	});
 
 	it('writes silent, which enables a rule without reporting it', () => {
-		expect(generateEditorConfig(small, config({ rules: { ZA0014: 'silent' }, markupSection: false }))).toContain('ZA0014.severity = silent');
+		expect(generateEditorConfig(small, config({ rules: { ZA0018: 'silent' }, markupSection: false }))).toContain('ZA0018.severity = silent');
 	});
 
 	it('writes an option only when its value differs from the default', () => {
@@ -178,7 +179,7 @@ describe('the generated .editorconfig', () => {
 	});
 
 	describe('with every setting', () => {
-		const text = generateEditorConfig(small, config({ everySetting: true, rules: { ZA0014: 'warning' } }));
+		const text = generateEditorConfig(small, config({ everySetting: true, rules: { ZA0018: 'warning' } }));
 		const lines = text.split('\n');
 
 		it('writes a rule of the level at the severity of the level', () => {
@@ -192,7 +193,7 @@ describe('the generated .editorconfig', () => {
 		});
 
 		it('writes a chosen rule as an active line', () => {
-			expect(lines).toContain('dotnet_diagnostic.ZA0014.severity = warning');
+			expect(lines).toContain('dotnet_diagnostic.ZA0018.severity = warning');
 		});
 
 		it('writes the default of an option that has a literal one, and skips one that does not', () => {
@@ -223,14 +224,14 @@ describe('the generated .editorconfig for the real rules', () => {
 	it('writes a changed rule and a changed key to the C# section and the section of the markup files', () => {
 		const text = generateEditorConfig(
 			realCatalog,
-			config({ rules: { ZA0014: 'warning', ZA0002: 'none' }, options: { stanza_max_line_length: '120' } }),
+			config({ rules: { ZA0018: 'warning', ZA0002: 'none' }, options: { stanza_max_line_length: '120' } }),
 		);
 
 		expect(text).toBe(
 			[
 				'[*.cs]',
 				'dotnet_diagnostic.ZA0002.severity = none',
-				'dotnet_diagnostic.ZA0014.severity = warning',
+				'dotnet_diagnostic.ZA0018.severity = warning',
 				'',
 				'stanza_max_line_length = 120',
 				'',
@@ -303,10 +304,10 @@ describe('the .editorconfig of a level', () => {
 	it('writes the changes against the level in the section of the analyzer', () => {
 		const text = generateEditorConfig(
 			realCatalog,
-			config({ level: 'strong', rules: { ZA0003: 'none', ZA0054: 'warning', ZA0001: 'suggestion' }, markupSection: false }),
+			config({ level: 'strong', rules: { ZA0003: 'none', ZA0055: 'warning', ZA0001: 'suggestion' }, markupSection: false }),
 		);
 
-		expect(text).toBe(['[*.cs]', 'dotnet_diagnostic.ZA0003.severity = none', 'dotnet_diagnostic.ZA0054.severity = warning', ''].join('\n'));
+		expect(text).toBe(['[*.cs]', 'dotnet_diagnostic.ZA0003.severity = none', 'dotnet_diagnostic.ZA0055.severity = warning', ''].join('\n'));
 	});
 
 	it('keeps the rules that stanza-markup applies by default, since no level turns them off', () => {
@@ -331,16 +332,22 @@ describe('the .editorconfig of a level', () => {
 
 		expect(ruleIds(text).sort()).toEqual(on.sort());
 		expect(text).toContain('dotnet_diagnostic.ZA0001.severity = error');
-		expect(text).toContain('# dotnet_diagnostic.ZA0054.severity = error');
+		expect(text).toContain('# dotnet_diagnostic.ZA0055.severity = error');
 		expect(text).not.toContain('severity = none');
 	});
 
 	it('writes the rules of a lower level as none, which the package would otherwise leave on', () => {
 		const text = generateEditorConfig(realCatalog, config({ level: 'minimal', everySetting: true, markupSection: false }));
 		const minimal = realCatalog.rules.filter((rule) => rule.level === 'minimal');
-		const shipped = realCatalog.rules.filter((rule) => rule.onByDefault && rule.level !== 'minimal');
+		const shipped = realCatalog.rules.filter((rule) => rule.onByDefault && rule.level !== 'minimal' && rule.level !== 'always');
+		const checks = realCatalog.rules.filter((rule) => rule.level === 'always');
 
-		expect(ruleIds(text).sort()).toEqual([...minimal, ...shipped].map((rule) => rule.id).sort());
+		expect(ruleIds(text).sort()).toEqual([...minimal, ...shipped, ...checks].map((rule) => rule.id).sort());
+
+		// A configuration check is outside the levels, so a lower level leaves it on at its own tier.
+		for (const rule of checks) {
+			expect(text).toContain(`dotnet_diagnostic.${rule.id}.severity = ${rule.tier}`);
+		}
 
 		for (const rule of shipped) {
 			expect(text).toContain(`dotnet_diagnostic.${rule.id}.severity = none`);
@@ -354,17 +361,17 @@ describe('the .editorconfig of a level', () => {
 	it('writes a setting of the visitor as none even where the rule is off, so it wins over a package level', () => {
 		const text = generateEditorConfig(
 			realCatalog,
-			config({ level: 'strong', everySetting: true, markupSection: false, rules: { ZA0054: 'none', ZA0003: 'none' } }),
+			config({ level: 'strong', everySetting: true, markupSection: false, rules: { ZA0055: 'none', ZA0003: 'none' } }),
 		);
 
-		expect(text).toContain('dotnet_diagnostic.ZA0054.severity = none');
+		expect(text).toContain('dotnet_diagnostic.ZA0055.severity = none');
 		expect(text).toContain('dotnet_diagnostic.ZA0003.severity = none');
 	});
 
 	it('writes the csharpier formatter as the overlay does at the strong level', () => {
 		const text = generateEditorConfig(realCatalog, config({ level: 'strong', formatter: 'csharpier', everySetting: true, markupSection: false }));
 
-		expect(text).toContain('# dotnet_diagnostic.ZA0012.severity = suggestion');
+		expect(text).toContain('# dotnet_diagnostic.ZA0016.severity = suggestion');
 		expect(text).toContain('dotnet_diagnostic.ZA0142.severity = suggestion');
 		expect(text).toContain('# dotnet_diagnostic.ZA0141.severity = suggestion');
 		expect(text).not.toContain('\ndotnet_diagnostic.ZA0141.severity');
@@ -403,7 +410,7 @@ describe('the .editorconfig of a level', () => {
 	it('gives the same delta back from the file it writes', () => {
 		const picks = config({
 			level: 'strong',
-			rules: { ZA0003: 'none', ZA0054: 'warning', ZA0909: 'none', ZA0903: 'error' },
+			rules: { ZA0003: 'none', ZA0055: 'warning', ZA0909: 'none', ZA0903: 'error' },
 			options: { stanza_max_line_length: '120' },
 		});
 
@@ -454,13 +461,41 @@ describe('the .editorconfig of the Markup page', () => {
 		expect(text).toBe(['[*.cs]', ...on.map((id) => `dotnet_diagnostic.${id}.severity = suggestion`), ''].join('\n'));
 	});
 
-	it('writes a rule that is turned on in both sections, and one turned off as none in the tool alone', () => {
+	it('retains both explicit pair settings in the analyzer and markup sections', () => {
 		const text = generateEditorConfig(realMarkup, markupConfig({ rules: { ZA2002: 'suggestion', ZA2001: 'none' } }));
 
-		expect(idsOf(analyzerPart(text))).toEqual(['ZA2002', 'ZA2006', 'ZA2007']);
+		expect(idsOf(analyzerPart(text))).toEqual(['ZA2001', 'ZA2002', 'ZA2006', 'ZA2007']);
 		expect(markupPart(text)).toContain('dotnet_diagnostic.ZA2001.severity = none');
 		expect(markupPart(text)).toContain('dotnet_diagnostic.ZA2002.severity = suggestion');
+		expect(analyzerPart(text)).toContain('dotnet_diagnostic.ZA2001.severity = none');
+	});
+
+	it('writes the chosen half of a pair and not the half the tool applies by default, which the markup section disables', () => {
+		const picks = markupConfig({ rules: { ZA2002: 'warning' } });
+		const text = generateEditorConfig(realMarkup, picks);
+
+		expect(idsOf(analyzerPart(text))).toEqual(['ZA2002', 'ZA2006', 'ZA2007']);
 		expect(analyzerPart(text)).not.toContain('ZA2001');
+		expect(markupPart(text)).toContain('dotnet_diagnostic.ZA2001.severity = none');
+		expect(markupPart(text)).toContain('dotnet_diagnostic.ZA2002.severity = warning');
+		expect(findConflicts(realMarkup, picks)).toEqual([]);
+	});
+
+	it('writes the half the tool applies by default again once the visitor sets the other half back to the default', () => {
+		const chosen = markupConfig({ rules: { ZA2002: 'warning' } });
+		const back = withRule(chosen, 'ZA2002', 'default');
+		const text = generateEditorConfig(realMarkup, back);
+
+		expect(analyzerPart(generateEditorConfig(realMarkup, chosen))).not.toContain('ZA2001');
+		expect(analyzerPart(text)).toContain('dotnet_diagnostic.ZA2001.severity = suggestion');
+		expect(markupPart(text)).toBe('');
+		expect(findConflicts(realMarkup, back)).toEqual([]);
+	});
+
+	it('still warns when both halves of the pair are set', () => {
+		expect(findConflicts(realMarkup, markupConfig({ rules: { ZA2001: 'warning', ZA2002: 'warning' } })).map((conflict) => conflict.ids)).toEqual([
+			['ZA2001', 'ZA2002'],
+		]);
 	});
 
 	it('writes a raised severity in the section of the analyzer, and a rule the tool applies by default once without it in the tool', () => {
@@ -471,9 +506,13 @@ describe('the .editorconfig of the Markup page', () => {
 		expect(markupPart(text)).toContain('dotnet_diagnostic.ZA2005.severity = warning');
 	});
 
-	it('writes a rule the visitor sets to the default as it writes the default', () => {
+	it('retains both lines of an explicit pair even when they match the defaults', () => {
 		const set = generateEditorConfig(realMarkup, markupConfig({ rules: { ZA2001: 'suggestion', ZA2002: 'none' } }));
-		expect(set).toBe(generateEditorConfig(realMarkup, markupConfig({})));
+
+		expect(analyzerPart(set)).toContain('dotnet_diagnostic.ZA2001.severity = suggestion');
+		expect(analyzerPart(set)).toContain('dotnet_diagnostic.ZA2002.severity = none');
+		expect(markupPart(set)).toContain('dotnet_diagnostic.ZA2001.severity = suggestion');
+		expect(markupPart(set)).toContain('dotnet_diagnostic.ZA2002.severity = none');
 	});
 
 	it('writes every rule under every setting: on at its severity, off as a comment, and none where the tool applies it', () => {
@@ -545,6 +584,19 @@ describe('the .editorconfig of the Markup page', () => {
 				expect(back.config.options).toEqual({});
 				expect(realMarkup.rules.filter((rule) => isRuleChanged(rule, back.config))).toEqual([]);
 			}
+		}
+	});
+
+	it('gives back the chosen half of a pair alone, whose export disables the other half only for the tool', () => {
+		for (const everySetting of [false, true]) {
+			const picks = markupConfig({ everySetting, rules: { ZA2002: 'warning' } });
+			const exported = generateEditorConfig(realMarkup, picks);
+			const back = importEditorConfig(realMarkup, exported, markupConfig({}));
+
+			expect(back.skipped).toEqual([]);
+			expect(back.config.rules).toEqual({ ZA2002: 'warning' });
+			expect(realMarkup.rules.filter((rule) => isRuleChanged(rule, back.config)).map((rule) => rule.id)).toEqual(['ZA2002']);
+			expect(generateEditorConfig(realMarkup, { ...back.config, everySetting })).toBe(exported);
 		}
 	});
 

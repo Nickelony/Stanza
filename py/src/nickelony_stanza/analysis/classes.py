@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from nickelony_stanza.analysis.module_index import ModuleInfo
-from nickelony_stanza.analysis.scopes import Namespace, Scope, collect_namespace, mangle
+from nickelony_stanza.analysis.scopes import Namespace, Scope, collect_namespace, evaluated_at_definition, mangle
 from nickelony_stanza.analysis.shapes import Parameter, ParameterKind, Reason, Skipped
 
 Origin = tuple[str, str]
@@ -308,6 +308,61 @@ def class_attribute_names(node: ast.ClassDef, is_dataclass: bool, origin_of: Ori
     return frozenset(names)
 
 
+# The names of the annotation mapping a class body could replace, as a name, an attribute or a string.
+_ANNOTATION_NAMES = frozenset({"__annotations__", "__annotate__", "__annotate_func__"})
+
+# The functions that hand out or run code in the namespace a class body fills, and the table they come from.
+# A field may carry any of these names or hold them as a string, so only a read of the name counts, not a store.
+_NAMESPACE_FUNCTIONS = frozenset({"locals", "vars", "exec", "eval"})
+_NAMESPACE_NAMES = _NAMESPACE_FUNCTIONS | {"__builtins__"}
+
+
+def _reaches_namespace(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in _ANNOTATION_NAMES or (node.id in _NAMESPACE_NAMES and isinstance(node.ctx, ast.Load))
+
+    if isinstance(node, ast.Attribute):
+        return node.attr in _ANNOTATION_NAMES or (
+            isinstance(node.ctx, ast.Load) and (node.attr in _NAMESPACE_FUNCTIONS or node.attr == "__dict__")
+        )
+
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str) and node.value in _ANNOTATION_NAMES
+
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != "getattr":
+        return False
+
+    return (
+        len(node.args) > 1
+        and isinstance(node.args[1], ast.Constant)
+        and isinstance(node.args[1].value, str)
+        and node.args[1].value in _NAMESPACE_FUNCTIONS
+    )
+
+
+def _touches_annotations(node: ast.ClassDef) -> bool:
+    """
+    Tells whether a class body could replace or change the annotation mapping its fields are read from.
+
+    It looks at every name the body itself runs, which includes decorators, bases, defaults and the annotations of a
+    method but not a function body.
+    """
+    stack: list[ast.AST] = [*node.body]
+
+    while stack:
+        current = stack.pop()
+
+        if _reaches_namespace(current):
+            return True
+
+        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            stack.extend(evaluated_at_definition(current))
+        else:
+            stack.extend(ast.iter_child_nodes(current))
+
+    return False
+
+
 def read_dataclass_fields(
     node: ast.ClassDef,
     params: DataclassParams,
@@ -319,7 +374,7 @@ def read_dataclass_fields(
 
     `inherits` tells whether a base leaves a class attribute of a name, or None when an unreadable base may.
     """
-    if any(
+    if _touches_annotations(node) or any(
         isinstance(inner, ast.AnnAssign)
         for statement in node.body
         if not isinstance(statement, ast.AnnAssign)
@@ -471,8 +526,13 @@ def dataclass_parameters(fields: list[_Field]) -> tuple[Parameter, ...]:
 
 
 def read_namedtuple_class_fields(node: ast.ClassDef) -> tuple[Parameter, ...] | Skipped:
-    """Reads the fields of a `typing.NamedTuple` class, which its body annotates in order."""
-    if any(
+    """
+    Reads the fields of a `typing.NamedTuple` class, which its body annotates in order.
+
+    The fields follow `__annotations__`: a name keeps its first position, however often the body annotates it,
+    and has a default when the class body assigns it a value.
+    """
+    if _touches_annotations(node) or any(
         isinstance(inner, ast.AnnAssign)
         for statement in node.body
         if not isinstance(statement, ast.AnnAssign)
@@ -480,11 +540,22 @@ def read_namedtuple_class_fields(node: ast.ClassDef) -> tuple[Parameter, ...] | 
     ):
         return Skipped(Reason.CLASS_SHAPE)
 
-    return tuple(
-        Parameter(statement.target.id, ParameterKind.POSITIONAL_OR_KEYWORD, statement.value is not None)
-        for statement in node.body
-        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name)
-    )
+    annotated: list[str] = []
+    assigned: set[str] = set()
+
+    for statement in node.body:
+        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+            if statement.target.id not in annotated:
+                annotated.append(statement.target.id)
+
+            if statement.value is not None:
+                assigned.add(statement.target.id)
+        elif isinstance(statement, ast.Assign):
+            assigned.update(name for target in statement.targets for name in _assigned_names(target))
+        elif isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            assigned.add(statement.name)
+
+    return tuple(Parameter(name, ParameterKind.POSITIONAL_OR_KEYWORD, name in assigned) for name in annotated)
 
 
 def read_namedtuple_call_fields(call: ast.Call, origin: Origin) -> tuple[str, tuple[Parameter, ...]] | None:

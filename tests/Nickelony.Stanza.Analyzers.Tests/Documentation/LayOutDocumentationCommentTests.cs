@@ -438,23 +438,12 @@ public sealed partial class LayOutDocumentationCommentTests
 	}
 
 	[TestMethod]
-	public async Task ASpaceWrittenBeforeAClosingMarkIsTakenAway()
+	public async Task ASpaceWrittenBeforeAClosingMarkIsKept()
 	{
 		const string source = """
 			internal sealed class Sample
 			{
 				/// <summary>Reads <c>null</c> , and writes <see langword="null"/> .</summary>
-				internal int Bind()
-				{
-					return 1;
-				}
-			}
-			""";
-
-		const string fixedSource = """
-			internal sealed class Sample
-			{
-				/// <summary>Reads <c>null</c>, and writes <see langword="null"/>.</summary>
 				internal int Bind()
 				{
 					return 1;
@@ -468,13 +457,42 @@ public sealed partial class LayOutDocumentationCommentTests
 				TestRuleSets.StandaloneRulesEnabled
 			);
 
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
+		Assert.IsEmpty(result.Diagnostics);
 	}
 
-	// A mark written apart from its word inside a line joins it as one at a line start does,
-	// so no line starts with the mark and a second layout finds nothing to join.
+	// A mark the prose quotes as a character is no stray space before a mark, so the layout keeps the spacing as written.
 	[TestMethod]
-	public async Task ASpaceBeforeAClosingMarkInsideALineIsTakenAwayToo()
+	[DataRow("The marks #, ?, and % are quoted.")]
+	[DataRow("A pair (* and ?) is quoted.")]
+	[DataRow("A range [ U+0000 ] is quoted.")]
+	[DataRow("A note ( see above ) is quoted.")]
+	[DataRow("Returns the value .")]
+	public async Task AQuotedMarkKeepsItsSpacingInTheLayout(string content)
+	{
+		string source = $$"""
+			internal sealed class Sample
+			{
+				/// <summary>{{content}}</summary>
+				internal int Bind()
+				{
+					return 1;
+				}
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	// A mark written apart from its word inside a line keeps its space and stays on the line of that word,
+	// so no line starts with the mark and a second layout finds nothing to change.
+	[TestMethod]
+	public async Task ASpaceBeforeAClosingMarkInsideALineIsKeptAndTheMarkStaysWithItsWord()
 	{
 		const string source = """
 			internal sealed class Sample
@@ -491,7 +509,7 @@ public sealed partial class LayOutDocumentationCommentTests
 			internal sealed class Sample
 			{
 				/// <summary>
-				/// when empty?
+				/// when empty ?
 				/// returns
 				/// otherwise the
 				/// otherwise value
@@ -517,7 +535,42 @@ public sealed partial class LayOutDocumentationCommentTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
-	// A word made of marks joins the word before it, so a mark the prose names goes in a code span, which is one word.
+	// An opening mark that stands alone binds to the element after it, as it does to a word, so no line ends on the mark.
+	[TestMethod]
+	public async Task NoLineEndsOnALoneOpeningMarkBeforeAnElement()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <summary>bbbbbbbbbbbbbbbbbbbb ( <see cref="M"/> ) and then</summary>
+				internal int Bind()
+				{
+					return 1;
+				}
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.LayOutDocumentationComment),
+
+				analyzerConfigOptions: new Dictionary<string, string>
+				{
+					["stanza_doc_max_line_length"] = "40",
+				}
+			);
+
+		foreach (string line in result.FixedText.Split('\n'))
+		{
+			Assert.IsFalse(
+				line.TrimEnd().EndsWith(" (", StringComparison.Ordinal),
+				$"A line ends on an opening mark: {line}"
+			);
+		}
+	}
+
+	// A mark the prose names may also go in a code span, which is one word and keeps its marks and spaces.
 	[TestMethod]
 	public async Task AMarkNamedInACodeSpanKeepsItsSpace()
 	{
@@ -804,6 +857,34 @@ public sealed partial class LayOutDocumentationCommentTests
 		Assert.HasCount(1, result.Diagnostics);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	// The compiler indents each line of a value after the first in the documentation file,
+	// so a value that spans lines reads the same only while its lines stand as written.
+	[TestMethod]
+	[DataRow("<see href=\"a\n\t///\n\t/// b\"/>")]
+	[DataRow("<see href='a\n\t/// b'/>")]
+	[DataRow("<c lang=\"a\n\t/// b\">the options</c>")]
+	public async Task AnAttributeValueThatSpansLinesKeepsTheCommentAsItIs(string element)
+	{
+		string source = $$"""
+			internal sealed class Sample
+			{
+				/// <returns>{{element}} when the section is missing, otherwise the bound options, which are also validated before they are handed out.</returns>
+				internal int Bind()
+				{
+					return 1;
+				}
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
 	}
 
 	[TestMethod]
@@ -2855,6 +2936,53 @@ public sealed partial class LayOutDocumentationCommentTests
 		Assert.IsEmpty(offResult.Diagnostics, "a comment whose width is zero is not laid out.");
 	}
 
+	// Each word is ten ideographs, which are twenty columns in ten code units, so the line is wider than it counts in units.
+	[TestMethod]
+	public async Task AWideCharacterCountsTwoColumnsAgainstTheDocumentationWidth()
+	{
+		string word = string.Concat(Enumerable.Repeat(char.ConvertFromUtf32(0x6771), 10));
+		string words = string.Join(" ", word, word, word);
+
+		// The summary line is 59 columns by code units, which fits a width of 80, and 89 by display columns, which does not.
+		string source = $$"""
+			internal sealed class Sample
+			{
+				/// <summary>{{words}}</summary>
+				internal int Bind()
+				{
+					return 1;
+				}
+			}
+			""";
+
+		string fixedSource = $$"""
+			internal sealed class Sample
+			{
+				/// <summary>
+				/// {{words}}
+				/// </summary>
+				internal int Bind()
+				{
+					return 1;
+				}
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled,
+
+				analyzerConfigOptions: new Dictionary<string, string>
+				{
+					["stanza_doc_max_line_length"] = "80",
+				}
+			);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
 	[TestMethod]
 	public async Task TheIndentAndMarkerOfACommentCountAgainstTheDocumentationWidth()
 	{
@@ -3093,7 +3221,7 @@ public sealed partial class LayOutDocumentationCommentTests
 	}
 
 	[TestMethod]
-	public async Task ATabInsideAnAttributeValueIsCountedInColumns()
+	public async Task ATabInsideAnAttributeValueCountsOneColumn()
 	{
 		const string source = """
 			internal sealed class Sample
@@ -3106,11 +3234,37 @@ public sealed partial class LayOutDocumentationCommentTests
 			}
 			""";
 
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			);
+
+		Assert.IsEmpty(
+			result.Diagnostics,
+			"The line is 100 columns wide, where a tab stop would make it 102."
+		);
+	}
+
+	[TestMethod]
+	public async Task ATabInsideAnAttributeValueCountsOneColumnAndAColumnMoreBreaksTheLine()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <param name="a	b">Binds the options the section names and validates them at startup!!</param>
+				internal int Bind()
+				{
+					return 1;
+				}
+			}
+			""";
+
 		const string fixedSource = """
 			internal sealed class Sample
 			{
 				/// <param name="a	b">
-				/// Binds the options the section names and validates them at startup.
+				/// Binds the options the section names and validates them at startup!!
 				/// </param>
 				internal int Bind()
 				{

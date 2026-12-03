@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.Arguments;
 
@@ -1615,7 +1616,7 @@ public sealed class RemoveRedundantArgumentNameTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
-	// Below C# 7.2 the naming rule keeps the shorthand only for the leading arguments, which is where the other rule writes it.
+	// Before C# 7.2 the naming rule keeps the shorthand only for the leading arguments, which is where the other rule writes it.
 	[TestMethod]
 	public async Task BeforeCSharp72TheTwoArgumentNameRulesSettleTogether()
 	{
@@ -1654,7 +1655,7 @@ public sealed class RemoveRedundantArgumentNameTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
-	// The naming rule names the unnamed first argument below C# 7.2 and every argument after it,
+	// The naming rule names the unnamed first argument before C# 7.2 and every argument after it,
 	// so the removal rule leaves those names where they stand.
 	[TestMethod]
 	public async Task BeforeCSharp72ANameAfterAnUnnamedArgumentThatCarriesNoNameStays()
@@ -1679,7 +1680,8 @@ public sealed class RemoveRedundantArgumentNameTests
 		Assert.IsEmpty(result.Diagnostics);
 	}
 
-	// Below C# 7.2 a named argument has to follow every positional one, so a fix on a later name removes the names before it.
+	// Before C# 7.2 a named argument has to follow every positional one,
+	// and each fix removes every name the call loses, so no fix leaves a name before a position.
 	[TestMethod]
 	public async Task EachFixAloneCompilesBelowCSharp72()
 	{
@@ -1716,13 +1718,323 @@ public sealed class RemoveRedundantArgumentNameTests
 
 		Assert.AreSequenceEqual(
 			[
-				"Draw(width, height: height, depth: depth);",
-				"Draw(width, height, depth: depth);",
+				"Draw(width, height, depth);",
+				"Draw(width, height, depth);",
 				"Draw(width, height, depth);",
 			],
 
 			calls
 		);
+	}
+
+	// Without only its first name, each call binds to the overload whose optional parameters take the rest.
+	private const string OverloadSource = """
+		internal static class Sample
+		{
+			internal static int Pick(object a, object b) => 1;
+
+			internal static int Pick(string x, int skip = 0, string b = "") => 2;
+
+			internal static int Take(object a, object b, object c) => 1;
+
+			internal static int Take(string x, int skip = 0, string b = "", string c = "") => 2;
+
+			internal static int Run(string a, string b, string c)
+			{
+				int picked = Pick(a: a, b: b);
+				return picked + Take(a: a, b: b, c: c);
+			}
+		}
+		""";
+
+	private const string FixedOverloadSource = """
+		internal static class Sample
+		{
+			internal static int Pick(object a, object b) => 1;
+
+			internal static int Pick(string x, int skip = 0, string b = "") => 2;
+
+			internal static int Take(object a, object b, object c) => 1;
+
+			internal static int Take(string x, int skip = 0, string b = "", string c = "") => 2;
+
+			internal static int Run(string a, string b, string c)
+			{
+				int picked = Pick(a, b);
+				return picked + Take(a, b, c);
+			}
+		}
+		""";
+
+	[TestMethod]
+	[DataRow(LanguageVersion.CSharp7_1)]
+	[DataRow(LanguageVersion.Latest)]
+	public async Task EachFixAloneRemovesTheWholeSetItsCallWasCheckedWith(
+		LanguageVersion languageVersion
+	)
+	{
+		using IDisposable version = RoslynTestHarness.AtLanguageVersion(languageVersion);
+
+		// The harness also checks that each fix keeps the member every call binds to.
+		string[] texts = await RoslynTestHarness.ApplyEachFixAloneAsync(
+			OverloadSource,
+			DiagnosticDescriptors.RemoveRedundantArgumentName,
+			Rule
+		);
+
+		string[] calls =
+		[
+			.. texts.Select(static text =>
+				text.Split('\n')
+					.Where(static line =>
+						line.Contains(" Pick(a", StringComparison.Ordinal)
+						|| line.Contains(" Take(a", StringComparison.Ordinal)
+					)
+					.Select(static line => line.Trim())
+					.Aggregate(static (first, second) => $"{first} {second}")
+			),
+		];
+
+		const string pickFixed = "int picked = Pick(a, b); return picked + Take(a: a, b: b, c: c);";
+		const string takeFixed = "int picked = Pick(a: a, b: b); return picked + Take(a, b, c);";
+
+		Assert.AreSequenceEqual([pickFixed, pickFixed, takeFixed, takeFixed, takeFixed], calls);
+	}
+
+	[TestMethod]
+	[DataRow(LanguageVersion.CSharp7_1)]
+	[DataRow(LanguageVersion.Latest)]
+	public async Task EveryPathKeepsTheOverloadOfACallThatLosesItsNames(
+		LanguageVersion languageVersion
+	)
+	{
+		using IDisposable version = RoslynTestHarness.AtLanguageVersion(languageVersion);
+
+		AnalyzerRunResult onePass =
+			await RoslynTestHarness.RunAsync<RemoveRedundantArgumentNameAnalyzer>(
+				OverloadSource,
+				Rule
+			);
+
+		AnalyzerRunResult oneAtATime = await RoslynTestHarness.RunIterativelyAsync(
+			OverloadSource,
+			Rule
+		);
+
+		AnalyzerRunResult fixAll = await RoslynTestHarness.RunFixAllAsync(OverloadSource, Rule);
+
+		Assert.HasCount(5, onePass.Diagnostics);
+
+		RoslynTestHarness.AssertFixedText(FixedOverloadSource, onePass);
+		RoslynTestHarness.AssertFixedText(FixedOverloadSource, oneAtATime);
+		RoslynTestHarness.AssertFixedText(FixedOverloadSource, fixAll);
+	}
+
+	// A silenced name stays, so the call is judged without it, and here the other overload would win.
+	[TestMethod]
+	public async Task ANameAPragmaSilencesStaysAndTheNamesBesideItAreJudgedWithoutIt()
+	{
+		const string source = """
+			internal static class Sample
+			{
+				internal static int Pick(object a, object b) => 1;
+
+				internal static int Pick(string x, int skip = 0, string b = "") => 2;
+
+				internal static void Draw(int width, int height) { }
+
+				internal static int Run(string a, string b, int width, int height)
+				{
+					Draw(
+						width: width,
+			#pragma warning disable ZA0503
+						height: height
+			#pragma warning restore ZA0503
+					);
+
+					return Pick(
+						a: a,
+			#pragma warning disable ZA0503
+						b: b
+			#pragma warning restore ZA0503
+					);
+				}
+			}
+			""";
+
+		const string fixedSource = """
+			internal static class Sample
+			{
+				internal static int Pick(object a, object b) => 1;
+
+				internal static int Pick(string x, int skip = 0, string b = "") => 2;
+
+				internal static void Draw(int width, int height) { }
+
+				internal static int Run(string a, string b, int width, int height)
+				{
+					Draw(
+						width,
+			#pragma warning disable ZA0503
+						height: height
+			#pragma warning restore ZA0503
+					);
+
+					return Pick(
+						a: a,
+			#pragma warning disable ZA0503
+						b: b
+			#pragma warning restore ZA0503
+					);
+				}
+			}
+			""";
+
+		AnalyzerRunResult fixAll = await RoslynTestHarness.RunFixAllAsync(source, Rule);
+
+		AnalyzerRunResult onePass =
+			await RoslynTestHarness.RunAsync<RemoveRedundantArgumentNameAnalyzer>(source, Rule);
+
+		Assert.HasCount(1, fixAll.Diagnostics);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, fixAll);
+		RoslynTestHarness.AssertFixedText(fixedSource, onePass);
+	}
+
+	// Before C# 7.2 a silenced name ends the run of names that can go, as a name that stays does.
+	[TestMethod]
+	[DataRow(LanguageVersion.CSharp7_1)]
+	[DataRow(LanguageVersion.CSharp7_2)]
+	public async Task ASilencedNameBeforeAnotherKeepsBothBelowCSharp72(
+		LanguageVersion languageVersion
+	)
+	{
+		const string source = """
+			internal static class Sample
+			{
+				internal static void Draw(int width, int height) { }
+
+				internal static void Run(int width, int height)
+				{
+					Draw(
+			#pragma warning disable ZA0503
+						width: width,
+			#pragma warning restore ZA0503
+						height: height
+					);
+				}
+			}
+			""";
+
+		using IDisposable version = RoslynTestHarness.AtLanguageVersion(languageVersion);
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<RemoveRedundantArgumentNameAnalyzer>(source, Rule);
+
+		bool namesMayPrecedePositions = languageVersion >= LanguageVersion.CSharp7_2;
+
+		Assert.HasCount(namesMayPrecedePositions ? 1 : 0, result.Diagnostics);
+
+		// The silenced name stays in every version.
+		Assert.Contains("width: width", result.FixedText);
+	}
+
+	// A report the pragma suppresses keeps the pragma in use, so IDE0079 never calls it unnecessary.
+	// The harness leaves out suppressed reports, so the compilation is analyzed here with them kept.
+	[TestMethod]
+	[DataRow(LanguageVersion.CSharp7_1)]
+	[DataRow(LanguageVersion.CSharp7_2)]
+	public async Task ASilencedNameIsReportedUnderItsPragmaWithNoFixData(
+		LanguageVersion languageVersion
+	)
+	{
+		const string source = """
+			internal static class Sample
+			{
+				internal static int Pick(object a, object b) => 1;
+
+				internal static int Pick(string x, int skip = 0, string b = "") => 2;
+
+				internal static void Draw(int width, int height) { }
+
+				internal static int Run(string a, string b, int width, int height)
+				{
+					Draw(
+			#pragma warning disable ZA0503
+						width: width,
+			#pragma warning restore ZA0503
+						height: height
+					);
+
+					return Pick(
+						a: a,
+			#pragma warning disable ZA0503
+						b: b
+			#pragma warning restore ZA0503
+					);
+				}
+			}
+			""";
+
+		var compilation = CSharpCompilation.Create(
+			assemblyName: "Sample",
+
+			syntaxTrees:
+			[
+				CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(languageVersion)),
+			],
+
+			references: RoslynTestHarness.MetadataReferences,
+
+			options: new CSharpCompilationOptions(
+				OutputKind.DynamicallyLinkedLibrary,
+				specificDiagnosticOptions: Rule
+			)
+		);
+
+		CompilationWithAnalyzersOptions options = new(
+			options: new AnalyzerOptions([]),
+			onAnalyzerException: null,
+			concurrentAnalysis: false,
+			logAnalyzerExecutionTime: false,
+			reportSuppressedDiagnostics: true
+		);
+
+		Diagnostic[] diagnostics =
+		[
+			.. await compilation
+				.WithAnalyzers([new RemoveRedundantArgumentNameAnalyzer()], options)
+				.GetAnalyzerDiagnosticsAsync(),
+		];
+
+		string[] ReadNames(bool suppressed)
+		{
+			return
+			[
+				.. diagnostics
+					.Where(diagnostic => diagnostic.IsSuppressed == suppressed)
+					.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start)
+					.Select(diagnostic =>
+						source.Substring(
+							diagnostic.Location.SourceSpan.Start,
+							diagnostic.Location.SourceSpan.Length
+						)
+					),
+			];
+		}
+
+		// The name of `a` stays unreported, as removing it alone lets the other `Pick` win.
+		Assert.AreSequenceEqual(["width:", "b:"], ReadNames(suppressed: true));
+
+		Assert.IsTrue(
+			diagnostics
+				.Where(static diagnostic => diagnostic.IsSuppressed)
+				.All(static diagnostic => diagnostic.Properties.IsEmpty)
+		);
+
+		// Before C# 7.2 the silenced name of `width` ends the run, so `height` keeps its name too.
+		string[] reported = languageVersion >= LanguageVersion.CSharp7_2 ? ["height:"] : [];
+		Assert.AreSequenceEqual(reported, ReadNames(suppressed: false));
 	}
 
 	// Without the names, an outer overload that the names ruled out can win, with a lambda that calls another method.

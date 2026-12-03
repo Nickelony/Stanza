@@ -9,14 +9,16 @@ This page lists each place and the decision the rules take there.
 A fix writes or removes blank lines, apart from the [parameter names](#calls) the call rules write, and never moves code.
 The [shared analysis](Architecture.md#shared-analysis) reads each file once and gives each gap to one rule.
 
-- A rule asks for a gap from the shape of the syntax tree and the comments alone, never from a blank line that is already there.
-  Three rules read one: `ZA3009` ends its stanza at it, and `ZA3052` and `ZA3053` find a loose run by it.
+- A rule asks for a gap from the syntax tree and the comments.
+  Some rules also read the blank lines a file has: to keep a section, to find a binding that opens a stanza,
+  or to find a loose run.
 - A rule that removes a blank line acts only on one that stands.
-- A blank line another rule's fix writes stands where `ZA3009` already ends its stanza, so any fix order reaches one text.
+- A blank line another rule's fix writes stands where `ZA3013` already ends its stanza, so any fix order reaches one text.
 - The first enabled rule in the [owner order](Rule-map.md#one-owner-per-gap) that asks for a gap reports it, and the others stay silent.
 - A rule that is off asks for nothing, so the next rule that asks for the gap reports it.
-- The one rule that reads other rules, `ZA3009`, ends its stanza at each gap that another enabled rule asks for.
-- A container of exactly two single-line units belongs to `ZA3051` alone, as the [next section](#two-single-line-units) says.
+- `ZA3013` ends its stanza at a blank line or at a gap another rule asks for,
+  and reads through a blank line that a keep rule removes in the same fix.
+- A container of exactly two single-line units belongs to `ZA3054`, as the [next section](#two-single-line-units) says.
   A function docstring above them does not count as a unit.
 - A rule that keeps a pair apart wins a gap over the rules that write a blank line.
 - A rule that keeps a run yields every gap that a rule which writes a blank line asks for, as the [architecture](Architecture.md#roles) says.
@@ -24,8 +26,11 @@ The [shared analysis](Architecture.md#shared-analysis) reads each file once and 
 
 ## Two single-line units
 
-`ZA3051` removes the blank line between the only two units of a container when each spans one line.
-The rules that add a blank line ask for nothing in such a container, so the two kinds of rule never meet.
+`ZA3054` removes the blank line between the only two units of a container when each spans one line.
+The rules that add a blank line ask for nothing in such a container, whether `ZA3054` is on or off,
+so the two kinds of rule never meet.
+
+While `ZA3054` is off, the keep rules `ZA3057` to `ZA3064` judge the gap as they judge any other.
 A function docstring is documentation and no step of the code, so it does not count as a unit.
 
 | Quirk | Decision |
@@ -46,8 +51,8 @@ A function docstring is documentation and no step of the code, so it does not co
 | A comment directly above a statement, such as `# type: ignore`, `# noqa`, `# pragma: no cover`, `# pylint: disable=...` or `# fmt: skip` | It belongs to the statement. The blank line goes above the comment, so the comment stays adjacent. |
 | A comment that trails the previous statement, as in `a = 1  # note` then `b = 2` | It belongs to the previous statement. Only a comment on a later line can lead the next one. |
 | A comment separated from the statement below by a blank line | It is detached, and a blank line that stands between it and the statement satisfies the gap. |
-| A tool directive, a comment that opens with `type:`, `noqa`, `pragma`, `fmt:`, `yapf:`, `pylint:`, `pyright:`, `pyre-`, `mypy:`, `isort:`, `flake8:`, `ruff:`, `nosec`, `noinspection` or `pytype:` in any case | `ZA3012` and the clause rules read this one definition. |
-| A tool directive above a statement | It stays attached, but `ZA3012` ignores it, because it annotates a line and does not introduce a group. |
+| A tool directive, a comment that opens with `type:`, `noqa`, `pragma`, `fmt:`, `yapf:`, `pylint:`, `pyright:`, `pyre-`, `mypy:`, `isort:`, `flake8:`, `ruff:`, `nosec`, `noinspection` or `pytype:` in any case | `ZA3016` and the clause rules read this one definition. |
+| A tool directive above a statement | It stays attached, but `ZA3016` ignores it, because it annotates a line and does not introduce a group. |
 | A comment indented deeper than the statement below, as at the end of an `if` body | It trails the block above, so the blank line goes below it. |
 | A comment indented less than the statement below | The gap is left as written, because the owner of the comment is unclear. |
 | A comment inside a unit | Never read. Only the lines between two units count. |
@@ -58,11 +63,11 @@ A function docstring is documentation and no step of the code, so it does not co
 
 | Quirk | Decision |
 | --- | --- |
-| The module docstring | A unit that opens the file, or follows the shebang and encoding lines. `ZA3017` asks for the blank line below it. |
-| The class docstring | `ZA3013` asks for the blank line below it, as PEP 257 and both formatters do. |
-| The function docstring | No rule asks for a blank line below it, because pydocstyle `D202` forbids one. `ZA3051` does not count it as a unit. `ZA3203` removes the blank line above it, as `D201` asks. |
+| The module docstring | A unit that opens the file, or follows the shebang and encoding lines. `ZA3021` asks for the blank line below it. |
+| The class docstring | `ZA3017` asks for the blank line below it, as PEP 257 and both formatters do. |
+| The function docstring | No rule asks for a blank line below it, because pydocstyle `D202` forbids one. `ZA3054` does not count it as a unit. `ZA3203` removes the blank line above it, as `D201` asks. |
 | A string below the first statement | Not a docstring. It is a statement like any other. |
-| The shebang and the encoding line | One unit, the preamble. `ZA3017` asks for the blank line below it. The encoding line counts on line one, or on line two under a comment. |
+| The shebang and the encoding line | One unit, the preamble. `ZA3021` asks for the blank line below it. The encoding line counts on line one, or on line two under a comment. |
 
 ## Definitions
 
@@ -81,10 +86,10 @@ A function docstring is documentation and no step of the code, so it does not co
 | `try`, `except`, `else` and `finally` | One statement, and each clause body is a container of its own. |
 | `with` and `async with`, `for` and `async for`, `while` | Multi-line statements, unless written on one line. |
 | `match` | The statement is one unit. The gap between two `case` clauses is judged by `ZA3111`, `ZA3112` and `ZA3113`, and the statements around it by `ZA3001`. |
-| A call through `super()` | A base call, which `ZA3010` sets apart when it opens or closes a function body. Any other call through `super()` is an invocation. |
-| `signal.connect(handler)` | A subscription while `ZA3007` is enabled and `subscription-roots` matches the callee, else an invocation. |
+| A call through `super()` | A base call, which `ZA3014` sets apart when it opens or closes a function body. Any other call through `super()` is an invocation. |
+| `signal.connect(handler)` | A subscription while `ZA3008` is enabled and `subscription-roots` matches the callee, else an invocation. |
 | `global` and `nonlocal` | Declarations of a kind each, so a run of `global` names stands apart from a run of assignments. |
-| `yield` and `yield from` | Plain statements, not a run. |
+| `yield` and `yield from` | A yield statement while `ZA3007` is enabled, else a plain statement. A `yield` that binds a name, as in `data = yield`, is a declaration. |
 | A walrus, a lambda or a comprehension inside a statement | Part of the statement. They never change which run it joins. |
 | `__all__ = [...]` | A declaration like any other. |
 | `if __name__ == "__main__":` | A multi-line statement like any other. |
@@ -143,9 +148,11 @@ A gap is joined, and the rules leave it as written, when a blank line would spli
 - The fix inserts a line break at the start of the line of the next unit, so it never lands inside a string.
 - A name goes before the first token of an argument, so it never lands inside a string either.
   A call inside an f-string gets names on Python 3.12 and later, and is skipped before, because the tokenizer reads the whole f-string as one token.
+- A call inside a self-documenting field such as `{call(1)=}` is skipped on every version, because the field prints the text of its expression.
+- A call inside a template string (`t"..."`, Python 3.14 and later) is skipped, because each interpolation keeps the text it was written with.
 - A line break uses the line ending the file already uses, so a CRLF file stays CRLF, and the encoding and the byte order mark stay as read.
 - After a fix, the tool compares the syntax tree with the expected one, as the [architecture](Architecture.md#engine) says,
-  and refuses to write a file whose tree differs.
+  and refuses to write a file whose tree differs or whose text the compiler refuses.
 - A file whose tree is too deeply nested to compare, such as an expression of 1,200 terms, is an error after a fix, so the file is left as written.
   `check` still reports its findings.
 
@@ -154,12 +161,14 @@ A gap is joined, and the rules leave it as written, when a blank line would spli
 | Quirk | Decision |
 | --- | --- |
 | A loose run | A chain of single-line statements, or of class members, with blank lines alone between neighbors. |
-| A comment, a trailing comment or a multi-line unit | Ends the run, and `ZA3052` to `ZA3055` keep its blank lines. |
+| A comment, a trailing comment or a multi-line unit | Ends the run, and `ZA3052`, `ZA3053`, `ZA3055` and `ZA3056` keep its blank lines. |
 | A jump, an import, a function or a class | It is no part of a loose run. |
 | A unit tight against its other neighbor | It stays out of the run, unless a rule that writes a blank line asks for that gap. |
 | A gap that a rule which writes a blank line asks for | It stays blank, and it ends the run. |
-| Two declarations of different types | One run for `ZA3054` while `ZA3003` is off, and two runs while it is enabled. |
-| A blank line between two sections of a run | `ZA3054` and `ZA3055` keep it when each side holds at least two units tight against each other, and a lone unit between two sections is a section. |
+| Two declarations of different types | One run for `ZA3055` while `ZA3003` is off, and two runs while it is enabled. |
+| A blank line between two sections of a run | `ZA3055` and `ZA3056` keep it when each side holds at least two units tight against each other, and a lone unit between two sections is a section. |
+| A blank line between two sections of a group that `ZA3064` or `ZA3061` keeps | It ends the runs of the grouping rules, so `ZA3052` and `ZA3055` keep it too. |
+| A blank line that a keep rule removes, such as `ZA3058` or `ZA3064` | It reads as tight, so no unit of the kept group joins a loose run. |
 
 ## Calls
 
@@ -170,21 +179,27 @@ The [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) lists the cal
 | --- | --- |
 | A builtin or a function of a compiled module, such as `print` or `math.floor` | Left alone, because it has no source. |
 | A call through a value: a local name or parameter that hides the callee, a method of a local variable or an attribute, a call result or a subscript, or a name assigned a value such as a lambda | Left alone, because the class of the value is unknown. |
-| A name bound more than once, inside an `if`, `try`, `with`, loop or `match`, declared `global` elsewhere, or bound by no statement the rule reads | Left alone, because the binding that runs is unknown. |
+| A name bound more than once, inside an `if`, `try`, `with`, loop or `match`, rebound by a `:=` even in a header, declared `global` elsewhere, or bound by no statement the rule reads | Left alone, because the binding that runs is unknown. |
+| Any name of a project module that writes `globals()`, runs `exec` in its own namespace, runs a module-level `eval` of a text that is not a constant or holds `:=`, or reaches those functions by an alias | Left alone, because a name may be rebound with no statement that binds it. Reading `globals()`, `exec(code, namespace)` and a constant `eval` are no write. |
 | A decorator that may change the signature, such as `functools.lru_cache` or a decorator of the project | Left alone. A few that keep the signature, such as `staticmethod`, `classmethod` and `abc.abstractmethod`, are read through. |
 | A module that is missing, compiled, sourceless, unparsable or shadowed, or beside which a `.pyi` stub stands | Left alone, because the rule cannot read the one signature that applies. |
 | A callee from a source that `named-argument-sources` leaves out, or a method that `named-argument-methods` excludes | Left alone, as the [options](rules/ZA3501-name-call-arguments.md#options) say. |
-| A class shape the rule does not model, such as a custom `__new__`, a metaclass or a base it cannot read | Left alone. A dataclass and a named tuple take their fields in declaration order. |
+| A class shape the rule does not model, such as a custom `__new__`, a metaclass, a base it cannot read or a body that touches `__annotations__` or reads `exec`, `eval`, `vars`, `locals` or `__builtins__`, even through an alias or `getattr` | Left alone. A dataclass and a named tuple take their fields in declaration order, a repeated annotation keeping its first place. |
 | An exception class whose `__init__` does not call `super().__init__(...)` as a statement of its own | Left alone, because `BaseException` keeps the arguments it is given. |
 | `Class.method(obj, ...)` | The receiver stays positional and the names start at the next argument. |
 | A positional-only or mangled parameter | Stays positional. A call where one follows an argument that needs a name is left alone. |
+| A callee whose `__code__` a project module assigns or deletes | Left alone, matched by the last name of the callee when the write is to a `def` or `class` the module binds or to a method of such a class. Any other write leaves every call in the project alone, as the next row says. |
+| A `__code__` write that the rule cannot tie to a `def` or method | Every call in the project is left alone. That is `handlers[name].__code__ = ...` or a write through a parameter, a loop variable or an alias. So is a write to a `def` that a decorator other than `staticmethod` or `classmethod` wraps, or to a name that another statement rebinds. The same holds for a method whose name the module sets or deletes on any object, as `cls.f = target` does. |
+| A rewrite through a frame (`sys._getframe(...).f_globals`), the `__globals__` of a function, `object.__setattr__`, `sys.modules[__name__]` or an alias of `__import__("builtins")` | Not seen. Disable `ZA3501` and `ZA3502` for a project that relies on such rewrites. |
+| A function or method that another module rebinds (`lib.f = lib.target`), or a hook that fills a class namespace, such as a metaclass `__new__`, a base `__init_subclass__` or `type.__setattr__(K, "f", target)` | Not seen, like the rewrites above. |
 | A callee that a test double replaces, a form a type checker reads positionally, or a dunder method | Left alone or kept positional, as the [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) lists. |
 | A call with `*args` or `**kwargs`, or with more positional arguments than the callee takes | Left alone. |
 | An argument that is a generator or a `:=` expression without parentheses of its own | The call is left alone, because a name cannot stand in front of it. |
 | A region between `# fmt: off` and `# fmt: on`, or a call that a trailing `# fmt: skip` comment covers | Left alone, as the [comments table](#comments) says. |
-| A call inside an f-string before Python 3.12 | Left alone, as the [content section](#content-a-rule-never-touches) says. |
+| A call inside an f-string before Python 3.12, inside a self-documenting field such as `{call(1)=}`, or inside a template string | Left alone, as the [content section](#content-a-rule-never-touches) says. |
 | A call through `self`, `cls` or `super()` | Named only when no project class that inherits the method reaches another definition. |
-| Any call, when the project passes the size caps of its scan | Left alone, because the checks for test doubles and subclasses read every module, as the [architecture](Architecture.md#the-project-index) says. |
+| Any call, when the project passes the size caps of its scan, or its scan cannot read a directory or a source file | Left alone, because the checks read every module, as the [architecture](Architecture.md#the-project-index) says. |
+| A directory the project scan cannot read, even when `exclude` covers it | The scan ignores `exclude`, so the call rules leave every call of the project alone; `source-roots` names the directories to read instead. |
 
 ## Out of scope
 

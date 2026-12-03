@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -14,11 +14,11 @@ import {
 	leastMaxLooseRunSize,
 	readSharedSettings,
 } from '../src/analysis/environment.ts';
-import { addOrder, removeOrder } from '../src/analysis/ruleNames.ts';
+import { addOrder, keepOrder, removeOrder } from '../src/analysis/ruleNames.ts';
 import plugin, { configs, rules } from '../src/index.ts';
 import { optInRules } from '../src/presets.ts';
 
-import { createConfig, fix, lines, readPresetRules, readRuleLevel } from './helpers.ts';
+import { createConfig, fix, fixWithPreset, lines, lintWithPreset, readPresetRules, readRuleLevel, reporters } from './helpers.ts';
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
@@ -86,6 +86,92 @@ describe('the presets', () => {
 	});
 });
 
+describe('the levels of the rules that remove blank lines', () => {
+	const list = lines('const o = {', '  a: 1,', '', '  b: 2,', '};');
+	const flat = lines('const o = {', '  a: 1,', '  b: 2,', '};');
+
+	it('puts keep-single-line-elements-together in the minimal, moderate and strong presets and in no other', () => {
+		for (const level of ['minimal', 'moderate', 'strong'] as const) {
+			assert.ok('keep-single-line-elements-together' in readPresetRules(level), level);
+		}
+
+		assert.ok(!('keep-single-line-elements-together' in readPresetRules('none')));
+	});
+
+	it('removes the blank line between two single-line elements at the minimal level, where no rule that adds one is on', () => {
+		assert.deepEqual(
+			lintWithPreset(list, 'minimal').map((message) => message.ruleId),
+			['stanza/keep-single-line-elements-together'],
+		);
+
+		assert.equal(fixWithPreset(list, 'minimal'), flat);
+		assert.equal(fixWithPreset(list, 'moderate'), flat);
+		assert.equal(fixWithPreset(list, 'strong'), flat);
+	});
+
+	it('leaves a multi-line element as written below the strong level, where separate-multi-line-elements is not on', () => {
+		const tight = lines('const o = {', '  a: 1,', '  b: {', '    c: 1,', '  },', '};');
+		const apart = lines('const o = {', '  a: 1,', '', '  b: {', '    c: 1,', '  },', '};');
+		const mixed = lines('const o = {', '  a: 1,', '', '  b: 2,', '  c: {', '    d: 1,', '  },', '};');
+
+		assert.equal(fixWithPreset(apart, 'minimal'), apart);
+		assert.equal(fixWithPreset(tight, 'minimal'), tight);
+		assert.equal(fixWithPreset(tight, 'strong'), apart);
+		assert.equal(fixWithPreset(mixed, 'minimal'), lines('const o = {', '  a: 1,', '  b: 2,', '  c: {', '    d: 1,', '  },', '};'));
+		assert.equal(fixWithPreset(mixed, 'strong'), lines('const o = {', '  a: 1,', '  b: 2,', '', '  c: {', '    d: 1,', '  },', '};'));
+	});
+
+	it('keeps both rules that keep a run together out of every preset, and joins a run only where an entry enables them', () => {
+		const code = lines('log(1);', '', 'log(2);', '', 'log(3);');
+
+		for (const level of ['none', 'minimal', 'moderate', 'strong'] as const) {
+			assert.ok(!('keep-statement-runs-together' in readPresetRules(level)), level);
+			assert.ok(!('keep-member-runs-together' in readPresetRules(level)), level);
+		}
+
+		assert.equal(fixWithPreset(code, 'strong'), code);
+		assert.equal(fixWithPreset(code, 'strong', 'file.ts', true), lines('log(1);', 'log(2);', 'log(3);'));
+
+		assert.deepEqual(
+			lintWithPreset(code, 'moderate', 'file.ts', true).map((message) => message.ruleId),
+			['stanza/keep-statement-runs-together', 'stanza/keep-statement-runs-together'],
+		);
+
+		assert.deepEqual(lintWithPreset(code, 'minimal', 'file.ts', true), []);
+	});
+
+	it('puts both rules that gather loose runs in the strong preset and in no level below it', () => {
+		for (const name of ['gather-loose-statements', 'gather-loose-members']) {
+			assert.ok(name in readPresetRules('strong'), name);
+
+			for (const level of ['none', 'minimal', 'moderate'] as const) {
+				assert.ok(!(name in readPresetRules(level)), `${name} at ${level}`);
+			}
+		}
+
+		const code = lines(
+			'class A {',
+			'  a = 1;',
+			'',
+			'  b = 2;',
+			'',
+			'  c = 3;',
+			'',
+			'  d = 4;',
+			'}',
+			'',
+			...['a();', '', 'b();', '', 'c();', '', 'd();'],
+		);
+
+		assert.equal(fixWithPreset(code, 'moderate'), code);
+
+		assert.equal(
+			fixWithPreset(code, 'strong'),
+			lines('class A {', '  a = 1;', '  b = 2;', '  c = 3;', '  d = 4;', '}', '', 'a();', 'b();', 'c();', 'd();'),
+		);
+	});
+});
+
 describe('the options', () => {
 	it('reject a value the schema does not allow', () => {
 		const code = lines('run();');
@@ -150,6 +236,100 @@ function readLevels(markdown: string): [string, string][] {
 	return [...markdown.matchAll(row)].map((match) => [match[1] ?? '', match[2] ?? '']);
 }
 
+/** Reads the title of each C# rule from the `# <ID> - <title>` heading of its page under `docs/rules` at the root of the repository. */
+function readCSharpTitles(): Map<string, string> {
+	const directory = '../../docs/rules/';
+
+	return new Map(
+		readdirSync(fileURLToPath(new URL(directory, import.meta.url))).map((file) => {
+			const heading = /^# (ZA\d{4}) - (.+)$/m.exec(read(`${directory}${file}`));
+
+			assert.ok(heading, `${file} has no heading of an ID and a title`);
+
+			return [heading[1] ?? '', heading[2] ?? ''];
+		}),
+	);
+}
+
+/** Reads the IDs that the `## C# counterpart` section of a rule's page links, which are none when the section says `None.`. */
+function readCounterparts(name: string): string[] {
+	const heading = '## C# counterpart';
+
+	const section =
+		read(`../docs/rules/${name}.md`)
+			.split(/^(?=## )/m)
+			.find((part) => part.startsWith(heading))
+			?.slice(heading.length)
+			.trim() ?? '';
+
+	return section.startsWith('None.') ? [] : [...section.matchAll(/\[(ZA\d{4}) - /g)].map((match) => match[1] ?? '');
+}
+
+/** The words of a C# title that step 5 of the naming steps of the rule map swaps for the JS construct. */
+const constructSwaps: [string, string][] = [
+	['switch sections', 'switch-cases'],
+	['file-scoped namespace', 'directives'],
+	['markup elements', 'jsx-children'],
+];
+
+/** The words of a C# title that step 6 swaps for the noun that covers the kinds of list of a rule that folds several. */
+const coveringNouns: [string, string][] = [
+	['initializer members', 'elements'],
+	['collection elements', 'elements'],
+	['arguments', 'elements'],
+	['parameters', 'elements'],
+];
+
+/** The rules that the rule map lists as names that break the steps, with what each breaks. */
+const namingExceptions: Record<string, string> = {
+	'gather-loose-statements': 'drops a run of',
+	'gather-loose-members': 'drops a run of',
+	'keep-two-units-together': 'drops of a container',
+	'keep-assertion-with-binding': 'drops narrowing',
+	'keep-stacked-case-labels-together': 'names the one gap of ZA0204 that it judges',
+	'separate-test-blocks': 'has no C# counterpart',
+};
+
+/**
+ * Turns a C# title into a JS rule name by the naming steps of the rule map, each marked with its number.
+ * A rule that folds several C# rules passes `folds`, so the covering noun of step 6 replaces the kind of list of the first.
+ */
+function deriveName(title: string, folds = false): string {
+	// 1: the articles and its are dropped.
+	const kept = (word: string) => !['a', 'an', 'the', 'its'].includes(word);
+	const [verb = '', ...rest] = title.toLowerCase().split(' ');
+
+	// The object of the verb ends where the second unit of a pair or the closing word of a keep rule starts.
+	const end = rest.findIndex((word) => ['with', 'together', 'adjacent'].includes(word));
+	const object = end === -1 ? rest : rest.slice(0, end);
+	const tail = end === -1 ? [] : rest.slice(end);
+
+	// 3 and 4: an object that the title brings in with a or an becomes plural, unless the title names a pair.
+	const plural = tail[0] !== 'with' && ['a', 'an'].includes(object[0] ?? '');
+	const of = object.indexOf('of');
+	const head = (of === -1 ? object : object.slice(0, of)).filter(kept);
+	const after = of === -1 ? [] : object.slice(of + 1).filter(kept);
+
+	if (plural) {
+		head.push(`${head.pop()}s`);
+	}
+
+	// 2: the noun after of becomes singular.
+	if (after.length > 0) {
+		after.push(after.pop()!.replace(/s$/, ''));
+	}
+
+	// 2: the noun after of leads the object, and the closing words follow it.
+	let words = [verb, ...after, ...head, ...tail.filter(kept)].join(' ');
+
+	// 5 and 6: a construct that JS lacks, and the kinds of list that a fold covers.
+	for (const [from, to] of folds ? [...constructSwaps, ...coveringNouns] : constructSwaps) {
+		words = words.replace(new RegExp(`\\b${from}\\b`), to);
+	}
+
+	return words.replaceAll(' ', '-');
+}
+
 describe('the shared settings', () => {
 	it('read the default list of guard roots, or the one a setting gives', () => {
 		assert.deepEqual([...readSharedSettings({}).guardRoots], [...defaultGuardRoots]);
@@ -196,7 +376,7 @@ describe('the shared settings', () => {
 	});
 
 	it('reject an unknown key, and name the keys that exist', () => {
-		const known = 'the settings are assertionRoots, guardRoots, maxLooseRunSize and testRoots.';
+		const known = 'the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots and testRoots.';
 
 		assert.throws(
 			() => readSharedSettings({ stanza: { maxLooseRunsize: 5 } }),
@@ -207,7 +387,7 @@ describe('the shared settings', () => {
 	});
 
 	it('reject a list that is no array, and name the key and the value', () => {
-		for (const key of ['assertionRoots', 'testRoots', 'guardRoots']) {
+		for (const key of ['assertionRoots', 'testRoots', 'guardRoots', 'receiverRoots']) {
 			assert.throws(
 				() => readSharedSettings({ stanza: { [key]: 'expect' } }),
 				new Error(`Stanza: setting "${key}" must be an array of strings, but is "expect".`),
@@ -226,6 +406,23 @@ describe('the shared settings', () => {
 		);
 
 		assert.throws(() => readSharedSettings({ stanza: { guardRoots: [null] } }), /but item 0 is null./);
+	});
+
+	it('reject a name that is blank or has spaces around it, which would match nothing, and name the item', () => {
+		assert.throws(
+			() => readSharedSettings({ stanza: { receiverRoots: ['db', ''] } }),
+			new Error('Stanza: setting "receiverRoots" must list names that are not blank and have no spaces around them, but item 1 is "".'),
+		);
+
+		for (const key of ['assertionRoots', 'testRoots', 'guardRoots', 'receiverRoots']) {
+			for (const name of [' ', ' logger ', 'logger\t']) {
+				assert.throws(
+					() => readSharedSettings({ stanza: { [key]: [name] } }),
+					/must list names that are not blank and have no spaces around them/,
+					name,
+				);
+			}
+		}
 	});
 
 	it('reject a limit that is no whole number from the least to the greatest, and name the value', () => {
@@ -260,7 +457,7 @@ describe('the shared settings', () => {
 		for (const value of ['strict', 3, null, true, ['guardRoots']]) {
 			assert.throws(
 				() => readSharedSettings({ stanza: value }),
-				/^Error: Stanza: settings.stanza must be an object of settings, but is .*; the settings are assertionRoots, guardRoots, maxLooseRunSize and testRoots.$/,
+				/^Error: Stanza: settings.stanza must be an object of settings, but is .*; the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots and testRoots.$/,
 				String(value),
 			);
 		}
@@ -270,7 +467,7 @@ describe('the shared settings', () => {
 		const code = lines('run();');
 
 		const message =
-			/Stanza: unknown setting "maxLooseRunsize" in settings.stanza; the settings are assertionRoots, guardRoots, maxLooseRunSize and testRoots./;
+			/Stanza: unknown setting "maxLooseRunsize" in settings.stanza; the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots and testRoots./;
 
 		for (const name of Object.keys(rules)) {
 			assert.throws(() => new Linter().verify(code, createConfig({ [name]: 'error' }, { stanza: { maxLooseRunsize: 5 } })), message, name);
@@ -333,6 +530,36 @@ describe('the shared settings', () => {
 	});
 });
 
+describe('the roots', () => {
+	it('make a call to a test root a test block that joins no run, whether or not separate-test-blocks is enabled', () => {
+		const code = lines("it.todo('a');", "it.todo('b');", 'log(1);');
+		const runs: Record<string, Linter.RuleEntry> = { 'separate-invocation-runs': 'error', 'separate-await-runs': 'error' };
+
+		assert.deepEqual(reporters(code, runs), []);
+		assert.deepEqual(reporters(code, { ...runs, 'separate-test-blocks': 'error' }), ['stanza/separate-test-blocks']);
+		assert.deepEqual(reporters(code, runs, 'file.ts', { stanza: { testRoots: [] } }), ['stanza/separate-invocation-runs']);
+	});
+
+	it('make a name that is a test root and an assertion root a test block', () => {
+		const code = lines('check(1);', 'check(2);', 'log(1);');
+		const settings = { stanza: { assertionRoots: ['check'] } };
+
+		assert.deepEqual(reporters(code, { 'separate-assertion-runs': 'error' }, 'file.ts', settings), ['stanza/separate-assertion-runs']);
+
+		assert.deepEqual(
+			reporters(code, { 'separate-assertion-runs': 'error' }, 'file.ts', { stanza: { ...settings.stanza, testRoots: ['check'] } }),
+			[],
+		);
+	});
+
+	it('read an empty list as no roots', () => {
+		const code = lines('expect(1);', 'expect(2);', 'log(1);');
+
+		assert.deepEqual(reporters(code, { 'separate-assertion-runs': 'error' }), ['stanza/separate-assertion-runs']);
+		assert.deepEqual(reporters(code, { 'separate-assertion-runs': 'error' }, 'file.ts', { stanza: { assertionRoots: [] } }), []);
+	});
+});
+
 describe('the documentation', () => {
 	it('lists each rule, at the level of its preset and in the order of the presets, in the readme', () => {
 		const listed = readLevels(read('../README.md'));
@@ -357,12 +584,56 @@ describe('the documentation', () => {
 		}
 	});
 
+	it('names the C# counterparts of each rule in the rule map by the titles of their pages', () => {
+		const titles = readCSharpTitles();
+		const map = read('../docs/Rule-map.md').split(/\r?\n/);
+
+		for (const name of Object.keys(rules)) {
+			const codes = readCounterparts(name);
+			const row = map.find((line) => line.includes(`| [\`${name}\`](rules/${name}.md) |`));
+			const expected = codes.length === 0 ? 'none' : codes.map((code) => `\`${code}\` ${titles.get(code)}`).join(', ');
+
+			assert.equal(row?.split(' | ')[0], `| ${expected}`, `${name} names its C# counterparts apart from their pages`);
+		}
+	});
+
+	it('names each rule by the naming steps of the rule map, or lists it among the names that break them', () => {
+		const titles = readCSharpTitles();
+
+		for (const name of Object.keys(rules)) {
+			const codes = readCounterparts(name);
+			const derived = codes.length === 0 ? 'none' : deriveName(titles.get(codes[0] ?? '') ?? '', codes.length > 1);
+
+			if (name in namingExceptions) {
+				assert.notEqual(name, derived, `${name} follows the steps, so it breaks none`);
+			} else {
+				assert.equal(name, derived, `${name} breaks the naming steps without a reason in the rule map`);
+			}
+		}
+	});
+
+	it('lists the names that break the naming steps in the rule map as the tests do', () => {
+		const map = read('../docs/Rule-map.md');
+		const section = /^These names break the steps:$([^]*?)^## /m.exec(map)?.[1] ?? '';
+		const listed = [...section.matchAll(/`([a-z-]+)`/g)].map((match) => match[1] ?? '').filter((name) => name in rules);
+
+		assert.deepEqual(listed.toSorted(), Object.keys(namingExceptions).toSorted());
+	});
+
 	it('lists the owner order of the rule map in the order of the code', () => {
 		const map = read('../docs/Rule-map.md');
 		const section = map.slice(map.indexOf('## One owner per gap'));
 		const listed = [...section.matchAll(/^\d+\. `([a-z-]+)`$/gm)].map((match) => match[1]);
 
 		assert.deepEqual(listed, [...addOrder]);
+	});
+
+	it('lists the order of the rules that keep a pair in the rule map in the order of the code', () => {
+		const map = read('../docs/Rule-map.md');
+		const section = /^## Rules that keep a pair together$([^]*?)^## /m.exec(map)?.[1] ?? '';
+		const listed = [...(section.split('Each removes')[0] ?? '').matchAll(/`(keep-[a-z-]+)`/g)].map((match) => match[1]);
+
+		assert.deepEqual(listed, [...keepOrder]);
 	});
 
 	it('lists the order of the rules that remove a gap in the rule map in the order of the code', () => {

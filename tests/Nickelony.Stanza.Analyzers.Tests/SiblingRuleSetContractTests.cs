@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,6 +14,11 @@ namespace Nickelony.Stanza.Analyzers.Tests;
 public sealed class SiblingRuleSetContractTests
 {
 	public static IEnumerable<object[]> Sets => SiblingRuleSets.Rows();
+
+	private static readonly Dictionary<string, string> s_blocks = new(StringComparer.Ordinal)
+	{
+		["stanza_commented_sibling_scope"] = "blocks",
+	};
 
 	[TestMethod]
 	[DynamicData(
@@ -213,7 +219,35 @@ public sealed class SiblingRuleSetContractTests
 		DynamicDataDisplayName = nameof(RowNames.GetRowName),
 		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
 	)]
-	public async Task TheTightRuleRemovesTheBlankLineAboveACommentWhereTheCommentedSiblingRuleIsOn(
+	public async Task TheCommentedSiblingRuleWritesTheBlankLineAboveACommentWhereTheTightRuleIsOn(
+		SiblingRuleSet siblings
+	)
+	{
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			siblings.Build((siblings.SingleLine, SiblingRuleSet.CommentTravelsFixed)),
+
+			TestRuleSets.Only(
+				siblings.KeepSingleLine,
+				DiagnosticDescriptors.SeparateCommentedSibling
+			)
+		);
+
+		Assert.HasCount(1, OfRules(result, DiagnosticDescriptors.SeparateCommentedSibling));
+		Assert.IsEmpty(OfRules(result, siblings.KeepSingleLine));
+
+		RoslynTestHarness.AssertFixedText(
+			siblings.Build((siblings.SingleLine, SiblingRuleSet.CommentTravels)),
+			result
+		);
+	}
+
+	[TestMethod]
+	[DynamicData(
+		nameof(Sets),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task TheTightRuleLeavesTheBlankLineAboveACommentWhereTheCommentedSiblingRuleIsOn(
 		SiblingRuleSet siblings
 	)
 	{
@@ -224,6 +258,38 @@ public sealed class SiblingRuleSetContractTests
 				siblings.KeepSingleLine,
 				DiagnosticDescriptors.SeparateCommentedSibling
 			)
+		);
+
+		Assert.IsEmpty(
+			OfRules(result, siblings.KeepSingleLine, DiagnosticDescriptors.SeparateCommentedSibling)
+		);
+
+		RoslynTestHarness.AssertFixedText(
+			siblings.Build((siblings.SingleLine, SiblingRuleSet.CommentTravels)),
+			result
+		);
+	}
+
+	// Under `blocks` the commented sibling rule judges no list, so the tight rule owns the gap above a comment there.
+	[TestMethod]
+	[DynamicData(
+		nameof(Sets),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task UnderBlocksTheTightRuleRemovesTheBlankLineAboveAComment(
+		SiblingRuleSet siblings
+	)
+	{
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			siblings.Build((siblings.SingleLine, SiblingRuleSet.CommentTravels)),
+
+			TestRuleSets.Only(
+				siblings.KeepSingleLine,
+				DiagnosticDescriptors.SeparateCommentedSibling
+			),
+
+			s_blocks
 		);
 
 		Assert.HasCount(1, OfRules(result, siblings.KeepSingleLine));
@@ -241,7 +307,7 @@ public sealed class SiblingRuleSetContractTests
 		DynamicDataDisplayName = nameof(RowNames.GetRowName),
 		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
 	)]
-	public async Task TheCommentedSiblingRuleWritesNoBlankLineWhereTheTightRuleIsOn(
+	public async Task UnderBlocksTheCommentedSiblingRuleWritesNoBlankLineInTheList(
 		SiblingRuleSet siblings
 	)
 	{
@@ -251,7 +317,9 @@ public sealed class SiblingRuleSetContractTests
 			TestRuleSets.Only(
 				siblings.KeepSingleLine,
 				DiagnosticDescriptors.SeparateCommentedSibling
-			)
+			),
+
+			s_blocks
 		);
 
 		Assert.IsEmpty(

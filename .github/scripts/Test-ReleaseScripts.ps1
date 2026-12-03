@@ -8,7 +8,9 @@
 	Each case turns a changelog from fixtures/changelog into the changelog its `.after.txt` file holds, which Assert-ChangelogReleased.ps1 must accept.
 	Each released changelog of fixtures/changelog yields the notes its `.expected.txt` file holds, or the failure its case names.
 	It also checks the heading patterns that release.ps1, the release workflow and those scripts share.
-	It never runs release.ps1 or wiki.ps1, so it changes nothing in the repository.
+	It also runs release.ps1 itself in a throwaway git repository under the temp directory.
+	It runs a first release, a changelog that already holds a correctly linked section for the version, and one with a malformed section, which must leave every file byte for byte as it was.
+	It never runs wiki.ps1, and it changes nothing in this repository.
 	Fails with every check that did not hold, and exits non-zero.
 
 .EXAMPLE
@@ -121,6 +123,70 @@ function Invoke-ChangelogRelease {
 
 	Add-ChangelogRelease -Lines $changelog.Lines -Version $Version -Date $date
 	Write-TextLines -Path $Path -Lines $changelog.Lines -NewLine $changelog.NewLine
+}
+
+# Runs the real release.ps1 in a throwaway repository holding the changelog, the two tracking files and the scripts it calls.
+# Returns the exit code and the bytes of the three files before and after.
+function Invoke-ReleaseScript {
+	param(
+		[string] $Changelog,
+
+		[string] $Version
+	)
+
+	$root = Join-Path $work ('repo-' + [guid]::NewGuid().ToString('N'))
+	$analyzers = Join-Path $root 'src/Nickelony.Stanza.Analyzers'
+	$scripts = Join-Path $root '.github/scripts'
+
+	$null = New-Item -ItemType Directory -Path $analyzers, $scripts
+
+	Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../release.ps1') -Destination $root
+	Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' | Copy-Item -Destination $scripts
+
+	$header = "; Shipped analyzer releases`n; https://example.com/help`n"
+	$rows = "### New Rules`n`nRule ID | Category | Severity | Notes`n--------|----------|----------|------`nZA0001  | Formatting | Info | Separate things.`nZA0002  | Formatting | Info | Separate more things.`n"
+
+	[System.IO.File]::WriteAllText((Join-Path $analyzers 'AnalyzerReleases.Shipped.md'), $header)
+	[System.IO.File]::WriteAllText((Join-Path $analyzers 'AnalyzerReleases.Unshipped.md'), "; Unshipped analyzer release`n`n$rows")
+	[System.IO.File]::WriteAllText((Join-Path $root 'CHANGELOG.md'), $Changelog)
+
+	$files = @('src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Shipped.md', 'src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Unshipped.md', 'CHANGELOG.md')
+
+	git -C $root init -q
+	git -C $root config core.autocrlf false
+	git -C $root add -A
+	git -C $root -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m 'Start'
+
+	if ($LASTEXITCODE -ne 0) {
+		throw 'The throwaway repository could not be committed.'
+	}
+
+	$before = @($files | ForEach-Object { , [System.IO.File]::ReadAllBytes((Join-Path $root $_)) })
+	$shell = (Get-Process -Id $PID).Path
+
+	# The failure release.ps1 reports arrives on its error stream, which Windows PowerShell 5.1 raises as an error under Stop.
+	$ErrorActionPreference = 'Continue'
+
+	$null = & $shell -NoProfile -NonInteractive -File (Join-Path $root 'release.ps1') -Version $Version -Date $date 2>&1
+
+	$exitCode = $LASTEXITCODE
+
+	$after = @($files | ForEach-Object { , [System.IO.File]::ReadAllBytes((Join-Path $root $_)) })
+	$unchanged = $true
+
+	for ($index = 0; $index -lt $files.Count; $index++) {
+		if ([System.Convert]::ToBase64String($before[$index]) -cne [System.Convert]::ToBase64String($after[$index])) {
+			$unchanged = $false
+		}
+	}
+
+	return [pscustomobject]@{
+		ExitCode = $exitCode
+		Unchanged = $unchanged
+		Shipped = [System.IO.File]::ReadAllText((Join-Path $root $files[0]))
+		Unshipped = [System.IO.File]::ReadAllText((Join-Path $root $files[1]))
+		Changelog = [System.IO.File]::ReadAllText((Join-Path $root 'CHANGELOG.md'))
+	}
 }
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("stanza-release-test-" + [guid]::NewGuid().ToString('N'))
@@ -255,6 +321,29 @@ try {
 
 		Assert-Check $threw "The release steps accept a changelog with $name."
 	}
+
+	# release.ps1 itself runs in a throwaway repository, so the order of its checks and writes is tested, not only its helpers.
+	$firstRelease = [System.IO.File]::ReadAllText((Join-Path $fixtures 'first-release.before.txt'))
+	$released = [System.IO.File]::ReadAllText((Join-Path $fixtures 'first-release.after.txt'))
+
+	$result = Invoke-ReleaseScript -Changelog $firstRelease -Version '1.0.0'
+
+	Assert-Check ($result.ExitCode -eq 0) "release.ps1 fails on a first release (exit code $($result.ExitCode))."
+	Assert-Check ($result.Changelog -ceq $released) 'release.ps1 does not write the expected changelog for a first release.'
+	Assert-Check ($result.Shipped.Contains('## Release 1.0.0') -and $result.Shipped.Contains('ZA0001')) 'release.ps1 does not move the rule rows into the shipped file on a first release.'
+	Assert-Check (-not $result.Unshipped.Contains('ZA0001')) 'release.ps1 leaves the rule rows in the unshipped file on a first release.'
+
+	$result = Invoke-ReleaseScript -Changelog $released -Version '1.0.0'
+
+	Assert-Check ($result.ExitCode -eq 0) "release.ps1 fails on a changelog that already holds a correctly linked section (exit code $($result.ExitCode))."
+	Assert-Check ($result.Changelog -ceq $released) 'release.ps1 changes a changelog that already holds a correctly linked section.'
+	Assert-Check ($result.Shipped.Contains('## Release 1.0.0')) 'release.ps1 does not move the rule rows when the changelog section already exists.'
+
+	$malformed = $released -replace '(?m)^\[Unreleased\]:.*\r?\n', ''
+	$result = Invoke-ReleaseScript -Changelog $malformed -Version '1.0.0'
+
+	Assert-Check ($result.ExitCode -ne 0) 'release.ps1 succeeds on a changelog whose existing section lacks the [Unreleased] link.'
+	Assert-Check $result.Unchanged 'release.ps1 writes files although the existing changelog section is not ready for the release.'
 }
 finally {
 	Remove-Item -LiteralPath $work -Recurse -Force

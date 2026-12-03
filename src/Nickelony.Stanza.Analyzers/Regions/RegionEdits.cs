@@ -13,25 +13,103 @@ namespace Nickelony.Stanza.Analyzers.Regions;
 /// <summary>Builds the edits for region and conditional directives, including the regions in inactive code.</summary>
 internal static class RegionEdits
 {
-	public static List<RegionEdit> CreateMarkerGapEdits(SyntaxTree syntaxTree, SourceText sourceText, CancellationToken cancellationToken)
+	/// <summary>Builds the edits that pad each marker of a kind of block on the sides its option picks.</summary>
+	public static List<RegionEdit> CreateMarkerGapEdits(
+		DirectiveBlock block,
+		SyntaxTree syntaxTree,
+		SourceText sourceText,
+		StanzaOptions options,
+		CancellationToken cancellationToken
+	)
 	{
+		bool padded = block.ReadPadding(options);
+
 		return CreateGapEdits(
-			markers: StanzaCommentCache.GetRegionMarkers(syntaxTree, cancellationToken),
+			markers: block.ReadMarkers(syntaxTree, cancellationToken),
 			sourceText,
-			readSides: static _ => MarkerSides.Both,
+			readSides: trivia => ReadDirectiveSides(trivia, directive => block.ReadSides(directive, padded)),
 			cancellationToken
 		);
 	}
 
-	/// <summary>Builds the edits that write a blank line above each <c>#if</c> and below each <c>#endif</c>.</summary>
-	public static List<RegionEdit> CreateConditionalBlockGapEdits(SyntaxTree syntaxTree, SourceText sourceText, CancellationToken cancellationToken)
+	/// <summary>Builds the edits that remove the blank lines inside each block of a tight kind.</summary>
+	public static List<RegionEdit> CreateBlockPaddingEdits(
+		SyntaxTree syntaxTree,
+		SourceText sourceText,
+		StanzaOptions options,
+		CancellationToken cancellationToken
+	)
 	{
-		return CreateGapEdits(
-			markers: StanzaCommentCache.GetConditionalBlockMarkers(syntaxTree, cancellationToken),
-			sourceText,
-			readSides: ReadConditionalBlockSides,
-			cancellationToken
-		);
+		List<RegionEdit> edits = [];
+
+		foreach (DirectiveBlock block in DirectiveBlock.All)
+		{
+			if (block.ReadPadding(options))
+				continue;
+
+			CollectPaddingRemovals(
+				edits,
+				markers: block.ReadMarkers(syntaxTree, cancellationToken),
+				sourceText,
+				readSides: trivia => ReadDirectiveSides(trivia, block.ReadInsideSides),
+				cancellationToken
+			);
+		}
+
+		return edits;
+	}
+
+	private static MarkerSides ReadDirectiveSides(SyntaxTrivia trivia, Func<DirectiveTriviaSyntax, MarkerSides> readSides) =>
+		trivia.GetStructure() is DirectiveTriviaSyntax directive ? readSides(directive) : MarkerSides.None;
+
+	private static void CollectPaddingRemovals(
+		List<RegionEdit> edits,
+		ImmutableArray<SyntaxTrivia> markers,
+		SourceText sourceText,
+		Func<SyntaxTrivia, MarkerSides> readSides,
+		CancellationToken cancellationToken
+	)
+	{
+		foreach (SyntaxTrivia trivia in markers)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+
+			MarkerSides sides = readSides(trivia);
+
+			if (sides == MarkerSides.None || !TryReadList(trivia, out SyntaxTriviaList list, out int index))
+				continue;
+
+			if (sides.HasFlag(MarkerSides.Above) && CreatePaddingRemoval(marker: trivia, list, index, sourceText, below: false) is { } above)
+				edits.Add(above);
+
+			if (sides.HasFlag(MarkerSides.Below) && CreatePaddingRemoval(marker: trivia, list, index, sourceText, below: true) is { } below)
+				edits.Add(below);
+		}
+	}
+
+	/// <summary>Builds the removal of the blank lines on one side of a marker.</summary>
+	private static RegionEdit? CreatePaddingRemoval(SyntaxTrivia marker, SyntaxTriviaList list, int index, SourceText sourceText, bool below)
+	{
+		RegionNeighbor? found = below ? FindNeighborBelow(marker, list, index, sourceText) : FindNeighborAbove(marker, list, index, sourceText);
+
+		if (found is not { IsComment: false } neighbor)
+			return null;
+
+		int markerLineIndex = GetLineIndex(sourceText, marker.SpanStart);
+		int firstLineIndex = below ? markerLineIndex + 1 : neighbor.LineIndex + 1;
+		int endLineIndex = below ? neighbor.LineIndex : markerLineIndex;
+
+		if (endLineIndex <= firstLineIndex)
+			return null;
+
+		var span = TextSpan.FromBounds(sourceText.Lines[firstLineIndex].Start, sourceText.Lines[endLineIndex].Start);
+
+		// A comment that trails the code above can run on to the lines between, and those lines are no padding.
+		if (!StanzaText.IsWhitespaceOnly(sourceText, span))
+			return null;
+
+		// The report stands on the line the removal reaches, as the gap rules do, so the edits of a file keep one order.
+		return new RegionEdit(new TextChange(span, string.Empty), sourceText.Lines[endLineIndex].Span, below ? marker.Span : neighbor.Span);
 	}
 
 	private static List<RegionEdit> CreateGapEdits(
@@ -75,14 +153,6 @@ internal static class RegionEdits
 		}
 
 		return edits;
-	}
-
-	private static MarkerSides ReadConditionalBlockSides(SyntaxTrivia trivia)
-	{
-		if (trivia.GetStructure() is not DirectiveTriviaSyntax directive || !ConditionalBlocks.IsBetweenUnits(directive))
-			return MarkerSides.None;
-
-		return directive is IfDirectiveTriviaSyntax ? MarkerSides.Above : MarkerSides.Below;
 	}
 
 	public static List<RegionEdit> CreateEndRegionNameEdits(SyntaxTree syntaxTree, CancellationToken cancellationToken)
@@ -371,12 +441,26 @@ internal static class RegionEdits
 			if (trivia.IsKind(SyntaxKind.DisabledTextTrivia))
 			{
 				if (FindDisabledTextLine(sourceText, trivia.FullSpan, fromEnd: true) is { } line)
-					return new RegionNeighbor(line.LineNumber, line.Span, isBrace: EndsWithOpeningBraceOrLabel(sourceText.ToString(line.Span)));
+				{
+					return new RegionNeighbor(
+						lineIndex: line.LineNumber,
+						span: line.Span,
+						isBrace: EndsWithOpeningBraceOrLabel(sourceText.ToString(line.Span)),
+						isComment: IsCommentLine(sourceText.ToString(line.Span))
+					);
+				}
 
 				continue;
 			}
 
-			return trivia.IsDirective ? null : new RegionNeighbor(GetLineIndex(sourceText, trivia.FullSpan.End), trivia.FullSpan, false);
+			return trivia.IsDirective
+				? null
+				: new RegionNeighbor(
+					lineIndex: GetLineIndex(sourceText, trivia.FullSpan.End),
+					span: trivia.FullSpan,
+					isBrace: false,
+					isComment: StanzaTrivia.IsComment(trivia)
+				);
 		}
 
 		SyntaxToken previous = marker.Token.GetPreviousToken();
@@ -384,9 +468,10 @@ internal static class RegionEdits
 		return previous.IsKind(SyntaxKind.None)
 			? null
 			: new RegionNeighbor(
-				GetLineIndex(sourceText, previous.Span.End),
-				previous.Span,
-				isBrace: previous.IsKind(SyntaxKind.OpenBraceToken) || IsSwitchLabelColon(previous)
+				lineIndex: GetLineIndex(sourceText, previous.Span.End),
+				span: previous.Span,
+				isBrace: previous.IsKind(SyntaxKind.OpenBraceToken) || IsSwitchLabelColon(previous),
+				isComment: false
 			);
 	}
 
@@ -406,23 +491,36 @@ internal static class RegionEdits
 				if (FindDisabledTextLine(sourceText, trivia.FullSpan, fromEnd: false) is { } line)
 				{
 					return new RegionNeighbor(
-						line.LineNumber,
-						line.Span,
-						isBrace: sourceText.ToString(line.Span).TrimStart().StartsWith("}", StringComparison.Ordinal)
+						lineIndex: line.LineNumber,
+						span: line.Span,
+						isBrace: sourceText.ToString(line.Span).TrimStart().StartsWith("}", StringComparison.Ordinal),
+						isComment: IsCommentLine(sourceText.ToString(line.Span))
 					);
 				}
 
 				continue;
 			}
 
-			return trivia.IsDirective ? null : new RegionNeighbor(GetLineIndex(sourceText, trivia.FullSpan.Start), trivia.FullSpan, false);
+			return trivia.IsDirective
+				? null
+				: new RegionNeighbor(
+					lineIndex: GetLineIndex(sourceText, trivia.FullSpan.Start),
+					span: trivia.FullSpan,
+					isBrace: false,
+					isComment: StanzaTrivia.IsComment(trivia)
+				);
 		}
 
 		SyntaxToken token = marker.Token;
 
 		return token.IsKind(SyntaxKind.EndOfFileToken)
 			? null
-			: new RegionNeighbor(GetLineIndex(sourceText, token.SpanStart), token.Span, isBrace: token.IsKind(SyntaxKind.CloseBraceToken));
+			: new RegionNeighbor(
+				lineIndex: GetLineIndex(sourceText, token.SpanStart),
+				span: token.Span,
+				isBrace: token.IsKind(SyntaxKind.CloseBraceToken),
+				isComment: false
+			);
 	}
 
 	/// <summary>
@@ -443,6 +541,12 @@ internal static class RegionEdits
 		}
 
 		return null;
+	}
+
+	private static bool IsCommentLine(string line)
+	{
+		string trimmed = line.TrimStart();
+		return trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("/*", StringComparison.Ordinal);
 	}
 
 	/// <summary>
@@ -489,23 +593,14 @@ internal static class RegionEdits
 
 	private static int GetLineIndex(SourceText sourceText, int position) => sourceText.Lines.GetLineFromPosition(position).LineNumber;
 
-	/// <summary>The sides of a marker that need a blank line.</summary>
-	[Flags]
-	private enum MarkerSides
-	{
-		None = 0,
-		Above = 1,
-		Below = 2,
-		Both = Above | Below,
-	}
-
 	/// <summary>
 	/// A brace that stops the gap is the container's own: its opening brace above a marker, or its closing one below.
 	/// A marker also stops at the switch label above it, which opens the section that holds it.
 	/// </summary>
-	private readonly struct RegionNeighbor(int lineIndex, TextSpan span, bool isBrace)
+	private readonly struct RegionNeighbor(int lineIndex, TextSpan span, bool isBrace, bool isComment)
 	{
 		public bool IsBrace { get; } = isBrace;
+		public bool IsComment { get; } = isComment;
 		public int LineIndex { get; } = lineIndex;
 		public TextSpan Span { get; } = span;
 	}

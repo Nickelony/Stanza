@@ -75,6 +75,44 @@ public sealed class MarkupFormatterProfileTests
 	public void TheEngineFixturesFormatWithThePolicyOfTheXmlProfile() =>
 		Assert.AreEqual(MarkupProfiles.Xml.Policy, XmlPolicy);
 
+	// A project, solution or XAML file holds no HTML, so an empty element named like one takes the tag there.
+	[TestMethod]
+	[DataRow("msbuild")]
+	[DataRow("slnx")]
+	[DataRow("xaml")]
+	public void AProfileOfNoHtmlGivesAnHtmlNameTheSelfClosingTag(string profileName)
+	{
+		MarkupFormatResult result = Format(
+			"<Root>\n  <Button></Button>\n  <label></label>\n  <Output></Output>\n</Root>\n",
+			EmptyElementOptions(MarkupProfiles.FindByName(profileName)!)
+		);
+
+		Assert.IsNull(result.Failure);
+
+		Assert.AreEqual("<Root>\n  <Button />\n  <label />\n  <Output />\n</Root>\n", result.Text);
+	}
+
+	[TestMethod]
+	public void TheXmlProfileKeepsALowercaseHtmlNameAndGivesACapitalizedOneTheSelfClosingTag()
+	{
+		MarkupFormatResult result = Format(
+			"<root>\n  <div></div>\n  <Div></Div>\n  <Button></Button>\n</root>\n",
+			EmptyElementOptions(MarkupProfiles.Xml)
+		);
+
+		Assert.IsNull(result.Failure);
+
+		Assert.AreEqual("<root>\n  <div></div>\n  <Div />\n  <Button />\n</root>\n", result.Text);
+	}
+
+	private static MarkupOptions EmptyElementOptions(MarkupProfile profile)
+	{
+		return new MarkupOptions(
+			profile.Policy,
+			Rules: Rules(MarkupDiagnostics.WriteEmptyMarkupElementAsSelfClosingTagId)
+		);
+	}
+
 	[TestMethod]
 	[DynamicData(
 		nameof(GetFixedPointRows),

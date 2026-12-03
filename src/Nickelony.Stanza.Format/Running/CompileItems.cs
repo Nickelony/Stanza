@@ -68,7 +68,7 @@ internal static class CompileItems
 
 	/// <summary>The view holds the framework, the symbols the project defines and the analyzers it lists.</summary>
 	/// <remarks>
-	/// A project that targets several frameworks has one view, because <c>dotnet format</c> merges those views itself.
+	/// A project that targets several frameworks has one view, made of the view of each framework.
 	/// </remarks>
 	public static ImmutableArray<CompiledFile> ReadItems(string output, string root, string project, string? view = null)
 	{
@@ -131,12 +131,15 @@ internal static class CompileItems
 			return ReadItems(output, root, project);
 
 		// The outer evaluation lists no default source, so each framework lists its own, and a file two of them compile counts once.
-		string view = ReadView(output);
+		ImmutableArray<string> outputs = [.. frameworks.Select(framework => RunEvaluation(root, project, framework, cancellationToken))];
+
+		// A symbol or analyzer one framework adds is set on that framework alone, so the view holds the view of each framework.
+		string view = string.Join('\n', outputs.Select(ReadView).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
 
 		return
 		[
-			.. frameworks
-				.SelectMany(framework => ReadItems(output: RunEvaluation(root, project, framework, cancellationToken), root, project, view))
+			.. outputs
+				.SelectMany(frameworkOutput => ReadItems(output: frameworkOutput, root, project, view))
 				.DistinctBy(static file => file.Path, PathComparison.Comparer),
 		];
 	}

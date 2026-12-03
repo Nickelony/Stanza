@@ -47,7 +47,7 @@ function createJsxUnits(children: readonly TSESTree.JSXChild[], sourceCode: Sour
 	const merged: Unit[] = [];
 
 	for (const unit of units.toReversed()) {
-		const following = merged[0];
+		const following = merged.at(-1);
 
 		if (
 			isJsxComment(unit.node) &&
@@ -55,7 +55,7 @@ function createJsxUnits(children: readonly TSESTree.JSXChild[], sourceCode: Sour
 			!following.isText &&
 			(following.jsxLeadLine ?? following.firstLine) - unit.lastLine <= 1
 		) {
-			merged[0] = {
+			merged[merged.length - 1] = {
 				...following,
 				jsxLeadLine: unit.firstLine,
 				jsxLeadTexts: [...sourceCode.getCommentsInside(unit.node).map((comment) => comment.value), ...following.jsxLeadTexts],
@@ -64,10 +64,10 @@ function createJsxUnits(children: readonly TSESTree.JSXChild[], sourceCode: Sour
 			continue;
 		}
 
-		merged.unshift(unit);
+		merged.push(unit);
 	}
 
-	return merged;
+	return merged.reverse();
 }
 
 /** Reads the text of the shebang line, which is no node and so needs a unit of its own. */
@@ -167,9 +167,35 @@ function readLineEnding(text: string, lineStart: number): string {
 	return text.slice(lineStart - 2, lineStart) === '\r\n' ? '\r\n' : '\n';
 }
 
+/**
+ * Reads every comment between two siblings, including one before the separating comma.
+ * The parser puts a `,` or `;` inside the previous node for a type member, a class property and a statement,
+ * so the comments before that last token are read too.
+ */
+function readCommentsBetween(sourceCode: SourceCode, previous: Unit, next: Unit): TSESTree.Comment[] {
+	if (previous.isShebang) {
+		return sourceCode.getCommentsBefore(next.node);
+	}
+
+	const lastToken = sourceCode.getLastToken(previous.node);
+
+	// A lone `;` is a unit of its own, so the comments before it stand in the gap above it, not in this one.
+	const isLoneToken = lastToken === sourceCode.getFirstToken(previous.node);
+	const hasSeparator = lastToken !== null && !isLoneToken && (lastToken.value === ',' || lastToken.value === ';');
+	const separatorComments = hasSeparator ? sourceCode.getCommentsBefore(lastToken) : [];
+
+	return [
+		...separatorComments,
+
+		...sourceCode
+			.getTokensBetween(previous.node, next.node, { includeComments: true })
+			.filter((token): token is TSESTree.Comment => token.type === 'Block' || token.type === 'Line'),
+	];
+}
+
 /** Reads the facts of the gap between two neighbors; comments that start on the previous unit's last line trail it. */
 function createGap(sourceCode: SourceCode, container: Container, previous: Unit, next: Unit): Gap {
-	const between = container.kind === 'jsx' ? [] : sourceCode.getCommentsBefore(next.node);
+	const between = container.kind === 'jsx' ? [] : readCommentsBetween(sourceCode, previous, next);
 	const leadingComments: TSESTree.Comment[] = [];
 
 	let leadLine = next.jsxLeadLine ?? next.firstLine;
@@ -197,6 +223,7 @@ function createGap(sourceCode: SourceCode, container: Container, previous: Unit,
 
 	return {
 		leadingComments,
+		comments: between,
 		hasComment: between.length > 0,
 		isBlank,
 		isJoined: leadLine - previousEnd <= 0 || isGluedPair(container, previous, next),

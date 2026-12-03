@@ -1,5 +1,5 @@
+using System;
 using System.Collections.Immutable;
-using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -40,6 +40,10 @@ internal static class ArgumentEdits
 		return changes.MoveToImmutable();
 	}
 
+	/// <summary>Removes every name of the set the diagnostic carries, which the analyzer checked together.</summary>
+	/// <remarks>
+	/// One name removed alone could let another overload win, so each report of a call removes the same set.
+	/// </remarks>
 	public static ImmutableArray<TextChange> CreateNameRemovals(
 		SyntaxNode root,
 		SourceText sourceText,
@@ -49,31 +53,42 @@ internal static class ArgumentEdits
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
+		ImmutableArray<(int Index, string Name)> names = FixOptions.Parse(diagnostic).ArgumentNames;
+
 		if (
-			root.FindToken(diagnostic.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<NameColonSyntax>() is not { } nameColon
-			|| nameColon.Parent is not ArgumentSyntax argument
+			names.IsDefaultOrEmpty
+			|| root.FindToken(diagnostic.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<NameColonSyntax>() is not { } nameColon
 			|| nameColon.Span != diagnostic.Location.SourceSpan
+			|| nameColon.Parent is not ArgumentSyntax { Parent: BaseArgumentListSyntax argumentList } reported
 		)
 		{
 			return [];
 		}
 
-		if (ArgumentBinding.AllowsNamesBeforePositions(argument.SyntaxTree) || argument.Parent is not BaseArgumentListSyntax argumentList)
-			return CreateRemovals(sourceText, nameColon, argument);
+		int reportedIndex = argumentList.Arguments.IndexOf(reported);
+		bool coversTheReport = false;
 
-		// Before C# 7.2 a named argument has to come after every positional one,
-		// so the fix also removes each name before its own, which the rule reports in the same run.
 		ImmutableArray<TextChange>.Builder changes = ImmutableArray.CreateBuilder<TextChange>();
 
-		foreach (ArgumentSyntax earlier in argumentList.Arguments.TakeWhile(earlier => earlier != argument))
+		// An index past the list or an argument that writes no such name now means the call changed since the report,
+		// and a set without the reported name is not the one checked for it, so nothing is written.
+		// Before C# 7.2 the set holds every name before the reported one.
+		foreach ((int index, string name) in names)
 		{
-			if (earlier.NameColon is { } earlierName)
-				changes.AddRange(CreateRemovals(sourceText, earlierName, earlier));
+			if (
+				index >= argumentList.Arguments.Count
+				|| argumentList.Arguments[index] is not { NameColon: { } written } argument
+				|| !string.Equals(written.Name.Identifier.ValueText, name, StringComparison.Ordinal)
+			)
+			{
+				return [];
+			}
+
+			coversTheReport |= index == reportedIndex;
+			changes.AddRange(CreateRemovals(sourceText, written, argument));
 		}
 
-		changes.AddRange(CreateRemovals(sourceText, nameColon, argument));
-
-		return changes.ToImmutable();
+		return coversTheReport ? changes.ToImmutable() : [];
 	}
 
 	private static ImmutableArray<TextChange> CreateRemovals(SourceText sourceText, NameColonSyntax nameColon, ArgumentSyntax argument)

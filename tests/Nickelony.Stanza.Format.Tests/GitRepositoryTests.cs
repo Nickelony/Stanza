@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Nickelony.Stanza.Format.Planning;
 using Nickelony.Stanza.Format.Running;
 using Nickelony.Stanza.Tests.Shared;
 
@@ -446,7 +448,11 @@ public sealed class GitRepositoryTests
 
 		TestGit.Init(directory.Root);
 
-		string output = GitRepository.ReadMarkedFiles(directory.Root, CancellationToken.None);
+		string output = GitRepository.ReadMarkedFiles(
+			directory.Root,
+			scope: default,
+			CancellationToken.None
+		);
 
 		Assert.AreSequenceEqual(["Café notes.txt"], FormatChecks.CollectMarkedFiles(output));
 	}
@@ -476,7 +482,11 @@ public sealed class GitRepositoryTests
 			Environment.SetEnvironmentVariable("GIT_CONFIG_KEY_0", colorKey);
 			Environment.SetEnvironmentVariable("GIT_CONFIG_VALUE_0", "always");
 
-			string output = GitRepository.ReadMarkedFiles(directory.Root, CancellationToken.None);
+			string output = GitRepository.ReadMarkedFiles(
+				directory.Root,
+				scope: default,
+				CancellationToken.None
+			);
 
 			Assert.AreSequenceEqual(
 				["Conflict.txt"],
@@ -505,7 +515,12 @@ public sealed class GitRepositoryTests
 
 		_ = directory.Write("Café notes.txt", "notes\r\n");
 
-		string listing = GitRepository.ReadLineEndings(directory.Root, CancellationToken.None);
+		string listing = GitRepository.ReadLineEndings(
+			directory.Root,
+			scope: default,
+			CancellationToken.None
+		);
+
 		ImmutableArray<string> wrong = FormatChecks.CollectWrongLineEndings(listing);
 
 		Assert.HasCount(1, wrong);
@@ -524,7 +539,12 @@ public sealed class GitRepositoryTests
 
 		_ = directory.Write("New.cs", "class New { }\r\n");
 
-		string listing = GitRepository.ReadLineEndings(directory.Root, CancellationToken.None);
+		string listing = GitRepository.ReadLineEndings(
+			directory.Root,
+			scope: default,
+			CancellationToken.None
+		);
+
 		ImmutableArray<string> wrong = FormatChecks.CollectWrongLineEndings(listing);
 
 		Assert.HasCount(1, wrong);
@@ -546,11 +566,170 @@ public sealed class GitRepositoryTests
 		_ = directory.Write("obj/Debug/App.AssemblyInfo.cs", "// generated\r\n");
 		_ = directory.Write("src/A/bin/Other.cs", "// output\r\n");
 
-		string listing = GitRepository.ReadLineEndings(directory.Root, CancellationToken.None);
+		string listing = GitRepository.ReadLineEndings(
+			directory.Root,
+			scope: default,
+			CancellationToken.None
+		);
+
 		ImmutableArray<string> wrong = FormatChecks.CollectWrongLineEndings(listing);
 
 		Assert.HasCount(1, wrong);
 		Assert.EndsWith("\tbin/Tracked.cs", wrong[0]);
+	}
+
+	// The scope names a file with a space, one with brackets, one outside ASCII and an untracked one;
+	// read as globs, `a[b].txt` would name `ab.txt` and `*.txt` every file.
+	[TestMethod]
+	public void AScopedMarkerSearchReadsOnlyTheFilesItsScopeNamesLiterally()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		foreach (
+			string name in (string[])
+				["With space.txt", "a[b].txt", "Café.txt", "ab.txt", "Unchanged.txt"]
+		)
+		{
+			_ = directory.Write(name, "<<<<<<< ours\n");
+		}
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		_ = directory.Write("New.txt", ">>>>>>> theirs\n");
+
+		string output = GitRepository.ReadMarkedFiles(
+			directory.Root,
+			scope: ["With space.txt", "a[b].txt", "Café.txt", "New.txt", "*.txt"],
+			CancellationToken.None
+		);
+
+		Assert.AreSequenceEqual(
+			["Café.txt", "New.txt", "With space.txt", "a[b].txt"],
+			[.. GitRepository.ReadPaths(output).Order(StringComparer.Ordinal)]
+		);
+	}
+
+	[TestMethod]
+	public void AScopedLineEndingReadListsOnlyTheFilesItsScopeNamesLiterally()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write(".gitattributes", "*.txt text eol=lf\n");
+
+		foreach (
+			string name in (string[])
+				["With space.txt", "a[b].txt", "Café.txt", "ab.txt", "Unchanged.txt"]
+		)
+		{
+			_ = directory.Write(name, "text\n");
+		}
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		foreach (
+			string name in (string[])
+				["With space.txt", "a[b].txt", "Café.txt", "ab.txt", "Unchanged.txt", "New.txt"]
+		)
+		{
+			_ = directory.Write(name, "text\r\n");
+		}
+
+		string listing = GitRepository.ReadLineEndings(
+			directory.Root,
+			scope: ["With space.txt", "a[b].txt", "Café.txt", "New.txt", "*.txt"],
+			CancellationToken.None
+		);
+
+		Assert.AreSequenceEqual(
+			["Café.txt", "New.txt", "With space.txt", "a[b].txt"],
+
+			[
+				.. GitRepository
+					.ReadPaths(listing)
+					.Select(static entry => entry[(entry.IndexOf('\t') + 1)..])
+					.Order(StringComparer.Ordinal),
+			]
+		);
+
+		Assert.HasCount(4, FormatChecks.CollectWrongLineEndings(listing));
+	}
+
+	// The names run past the argument budget of one command, so the scope is read in batches whose lists add up.
+	[TestMethod]
+	public void AScopeTooLongForOneCommandIsReadInBatchesThatAddUp()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write(".gitattributes", "*.txt text eol=lf\n");
+
+		string[] names =
+		[
+			.. Enumerable
+				.Range(0, 240)
+				.Select(static index => $"{index:D3}{new string('n', 100)}.txt"),
+		];
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		foreach (string name in names)
+			_ = directory.Write(name, "<<<<<<< ours\r\n");
+
+		Assert.IsGreaterThan(
+			CommandBatches.ArgumentBudget,
+			names.Sum(static name => name.Length + 3)
+		);
+
+		string marked = GitRepository.ReadMarkedFiles(
+			directory.Root,
+			scope: [.. names],
+			CancellationToken.None
+		);
+
+		string listing = GitRepository.ReadLineEndings(
+			directory.Root,
+			scope: [.. names],
+			CancellationToken.None
+		);
+
+		Assert.AreSequenceEqual(
+			names,
+			[.. GitRepository.ReadPaths(marked).Order(StringComparer.Ordinal)]
+		);
+
+		Assert.HasCount(names.Length, FormatChecks.CollectWrongLineEndings(listing));
+	}
+
+	// Git names each file as written, so a scope holds a name in one case alone, on any system.
+	[TestMethod]
+	public void AScopeTellsApartTwoNamesThatDifferInCaseAlone()
+	{
+		Assert.AreSequenceEqual(
+			["a.xml"],
+			FormatChecks.CollectMarkedFiles("A.xml\0a.xml\0", ["a.xml"])
+		);
+	}
+
+	[TestMethod]
+	public void TwoChangedFilesWhoseNamesDifferInCaseAloneAreBothChanges()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		string root = CaseSensitiveDirectory.Create(directory, "repo");
+
+		File.WriteAllText(Path.Combine(root, "A.xml"), "<a />\n");
+
+		TestGit.Init(root);
+		TestGit.CommitAll(root);
+
+		File.WriteAllText(Path.Combine(root, "A.xml"), "<a></a>\n");
+		File.WriteAllText(Path.Combine(root, "a.xml"), "<b />\n");
+
+		Assert.AreSequenceEqual(
+			["A.xml", "a.xml"],
+			[.. GitRepository.CollectChangedFiles(root, CancellationToken.None)]
+		);
 	}
 
 	[TestMethod]
@@ -571,6 +750,78 @@ public sealed class GitRepositoryTests
 		Assert.AreSequenceEqual(
 			["bin/Tracked.cs", "src/A/Binary.cs"],
 			[.. GitRepository.CollectChangedFiles(directory.Root, CancellationToken.None)]
+		);
+	}
+
+	// After a rename that changes the case alone, a volume that ignores case still finds a file at the old name,
+	// so the old name has to leave the diff as the deleted side of the rename.
+	[TestMethod]
+	public void ARenameThatChangesTheCaseAloneCountsUnderItsNewNameOnly()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("Sample.cs", "// a file renamed to another case\n");
+		_ = directory.Write("Other.cs", "// a file renamed to another case and committed\n");
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		TestGit.Run(directory.Root, "mv", "Other.cs", "other.cs");
+		TestGit.CommitAll(directory.Root);
+
+		// A user who turns rename detection off sees the old name of an uncommitted rename too.
+		TestGit.Run(directory.Root, "mv", "Sample.cs", "sample.cs");
+		TestGit.Run(directory.Root, "config", "diff.renames", "false");
+
+		Assert.AreSequenceEqual(
+			["sample.cs"],
+			[.. GitRepository.CollectChangedFiles(directory.Root, CancellationToken.None)]
+		);
+
+		Assert.AreSequenceEqual(
+			["other.cs", "sample.cs"],
+
+			[
+				.. GitRepository.CollectChangedFilesSince(
+					directory.Root,
+					"HEAD~1",
+					CancellationToken.None
+				),
+			]
+		);
+	}
+
+	// An empty scope names no file, unlike an unset one, which reads the whole repository.
+	[TestMethod]
+	public void AnEmptyScopeReadsNoFile()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write(".gitattributes", "*.txt text eol=lf\n");
+		_ = directory.Write("Marked.txt", "<<<<<<< ours\r\n");
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		_ = directory.Write("New.txt", ">>>>>>> theirs\r\n");
+
+		Assert.IsEmpty(
+			GitRepository.ReadMarkedFiles(directory.Root, scope: [], CancellationToken.None)
+		);
+
+		Assert.IsEmpty(
+			GitRepository.ReadLineEndings(directory.Root, scope: [], CancellationToken.None)
+		);
+
+		string everyMarkedFile = GitRepository.ReadMarkedFiles(
+			directory.Root,
+			scope: default,
+			CancellationToken.None
+		);
+
+		Assert.AreSequenceEqual(
+			["Marked.txt", "New.txt"],
+			[.. GitRepository.ReadPaths(everyMarkedFile).Order(StringComparer.Ordinal)]
 		);
 	}
 }

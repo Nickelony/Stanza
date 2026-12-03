@@ -48,17 +48,74 @@ public sealed partial class ProjectGuardTests
 
 		string[][] attached = await Task.WhenAll(projects.Select(ReadAttachedAnalyzersAsync));
 
+		Dictionary<string, string[]> byProject = [];
+
 		for (int index = 0; index < projects.Length; index++)
+			byProject[Path.GetFileNameWithoutExtension(projects[index])] = attached[index];
+
+		GuardAssert.None(
+			FindAttachmentProblems(byProject),
+			"The analyzer and its fixes are not attached as Directory.Build.props states"
+		);
+	}
+
+	[TestMethod]
+	public void AProjectThatHoldsThePairAgainstItsPlaceOrLacksItIsFound()
+	{
+		string[] pair = [.. s_attachedProjects];
+
+		Dictionary<string, string[]> sound = new()
 		{
-			string name = Path.GetFileNameWithoutExtension(projects[index]);
+			["Nickelony.Stanza.Analyzers"] = [],
+			["Nickelony.Stanza.Analyzers.Package"] = [],
+			["Nickelony.Stanza.Markup"] = pair,
+		};
+
+		Assert.IsEmpty(FindAttachmentProblems(sound));
+
+		Dictionary<string, string[]> flipped = new()
+		{
+			["Nickelony.Stanza.Analyzers"] = pair,
+			["Nickelony.Stanza.Markup"] = [],
+		};
+
+		Assert.HasCount(2, FindAttachmentProblems(flipped));
+	}
+
+	[TestMethod]
+	public void AProjectThatKeepsOnlyHalfThePairOrTheSameReferenceTwiceIsFound()
+	{
+		string[] analyzer = ["Nickelony.Stanza.Analyzers"];
+
+		Dictionary<string, string[]> half = new()
+		{
+			["Nickelony.Stanza.Markup"] = analyzer,
+			["Nickelony.Stanza.Format"] = [.. analyzer, .. analyzer],
+		};
+
+		Assert.HasCount(2, FindAttachmentProblems(half));
+	}
+
+	// The evaluated pair of each project, by name: the props file attaches it, and a project or a targets file can still detach it.
+	private static List<string> FindAttachmentProblems(
+		IReadOnlyDictionary<string, string[]> attachedByProject
+	)
+	{
+		List<string> problems = [];
+
+		foreach ((string name, string[] attached) in attachedByProject)
+		{
 			string[] expected = s_unanalyzedProjects.Contains(name) ? [] : s_attachedProjects;
 
-			Assert.AreSequenceEqual(
-				expected,
-				attached[index],
-				$"{name} does not attach the analyzer and its fixes as Directory.Build.props does."
-			);
+			if (!attached.SequenceEqual(expected))
+			{
+				problems.Add(
+					$"{name} does not attach the analyzer and its fixes as Directory.Build.props does."
+				);
+			}
 		}
+
+		return problems;
 	}
 
 	// The self-check runs the analyzers over their own sources, so a source it leaves out is one they never judge.

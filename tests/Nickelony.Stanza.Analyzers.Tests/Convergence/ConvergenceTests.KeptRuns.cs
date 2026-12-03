@@ -2,7 +2,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Tests.Shared;
 
@@ -20,9 +22,9 @@ public sealed partial class ConvergenceTests
 	// The statements read assignments as one kind or by their target, which splits the runs of fields and properties.
 	public static IEnumerable<object[]> ViewsAndTargets { get; } =
 	[
-		["a file without the conditional view, assignments of one kind", "", "mixed"],
+		["a file without the conditional view, assignments of one kind", "", "merge"],
 		["a file without the conditional view, assignments by target", "", "split"],
-		["a file with the conditional view, assignments of one kind", "#define VIEW\n", "mixed"],
+		["a file with the conditional view, assignments of one kind", "#define VIEW\n", "merge"],
 		["a file with the conditional view, assignments by target", "#define VIEW\n", "split"],
 	];
 
@@ -146,6 +148,7 @@ public sealed partial class ConvergenceTests
 	}
 
 	// Joined members regroup for the member, modifier, declaration and same-type rules alike.
+	// The last class puts a loose gap beside fields whose modifier and same-type runs cross.
 	private const string KeptMembersSource = """
 		class C
 		{
@@ -184,6 +187,16 @@ public sealed partial class ConvergenceTests
 			int _b;
 			string _c;
 		#endif
+		}
+
+		class E
+		{
+			public void First() { }
+
+			public void Second() { }
+			internal string _name;
+			private string _title;
+			event System.Action Changed;
 		}
 		""";
 
@@ -311,7 +324,7 @@ public sealed partial class ConvergenceTests
 			readers: s_keptDeclarationAndCallReaders,
 			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
 			beside: [],
-			targets: "mixed",
+			targets: "merge",
 			name
 		);
 	}
@@ -347,7 +360,7 @@ public sealed partial class ConvergenceTests
 			readers: s_keptGuardJumpAndBaseCallReaders,
 			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
 			beside: [],
-			targets: "mixed"
+			targets: "merge"
 		);
 	}
 
@@ -412,7 +425,7 @@ public sealed partial class ConvergenceTests
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: [],
-			targets: "mixed",
+			targets: "merge",
 			name
 		);
 	}
@@ -425,7 +438,7 @@ public sealed partial class ConvergenceTests
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: [],
-			targets: "mixed"
+			targets: "merge"
 		);
 	}
 
@@ -439,7 +452,7 @@ public sealed partial class ConvergenceTests
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: [],
-			targets: "mixed"
+			targets: "merge"
 		);
 	}
 
@@ -456,9 +469,280 @@ public sealed partial class ConvergenceTests
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: s_keptBesideMembers,
-			targets: "mixed",
+			targets: "merge",
 			name
 		);
+	}
+
+	// A grouping rule holds a border that a reported kept run writes or regroups, so the join lands first in every fix order.
+	public static IEnumerable<object[]> KeptRunBesideGroupingRows { get; } =
+	[
+		[
+			"the members of crossing runs of fields",
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepRunOfMembersTogether,
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+				DiagnosticDescriptors.SeparateMemberGroups,
+				DiagnosticDescriptors.SeparateModifierGroups,
+			]),
+
+			"""
+				class C
+				{
+					internal string _n0;
+
+					private int _i1;
+					private string _s2;
+					internal string _n3;
+					public static int S4;
+
+					public void M5() { }
+
+					public void M6() { }
+				}
+				""",
+
+			"""
+				class C
+				{
+					internal string _n0;
+
+					private int _i1;
+					private string _s2;
+
+					internal string _n3;
+					public static int S4;
+
+					public void M5() { }
+					public void M6() { }
+				}
+				""",
+		],
+
+		[
+			"the declarations below which the declaration rule asks for a border the join dissolves",
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepRunOfStatementsTogether,
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+			]),
+
+			"""
+				class C
+				{
+					void M()
+					{
+						int a = 0;
+
+						int b = 0;
+
+						int c = 0;
+						string s = "";
+						DoThing();
+					}
+				}
+				""",
+
+			"""
+				class C
+				{
+					void M()
+					{
+						int a = 0;
+						int b = 0;
+						int c = 0;
+
+						string s = "";
+						DoThing();
+					}
+				}
+				""",
+		],
+
+		[
+			"the fields below which the declaration rule asks for a border the join dissolves",
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepRunOfMembersTogether,
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+			]),
+
+			KeptFieldsBesideAnEvent,
+			KeptFieldsBesideAnEventFixed,
+		],
+
+		[
+			"the fields below which the member rule asks for a border the join dissolves",
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepRunOfMembersTogether,
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+				DiagnosticDescriptors.SeparateMemberGroups,
+			]),
+
+			KeptFieldsBesideAnEvent,
+			KeptFieldsBesideAnEventFixed,
+		],
+	];
+
+	private const string KeptFieldsBesideAnEvent = """
+		class C
+		{
+			private int _a;
+
+			public static int S6;
+
+			public static int S7;
+			public event System.Action E8;
+			private void N9() { }
+		}
+		""";
+
+	private const string KeptFieldsBesideAnEventFixed = """
+		class C
+		{
+			private int _a;
+			public static int S6;
+			public static int S7;
+
+			public event System.Action E8;
+			private void N9() { }
+		}
+		""";
+
+	[TestMethod]
+	[DynamicData(
+		nameof(KeptRunBesideGroupingRows),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task AKeptRunSettlesTheSameWayBesideTheGroupingRulesWhicheverFixComesFirst(
+		string name,
+		IReadOnlyDictionary<string, ReportDiagnostic> rules,
+		string source,
+		string fixedSource
+	)
+	{
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: fixedSource,
+			source,
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers) { DiagnosticOptions = rules },
+			name
+		);
+	}
+
+	// The join writes the blank line below the strings, so the same-type rule leaves that gap to it and no two fixes write it.
+	[TestMethod]
+	public async Task AGroupingRuleLeavesTheBorderThatAKeptRunWritesToThatRun()
+	{
+		const string source = """
+			class C
+			{
+				void M()
+				{
+					string x = "";
+					string y = "";
+					int a = 0;
+
+					int b = 0;
+				}
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				void M()
+				{
+					string x = "";
+					string y = "";
+
+					int a = 0;
+					int b = 0;
+				}
+			}
+			""";
+
+		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
+		{
+			DiagnosticOptions = TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepRunOfStatementsTogether,
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+			]),
+		};
+
+		AnalyzerRunResult reported = await RoslynTestHarness.ReportAsync(source, options);
+
+		Assert.AreSequenceEqual(
+			[DiagnosticDescriptors.KeepRunOfStatementsTogether.Id],
+			reported.Diagnostics.Select(diagnostic => diagnostic.Id).ToArray()
+		);
+
+		Assert.AreSequenceEqual([2], FixOptions.Parse(reported.Diagnostics[0]).Boundaries.ToArray());
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+	}
+
+	// A pragma that silences the keep rule over its whole run leaves no fix to wait for, so the declaration rule asks for the border itself.
+	[TestMethod]
+	public async Task AGroupingRuleWaitsForNoKeptRunThatAPragmaSilences()
+	{
+		const string source = """
+			#pragma warning disable ZA0055
+			class C
+			{
+				void M()
+				{
+					int a = 0;
+
+					int b = 0;
+
+					int c = 0;
+					string s = "";
+					DoThing();
+				}
+			}
+			""";
+
+		const string fixedSource = """
+			#pragma warning disable ZA0055
+			class C
+			{
+				void M()
+				{
+					int a = 0;
+
+					int b = 0;
+
+					int c = 0;
+					string s = "";
+
+					DoThing();
+				}
+			}
+			""";
+
+		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
+		{
+			DiagnosticOptions = TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepRunOfStatementsTogether,
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+			]),
+		};
+
+		AnalyzerRunResult reported = await RoslynTestHarness.ReportAsync(source, options);
+
+		Assert.AreSequenceEqual(
+			[DiagnosticDescriptors.SeparateDeclarationRuns.Id],
+			reported.Diagnostics.Select(diagnostic => diagnostic.Id).ToArray()
+		);
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
 	}
 
 	private static async Task AssertKeptRunsSettleAsync(
@@ -548,9 +832,37 @@ public sealed partial class ConvergenceTests
 		);
 	}
 
+	// The matrices judge a fix by the reports it leaves, so a report of another rule at a token that already had one is a new report.
+	[TestMethod]
+	public void AReportThatChangesItsRuleAtTheSameTokenIsLeftForASecondPass()
+	{
+		SyntaxTree tree = CSharpSyntaxTree.ParseText("class C\n{\n}\n");
+		var place = Location.Create(tree, new TextSpan(8, 1));
+
+		AnalyzerRunResult Report(DiagnosticDescriptor rule) =>
+			new([Diagnostic.Create(rule, place)], fixedText: string.Empty);
+
+		DiagnosticDescriptor[] ignored = [DiagnosticDescriptors.KeepRunOfMembersTogether];
+		AnalyzerRunResult standing = Report(DiagnosticDescriptors.SeparateMemberGroups);
+
+		AssertNothingNewIsLeft(before: standing, left: standing, ignored, label: "same rule");
+
+		AssertFailedException failure = Assert.ThrowsExactly<AssertFailedException>(() =>
+			AssertNothingNewIsLeft(
+				before: standing,
+				left: Report(DiagnosticDescriptors.RemoveBracePadding),
+				ignored,
+				label: "another rule"
+			)
+		);
+
+		Assert.Contains(DiagnosticDescriptors.RemoveBracePadding.Id, failure.Message);
+		Assert.Contains("another rule", failure.Message);
+	}
+
 	// The gather rules and the cap are left out, because they answer any blank line a rule writes, whichever rule it is.
-	// A report is placed by its token among the tokens of the file, which a blank line does not move,
-	// and a gap that another rule takes over after the join is the same place, so only a gap that was not asked for fails.
+	// A report is placed by its rule and its token among the tokens of the file, which a blank line does not move,
+	// so only a report that was not asked for fails, and a gap that another rule takes over after the join is one.
 	private static void AssertNothingNewIsLeft(
 		AnalyzerRunResult before,
 		AnalyzerRunResult left,
@@ -558,18 +870,18 @@ public sealed partial class ConvergenceTests
 		string label
 	)
 	{
-		HashSet<int> standing = [.. ReadReportedPlaces(before, ignored)];
+		HashSet<(string Id, int Token)> standing = [.. ReadReports(before, ignored)];
 
-		foreach (int place in ReadReportedPlaces(left, ignored))
+		foreach ((string id, int token) in ReadReports(left, ignored))
 		{
 			Assert.IsTrue(
-				standing.Contains(place),
-				$"{label}: the fix of {ignored[0].Id} left a report at token {place} for a second pass."
+				standing.Contains((id, token)),
+				$"{label}: the fix of {ignored[0].Id} left a report of {id} at token {token} for a second pass."
 			);
 		}
 	}
 
-	private static IEnumerable<int> ReadReportedPlaces(
+	private static IEnumerable<(string Id, int Token)> ReadReports(
 		AnalyzerRunResult result,
 		DiagnosticDescriptor[] ignored
 	)
@@ -585,7 +897,10 @@ public sealed partial class ConvergenceTests
 
 			int start = diagnostic.Location.SourceSpan.Start;
 
-			yield return tree.GetRoot().DescendantTokens().Count(token => token.SpanStart < start);
+			yield return (
+				diagnostic.Id,
+				tree.GetRoot().DescendantTokens().Count(token => token.SpanStart < start)
+			);
 		}
 	}
 }

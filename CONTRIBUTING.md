@@ -14,14 +14,16 @@ How to build, test and format the repository, and what a rule, an option or a pu
 
 ## Documentation
 
-- What each product ships is in its readme under [`src/`](src/).
+- What each product ships is in its readme, beside the product:
+  under [`src/`](src/), in [`js/`](js/README.md) and [`js/stylelint-config/`](js/stylelint-config/README.md), and in [`py/`](py/README.md).
 - [`docs/`](docs/) is the reference, mirrored to the [documentation wiki](https://github.com/Nickelony/Stanza/wiki) by `wiki.ps1`.
 - Edit the repository copy, never the wiki.
 - Write a doc by [STYLEGUIDE.md](STYLEGUIDE.md), which states the documentation rules and shows them applied.
 
 ## Repository layout
 
-- `src/` holds the projects that ship, the engine they share, and in `src/Shared` the host code the tools compile in.
+- `src/` holds the projects that ship, the markup engine the analyzers and `stanza-markup` share,
+  and in `src/Shared` the host code the tools compile in.
 - `tests/` holds the test projects and the analyzer self-check.
 - `docs/` holds the documentation the wiki mirrors.
   [Architecture](https://github.com/Nickelony/Stanza/wiki/Architecture) maps the code to each part.
@@ -81,23 +83,26 @@ vale --glob='!**/{bin,obj,artifacts}/**' .
 - `.vale.ini` skips the installed packages, the build output and the tool caches of [`js/`](js/README.md) and [`py/`](py/README.md),
   so a plain `vale .` also passes in a checkout that has built them.
 - The `Repository` guards read the pages, the readmes and the release rows, so they need a full checkout.
-- A page or a readme is read by no build step, so run Vale and the `Repository` filter after editing one:
+- The .NET build reads no page or readme, but the site build does, as the [site readme](site/README.md#what-the-build-reads) lists,
+  so run Vale and the `Repository` filter after editing one:
   `dotnet test Nickelony.Stanza.slnx --filter TestCategory=Repository`.
 - `release.ps1`, the changelog check and the release notes meet the real `CHANGELOG.md` only at a release,
   so CI tests their changelog steps on fixtures.
-  [`Test-ReleaseScripts.ps1`](.github/scripts/Test-ReleaseScripts.ps1) turns each changelog of [`fixtures/changelog`](.github/scripts/fixtures/changelog) into its expected release,
-  and reads the expected notes from each released one.
-  Run it after you change a script or the shape of `CHANGELOG.md`; it never runs `release.ps1` itself.
-  The scripts and the workflow find a version's heading with the one pattern of
-  [`Get-ChangelogHeadingPattern.ps1`](.github/scripts/Get-ChangelogHeadingPattern.ps1) or [`Get-TrackingHeadingPattern.ps1`](.github/scripts/Get-TrackingHeadingPattern.ps1), so a heading that one accepts is accepted by all.
+  - [`Test-ReleaseScripts.ps1`](.github/scripts/Test-ReleaseScripts.ps1) turns each changelog of [`fixtures/changelog`](.github/scripts/fixtures/changelog) into its expected release,
+    and reads the expected notes from each released one.
+  - Run it after you change a script or the shape of `CHANGELOG.md`;
+    it runs `release.ps1` only in a throwaway git repository under the temp directory, and never `wiki.ps1`.
+  - The scripts and the workflow find a version's heading with the one pattern of
+    [`Get-ChangelogHeadingPattern.ps1`](.github/scripts/Get-ChangelogHeadingPattern.ps1) or [`Get-TrackingHeadingPattern.ps1`](.github/scripts/Get-TrackingHeadingPattern.ps1),
+    so a heading that one accepts is accepted by all.
 - The convergence and truncation tests run a sample by default.
   To run a larger set, set `STANZA_SOAK_SEEDS` to a seed count and filter on `TestCategory=Soak`; each test class says what the count means.
   The weekly [soak workflow](.github/workflows/soak.yml) sets it, and a manual run takes another count.
 - A soak test starts at a base seed of its own, and `STANZA_SOAK_SEED_OFFSET` moves the first seed that far.
   The weekly run sets it to its run number times the count, so each week meets seeds no earlier week did;
   a local run leaves it unset and stays deterministic.
-- A failed seed is printed as `seed <n>`, so to repeat it set the count to 1 and the offset to `n` minus the base of that test,
-  which is 1000 for the convergence soaks and 5000 for the fix-loop fuzz.
+- A failed seed is printed as `seed <n>`, so to repeat it set the count to 1 and `STANZA_SOAK_FIRST_SEED` to `n`,
+  which starts at that seed whatever the base of the test and beats the offset.
 - The fix-loop fuzz runs only in the soak.
   A soak test has no runner timeout, and `SoakRun` fails it after five minutes plus one for each seed.
 
@@ -116,6 +121,16 @@ vale --glob='!**/{bin,obj,artifacts}/**' .
 - The `StanzaNewestRoslyn` line runs the analyzer tests on a newer Roslyn than the
   [floor](src/Nickelony.Stanza.Analyzers/README.md#installation) they build against.
 
+### Column widths
+
+Every width rule counts columns as the pinned CSharpier does, through `TextColumns` in `Markup.Core`,
+which reads the wide code units from `TextWidthTable.cs` beside it.
+
+The table is generated, so never edit it by hand: when `.config/dotnet-tools.json` pins another CSharpier,
+run [`Update-TextWidths.ps1`](.github/scripts/Update-TextWidths.ps1), which asks that CSharpier for the width of each code unit,
+and commit the table with the CSharpier version in the message.
+`ColumnCountGuardTests` runs the pinned CSharpier on lines at its print width and one column past it, so a table that has drifted fails there.
+
 ### Site
 
 - A change to `site/` or to a file the build reads, which [its readme](site/README.md) lists, also runs the site gates, in `site/`:
@@ -128,7 +143,8 @@ vale --glob='!**/{bin,obj,artifacts}/**' .
 
 ### JS and Python
 
-- A change under [`js/`](js/) also runs the gates of the [JS workflow](.github/workflows/js.yml), in `js/`:
+- A change under [`js/`](js/), or to the rule pages of `docs/rules` that its tests read,
+  also runs the gates of the [JS workflow](.github/workflows/js.yml), in `js/`:
   `npm ci`, `npm run build`, `npm run typecheck`, `npm test`, `npm run format:check` and `npm run lint`.
   `npm run format` writes the changes that `npm run format:check` reports.
 - A change under [`js/stylelint-config/`](js/stylelint-config/) also runs its gates, which the JS workflow runs after those of `js/`, in that directory:
@@ -138,8 +154,14 @@ vale --glob='!**/{bin,obj,artifacts}/**' .
   Its pack smoke job installs both tarballs beside the newest ESLint and Stylelint and lints a `.ts` and a `.scss` file.
 - A change under [`py/`](py/), or to the rule pages of `docs/rules` and `js/docs/rules` that its tests read,
   also runs the gates of the [Python workflow](.github/workflows/py.yml), in `py/`, after `pip install -e ".[dev]"`:
-  `pytest`, `ruff check .`, `ruff format --check .`, `mypy` and `stanza-py check src tests`.
+  `pytest`, `ruff check .`, `ruff format --check .`, `mypy`, `stanza-py check src` and `stanza-py check --disable ZA3055 tests`.
   The workflow runs them on Python 3.10 to 3.14.
+- [`py/metadata.json`](py/metadata.json) holds the keys, defaults, bounds, words and rule registrations that the configurator site reads.
+  After a change to an option, a default, a bound or a rule registration,
+  run `python -m nickelony_stanza.metadata --write` in `py/`;
+  a Python test fails until the committed file equals what the tool reports.
+- The `dev` extra of [`py/pyproject.toml`](py/pyproject.toml) pins each tool, so a new release cannot fail a CI leg; the comment there says why flake8 has two pins.
+  To bump a pin, change it, run `pip install -e ".[dev]"` in a new virtual environment, run the gates above, and fix what the new version reports.
 - Neither product has a changelog or a release workflow yet, so the `Unreleased` entries and the releasing steps below are for the C# packages.
 
 ## Releasing
@@ -179,6 +201,11 @@ Such a failure publishes nothing: fix the analyzers on `main` and release the ne
 The [Pages workflow](.github/workflows/pages.yml) publishes the site on each push to `main` that changes what the site reads.
 [The site readme](site/README.md) names the one-time repository setting its first deployment needs.
 
+### What a 1.x release may change
+
+Levels may grow in a minor release: a new rule may join the `moderate` or `strong` level.
+A team that builds with warnings as errors and raises `StanzaSeverity` pins the package version, and reads the changelog before it moves it.
+
 ## Adding or changing a rule
 
 A rule's ID names its group of the analyzer readme, and each group holds one range,
@@ -188,7 +215,7 @@ so a new rule takes the next free number of its own in the range of its group:
 | --- | --- |
 | `ZA0xxx` | The C# rules with a fix, a hundred to a group, with comments last in `ZA09xx`; `ZA07xx` stays free and `ZA08xx` stays unused, because `ZA38xx` holds the Python-only rules |
 | `ZA01xx` | The delimited lists, each list in its own tens |
-| `ZA1xxx` | The extension of the C# range, where `ZA10xx` holds the limits, which have no fix |
+| `ZA1xxx` | The extension of the C# range, where `ZA10xx` holds the limits and `ZA11xx` the checks of the configuration, which have no fix |
 | `ZA2xxx` | The markup rules, which `stanza-markup` shares, and in `ZA29xx` the codes of that tool alone |
 | `ZA3xxx` | The Python rules of `py/`, which that tool owns and the steps below leave out: a mirrored rule takes the code of its `ZA0xxx` counterpart plus 3000, and `ZA38xx` holds those with no C# counterpart |
 
@@ -198,7 +225,7 @@ so a new rule takes the next free number of its own in the range of its group:
 - Within a list's tens in `ZA01xx`, the last digit means the same:
   1 separates a multi-line element, 2 keeps multi-line elements together and 3 keeps single-line elements together.
   `ZA0198` and `ZA0199` add and remove the trailing comma of every list.
-- Past `ZA10xx`, the digit of the hundreds holds, so `ZA11xx` continues `ZA01xx`.
+- Past `ZA11xx`, the digit of the hundreds holds, so `ZA12xx` continues `ZA02xx`.
 
 1. Add the `DiagnosticDescriptor` to `DiagnosticDescriptors` and the analyzer to its rule family's directory;
    the ID must not already be in use.
@@ -206,8 +233,17 @@ so a new rule takes the next free number of its own in the range of its group:
      which `DiagnosticDescriptors` reads.
      Its behavior lives in the engine, with any key it reads in `OptionKeys`,
      and it needs parity tests in `tests/Nickelony.Stanza.Markup.Tests/*ParityTests`.
-   - A rule whose pair, gap fix, node kinds or deferrals shared code reads is also an entry in `StanzaRules`, and so is a rule another defers to.
-   - A rule that defers names the other rule in `DefersTo` and reads it through `GetDeferral`, for a gap it leaves or a shape it takes.
+   - A rule whose pair, gap fix, node kinds, deferrals or reads shared code reads is also an entry in `StanzaRules`, and so is a rule another names.
+   - A rule that leaves a gap or takes a shape for another names it in `DefersTo` and reads it through `GetDeferral`.
+     For example, `SeparateInvocationRuns` lists `SeparateDeclarationRuns` in `DefersTo`,
+     because it leaves the gap beside a declaration run to that rule.
+   - A rule that only reads another's state, such as the gaps it asks for, names it in `Reads` and reads it through `GetReadRule`.
+     For example, `SeparateInvocationRuns` lists `SeparateAwaitRuns` in `Reads`,
+     because it asks whether the await statements form a run of their own.
+   - A new run rule, the rule of a `BlankLineGrouping.RunFamily`, adds its family to that enum
+     and its entry to `BlankLineOwnership.s_runRules` at its place in the precedence, the earliest first.
+   - A new run rule also goes into each list that names the other run rules,
+     or into `s_runRulesLeftOut` of `RuleRegistryTests` with the reason it stays out.
 2. Add the rule's page at `docs/rules/<id>-<title>.md`, headed `# <id> - <title>`.
    In the [analyzer readme](src/Nickelony.Stanza.Analyzers/README.md), add its row to the rule table,
    with the severity the descriptor carries and a gap text no other row repeats,
@@ -232,13 +268,16 @@ so a new rule takes the next free number of its own in the range of its group:
 8. Pin the rule to `warning` in `.editorconfig`.
    A rule the repository must not run is pinned to `none` and listed in the `s_disabled` array of `FormatterSettingsGuardTests`.
 9. Give the rule its [level](docs/Presets.md) in `src/Nickelony.Stanza.Analyzers.Package/levels.txt`, and the same level in its readme row.
-   - A rule of the `minimal` or `moderate` level ships on as a suggestion, and any other rule ships off.
+   - A rule of the `minimal` or `moderate` level ships on as a suggestion, and any other rule ships off, apart from a configuration check.
      Set the descriptor's `isEnabledByDefault` and the severity of its `AnalyzerReleases.Unshipped.md` row to match:
      `true` and `Info`, or `false` and `Disabled`.
    - A rule the repository pins to `warning` is `strong`, and one it pins to `none` is `opt-in`, unless `PresetGuardTests` names it,
      as it does for the opt-in rules that Stanza's own code runs.
    - A markup rule of `ZA2xxx` takes no level, because `stanza-markup` has none: a severity line enables it, in the analyzer and in the tool alike.
      Its readme row says `No level` in the Level column, and the level table has no line for it.
+   - A configuration check of `ZA11xx` takes no level either, because it ships on as a warning outside the levels.
+     Its descriptor and its `AnalyzerReleases.Unshipped.md` row say `Warning`, and its descriptor says `true`.
+     Its readme row says `Every level`, and the level table has no line for it.
    - Run `PresetGuardTests` with `STANZA_WRITE_PRESETS=1` to write the files under `build/presets` from the table;
      the guards fail a rule the table skips and a file that differs from what the table writes.
 10. Run the [verification](#verification),
@@ -249,8 +288,13 @@ The `Repository` guards in `tests/` own the exact contracts;
 
 ## Adding or changing an option
 
+- A split that reads a property cutting across every kind of the base rule is a separate rule, as `ZA0003` and `ZA0018` are.
+- A split of one family by a written attribute that some codebases want and others do not is an option on the rule.
+  Its default keeps the rule's behavior without the option, or is the coarser value.
+- A difference the page can justify as a different job is an always-on kind, as `const`, `using` and the member kinds are.
+
 1. Declare the key as a constant in `OptionKeys.cs` in `src/Nickelony.Stanza.Markup.Core/Options`, and add it to `OptionKeys.Known`.
-   The analyzers and both tools share that file, and a guard fails a `stanza_` key literal in any other file of `src`.
+   The analyzers and `stanza-markup` share that file, and a guard fails a `stanza_` key literal in any other file of `src`.
 2. If the key takes one of a closed set of names, declare them as an `OptionChoice` in `OptionValues`,
    which its reader, its check and its warning read.
 3. Add `docs/options/<key>.md`, which opens with `# <key>`.

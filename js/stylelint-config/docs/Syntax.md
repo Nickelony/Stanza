@@ -55,8 +55,18 @@ const error = css`
 `;
 ```
 
-- The node is a declaration with the property `stanza-interpolation`, so the declaration rules treat it as a sibling.
+- The node is a declaration with the property `stanza-@{interpolation}`, so the empty-line rules treat it as a sibling.
   A rule or an at-rule below it gets a blank line, and the first node of a block has none above it.
+- The `@{` makes the property a Less interpolation, so a rule that judges a known property, a duplicate or a value skips the node.
+- `stylelint-order` sorts the properties between two interpolations and never moves one, so each interpolation stays between its neighbors.
+  The syntax writes a marker into the whitespace before the node, which the sorter reads as the `${` of the upstream parser, and drops it on output.
+- A property that stands out of order across an interpolation is reported and left, since moving it would change what the template says.
+- `order/order` and `custom-properties-alphabetical-order` only report in a block that holds a standalone interpolation,
+  as they do with the upstream parser.
+- A rule that matches every property still sees the node,
+  as `declaration-property-value-allowed-list` and `-disallowed-list` do with a catch-all pattern.
+  So does one that counts declarations, as `declaration-block-single-line-max-declarations` does.
+- No fix edits the JavaScript, because the syntax writes each interpolation from its source.
 - A `${...}` at the end of a block is a declaration too, so a rule or an at-rule above it gets a blank line, and one alone in a block has none.
 - The blank lines inside a multi-line `${...}` are JavaScript, so no rule counts them as CSS spacing.
 - A `${...}` inside a selector, a property or a value stays part of it.
@@ -98,7 +108,8 @@ const spin = keyframes`
 - The tag is found by its import binding, so a `keyframes` that a function parameter or a local declaration shadows is not read.
   A `keyframes` of another library and a tag under another name, such as `import { keyframes as animate }`, are not read either.
 - A `keyframes` inside a `${...}` of a `css` template is read, with its whitespace and comments between the tag and the backtick kept.
-- The parser swaps each tag for a private-use marker of the same length and writes the tag back after the fix.
+- The parser swaps each tag for a private-use marker of the same length,
+  and writes the tag back as it was spelled after the fix, an escaped `keyframes` included.
   It picks a marker character that the script does not hold.
 - A script that holds the text `keyframes` is bound once more to find the tags, with the TypeScript compiler API and without reading any other file.
 

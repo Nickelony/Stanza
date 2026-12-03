@@ -29,14 +29,14 @@ describe('the level table', () => {
 	it('reads a level and a CSharpier mark for each rule, past the comments and blank lines', () => {
 		const rows = parseLevels(
 			file,
-			['# A note.', '', 'ZA0001 moderate', 'ZA0012 strong   csharpier-off', 'ZA0142\topt-in csharpier-on', 'ZA0054 opt-in', ''].join('\r\n'),
+			['# A note.', '', 'ZA0001 moderate', 'ZA0016 strong   csharpier-off', 'ZA0142\topt-in csharpier-on', 'ZA0055 opt-in', ''].join('\r\n'),
 		);
 
 		expect([...rows]).toEqual([
 			['ZA0001', { level: 'moderate', csharpier: null }],
-			['ZA0012', { level: 'strong', csharpier: 'off' }],
+			['ZA0016', { level: 'strong', csharpier: 'off' }],
 			['ZA0142', { level: 'opt-in', csharpier: 'on' }],
-			['ZA0054', { level: 'opt-in', csharpier: null }],
+			['ZA0055', { level: 'opt-in', csharpier: null }],
 		]);
 	});
 
@@ -55,10 +55,11 @@ describe('the level table', () => {
 	it('gives every rule of the real pages its level, and the marks of the table', () => {
 		const text = readFileSync(join(repositoryRoot, 'src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
 		const rows = parseLevels('levels.txt', text);
+		const leveled = realCatalog.rules.filter((candidate) => candidate.level !== 'always');
 
-		expect(realCatalog.rules.map((candidate) => candidate.id).sort()).toEqual([...rows.keys()].sort());
+		expect(leveled.map((candidate) => candidate.id).sort()).toEqual([...rows.keys()].sort());
 
-		for (const candidate of realCatalog.rules) {
+		for (const candidate of leveled) {
 			expect({ level: candidate.level, csharpier: candidate.csharp!.csharpier }, candidate.id).toEqual(rows.get(candidate.id));
 		}
 	});
@@ -70,6 +71,20 @@ describe('the level table', () => {
 		for (const candidate of realMarkup.rules) {
 			expect(rows.has(candidate.id), candidate.id).toBe(false);
 			expect(candidate.level, candidate.id).toBe('no-level');
+		}
+	});
+
+	it('gives a configuration check no row in the table, because it is outside the levels', () => {
+		const text = readFileSync(join(repositoryRoot, 'src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
+		const rows = parseLevels('levels.txt', text);
+		const checks = realCatalog.rules.filter((candidate) => candidate.level === 'always');
+
+		expect(checks.length).toBeGreaterThan(0);
+
+		for (const candidate of checks) {
+			expect(rows.has(candidate.id), candidate.id).toBe(false);
+			expect(candidate.id, candidate.id).toMatch(/^ZA11\d{2}$/);
+			expect(candidate.onByDefault, candidate.id).toBe(true);
 		}
 	});
 
@@ -114,6 +129,14 @@ describe('filling the form from a level', () => {
 		const overlay = level === 'strong' && formatter === 'csharpier' ? presetLines(`csharpier.${severity}`) : null;
 
 		for (const candidate of realCatalog.rules) {
+			// A configuration check is outside the levels, so no file names it and it keeps its own tier at every level and severity.
+			if (candidate.level === 'always') {
+				const kept = { named: file?.has(candidate.id) ?? false, state: levelState(candidate, picks) };
+
+				expect(kept, `${candidate.id} at ${level}`).toEqual({ named: false, state: candidate.tier });
+				continue;
+			}
+
 			const written = overlay?.get(candidate.id) ?? file?.get(candidate.id) ?? (candidate.onByDefault ? 'suggestion' : 'none');
 			const expected = written === 'none' ? 'off' : written;
 			const state = levelState(candidate, picks);
@@ -123,7 +146,8 @@ describe('filling the form from a level', () => {
 		}
 	});
 
-	const countAt = (level: Level, formatter: Formatter): number => realCatalog.rules.filter((rule) => enabledAt(rule, level, formatter)).length;
+	const countAt = (level: Level, formatter: Formatter): number =>
+		realCatalog.rules.filter((rule) => rule.level !== 'always' && enabledAt(rule, level, formatter)).length;
 
 	it('nests the levels, with the opt-in rules in none of them', () => {
 		const counts = levels.map((level) => countAt(level, 'stanza-format'));
@@ -170,8 +194,8 @@ describe('filling the form from a level', () => {
 
 		expect(changedCount(realCatalog, picks)).toBe(0);
 
-		// ZA0001 is on at strong, so a setting that says suggestion changes nothing; none turns it off; ZA0054 is opt-in, so any severity enables it.
-		picks = { ...picks, rules: { ZA0001: 'suggestion', ZA0002: 'none', ZA0054: 'suggestion', ZA0055: 'none' } };
+		// ZA0001 is on at strong, so a setting that says suggestion changes nothing; none turns it off; ZA0055 is opt-in, so any severity enables it.
+		picks = { ...picks, rules: { ZA0001: 'suggestion', ZA0002: 'none', ZA0055: 'suggestion', ZA0056: 'none' } };
 
 		expect(changedCount(realCatalog, picks)).toBe(2);
 	});
@@ -210,7 +234,7 @@ describe('the note on which level enables a rule', () => {
 	it('names the level of a plain rule whatever the formatter', () => {
 		for (const formatter of formatters) {
 			expect(enabledNote(find('ZA0001'), formatter)).toBe(' Enabled from the moderate level.');
-			expect(enabledNote(find('ZA0054'), formatter)).toBe(' No level enables it.');
+			expect(enabledNote(find('ZA0055'), formatter)).toBe(' No level enables it.');
 		}
 	});
 

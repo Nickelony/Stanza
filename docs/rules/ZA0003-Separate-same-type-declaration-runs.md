@@ -30,7 +30,7 @@ string leadingTrivia = string.Empty;
 - A `const` declaration runs only with other `const` declarations of its type, never with a non-`const` one.
 - A declaration with no neighbor of its type forms no run of its own,
   so it gets a blank line only where a neighboring run begins or ends.
-- A [gap](https://github.com/Nickelony/Stanza/wiki/Terms) that another [grouping rule](https://github.com/Nickelony/Stanza/wiki/Terms) owns is left to that rule
-  unless that rule is [off](https://github.com/Nickelony/Stanza/wiki/Terms) there.
-- A run ends where one of those rules asks for a blank line, so `static int a; int b; string c;` holds no `int` run while `ZA0014` is on.
-- [`ZA0054`](https://github.com/Nickelony/Stanza/wiki/ZA0054-Keep-a-run-of-statements-together) and [`ZA0055`](https://github.com/Nickelony/Stanza/wiki/ZA0055-Keep-a-run-of-members-together) remove the blank lines inside a run of declarations of one type where they are on.
+- Another [grouping rule](https://github.com/Nickelony/Stanza/wiki/Terms) wins a [gap](https://github.com/Nickelony/Stanza/wiki/Terms) that both ask for,
+  as [One run of statements, several owners](https://github.com/Nickelony/Stanza/wiki/Which-rule-owns-which-gap#one-run-of-statements-several-owners) says.
+- A run ends where another grouping rule asks for a blank line, so `static int a; int b; string c;` holds no `int` run while `ZA0018` is on.
+- [`ZA0055`](https://github.com/Nickelony/Stanza/wiki/ZA0055-Keep-a-run-of-statements-together) and [`ZA0056`](https://github.com/Nickelony/Stanza/wiki/ZA0056-Keep-a-run-of-members-together) remove the blank lines inside a run of declarations of one type where they are on.

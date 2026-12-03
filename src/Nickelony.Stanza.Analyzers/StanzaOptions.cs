@@ -15,6 +15,8 @@ namespace Nickelony.Stanza.Analyzers;
 internal sealed record StanzaOptions(
 	ImmutableHashSet<string> AssertionRoots,
 	ImmutableHashSet<string> GuardRoots,
+	ImmutableHashSet<string> ReceiverRoots,
+	bool ComparesReceiverPaths,
 	MarkupOptions Markup,
 	MarkupLiteralReading MarkupLiterals,
 	bool? PreferBraces,
@@ -39,6 +41,13 @@ internal sealed record StanzaOptions(
 	int MinBannerRun,
 	int MinLinesToNameEndif,
 	bool SplitsAssignmentTargets,
+	bool SplitsDeclarationShapes,
+	bool SplitsDeclarationTyping,
+	bool SplitsLocalFunctionModifiers,
+	bool PadsRegions,
+	bool PadsConditionalBlocks,
+	bool PadsSuppressionBlocks,
+	bool SeparatesCommentedListElements,
 	ImmutableHashSet<string> RulesDisabledUnlessEnabled
 )
 {
@@ -79,8 +88,11 @@ internal sealed record StanzaOptions(
 		return new StanzaOptions(
 			AssertionRoots: ReadRoots(options, OptionKeys.AssertionRoots, s_defaultAssertionRoots),
 			GuardRoots: ReadRoots(options, OptionKeys.GuardRoots, []),
+			ReceiverRoots: ReadRoots(options, OptionKeys.ReceiverRoots, []),
+			ComparesReceiverPaths: OptionValues.ReceiverComparison.Read(ReadKey(OptionKeys.ReceiverComparison), fallback: false),
+
 			// A scope other than `containers` reads as `all`.
-			Markup: MarkupOptionReader.ReadOptions(ReadKey, fallbackPolicy: new MarkupPolicy(ContainersOnly: false)),
+			Markup: MarkupOptionReader.ReadOptions(ReadKey, fallbackPolicy: new MarkupPolicy(ContainersOnly: false, KeepsHtmlEndTags: true)),
 			MarkupLiterals: OptionValues.MarkupLiterals.Read(ReadKey(OptionKeys.MarkupLiterals), fallback: MarkupLiteralReading.Marked),
 			PreferBraces: ReadPreferBraces(options),
 			PreserveSingleLineBlocks: ReadPreserveSingleLineBlocks(options),
@@ -104,6 +116,13 @@ internal sealed record StanzaOptions(
 			MinBannerRun: MarkupOptionReader.ReadCount(ReadKey, OptionKeys.CommentBannerMinRun, DefaultMinBannerRun),
 			MinLinesToNameEndif: MarkupOptionReader.ReadCount(ReadKey, OptionKeys.MinLinesToNameEndif, DefaultMinLinesToNameEndif),
 			SplitsAssignmentTargets: OptionValues.AssignmentTargets.Read(ReadKey(OptionKeys.AssignmentTargets), fallback: false),
+			SplitsDeclarationShapes: OptionValues.DeclarationShapes.Read(ReadKey(OptionKeys.DeclarationShapes), fallback: false),
+			SplitsDeclarationTyping: OptionValues.DeclarationTyping.Read(ReadKey(OptionKeys.DeclarationTyping), fallback: true),
+			SplitsLocalFunctionModifiers: OptionValues.LocalFunctionModifiers.Read(ReadKey(OptionKeys.LocalFunctionModifiers), fallback: false),
+			PadsRegions: OptionValues.RegionPadding.Read(ReadKey(OptionKeys.RegionPadding), fallback: true),
+			PadsConditionalBlocks: OptionValues.ConditionalBlockPadding.Read(ReadKey(OptionKeys.ConditionalBlockPadding), fallback: false),
+			PadsSuppressionBlocks: OptionValues.SuppressionBlockPadding.Read(ReadKey(OptionKeys.SuppressionBlockPadding), fallback: false),
+			SeparatesCommentedListElements: OptionValues.CommentedSiblingScope.Read(ReadKey(OptionKeys.CommentedSiblingScope), fallback: true),
 			RulesDisabledUnlessEnabled: ReadRulesDisabledUnlessEnabled(options)
 		);
 	}

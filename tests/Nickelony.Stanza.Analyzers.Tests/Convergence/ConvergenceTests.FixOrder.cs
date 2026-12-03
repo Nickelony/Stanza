@@ -154,7 +154,7 @@ public sealed partial class ConvergenceTests
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.GatherRunOfLooseStatements,
-				DiagnosticDescriptors.SeparateRegionMarkerFromNeighbors
+				DiagnosticDescriptors.SeparateRegionMarker
 			),
 
 			"""
@@ -217,7 +217,7 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a declaration run beside a conditional block keeps its gaps before ZA0402 writes the ones around the block",
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors),
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateConditionalBlock),
 
 			"""
 				#define TRACE
@@ -508,7 +508,7 @@ public sealed partial class ConvergenceTests
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.GatherRunOfLooseMembers,
-				DiagnosticDescriptors.SeparateConditionalBlockFromNeighbors
+				DiagnosticDescriptors.SeparateConditionalBlock
 			),
 
 			"""
@@ -546,7 +546,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"the gap below the imports is written by ZA0015 before the members below it are gathered",
+			"the gap below the imports is written by ZA0019 before the members below it are gathered",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.GatherRunOfLooseMembers,
@@ -575,7 +575,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"an assignment above a subscription run keeps its tight gap whichever of ZA0008 and ZA0007 fixes first",
+			"an assignment above a subscription run keeps its tight gap whichever of ZA0009 and ZA0008 fixes first",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.SeparateEventSubscriptionRuns,
@@ -628,7 +628,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"a same-type run that the modifier rule splits is split there whichever of ZA0014 and ZA0003 fixes first",
+			"a same-type run that the modifier rule splits is split there whichever of ZA0018 and ZA0003 fixes first",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.SeparateModifierGroups,
@@ -930,7 +930,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"assignments beside await runs settle whichever of ZA0008 and ZA0006 fixes first",
+			"assignments beside await runs settle whichever of ZA0009 and ZA0006 fixes first",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.SeparateAssignmentRuns,
@@ -981,7 +981,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"subscriptions beside await runs settle whichever of ZA0007 and ZA0006 fixes first",
+			"subscriptions beside await runs settle whichever of ZA0008 and ZA0006 fixes first",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.SeparateEventSubscriptionRuns,
@@ -1028,7 +1028,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"a base call beside calls of its name settles whichever of ZA0004 and ZA0010 fixes first",
+			"a base call beside calls of its name settles whichever of ZA0004 and ZA0014 fixes first",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.SeparateInvocationRuns,
@@ -1071,7 +1071,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"base calls beside guards and jumps settle whichever of ZA0009, ZA0010 and ZA0011 fixes first",
+			"base calls beside guards and jumps settle whichever of ZA0013, ZA0014 and ZA0011 fixes first",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.SeparateJumpStatement,
@@ -1365,6 +1365,122 @@ public sealed partial class ConvergenceTests
 				}
 				""",
 		],
+
+		[
+			"an accessor that holds an empty block gets the blank line above it whichever fix comes first",
+			TestRuleSets.OnSuppressingAllOthers([DiagnosticDescriptors.SeparateMultiLineAccessors]),
+
+			"""
+				class C
+				{
+					int P
+					{
+						get => f;
+						set {
+						}
+					}
+
+					int f;
+				}
+				""",
+
+			"""
+				class C
+				{
+					int P
+					{
+						get => f;
+
+						set {
+						}
+					}
+
+					int f;
+				}
+				""",
+		],
+
+		[
+			"an empty block that the collapse rule joins keeps the blank line the accessor rule wrote above it",
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.SeparateMultiLineAccessors,
+				DiagnosticDescriptors.CollapseEmptyBlocks,
+			]),
+
+			"""
+				class C
+				{
+					int P
+					{
+						get => f;
+						set {
+						}
+					}
+
+					int f;
+				}
+				""",
+
+			"""
+				class C
+				{
+					int P
+					{
+						get => f;
+
+						set { }
+					}
+
+					int f;
+				}
+				""",
+		],
+
+		[
+			"a comment in the gap beside accessors that the expression body rules collapse keeps the gap tight",
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepMultiLineAccessorsTogether,
+				DiagnosticDescriptors.UseExpressionBodyForSingleLineMember,
+				DiagnosticDescriptors.UseExpressionBodyForSingleLineValueMember,
+			]),
+
+			"""
+				class C
+				{
+					int f;
+
+					int P
+					{
+						get
+						{
+							return f;
+						}
+
+						// Sets it.
+						set
+						{
+							f = value;
+						}
+					}
+				}
+				""",
+
+			"""
+				class C
+				{
+					int f;
+
+					int P
+					{
+						get => f;
+						// Sets it.
+						set => f = value;
+					}
+				}
+				""",
+		],
 	];
 
 	[TestMethod]
@@ -1384,6 +1500,228 @@ public sealed partial class ConvergenceTests
 			expected: fixedSource,
 			source,
 			options: new RunOptions(RoslynTestHarness.AllAnalyzers) { DiagnosticOptions = rules },
+			name
+		);
+	}
+
+	// The rules that gather a loose run beside the grouping rules, with the setting that has them gather every run of two.
+	private static readonly DiagnosticDescriptor[] s_gatherBesideGrouping =
+	[
+		DiagnosticDescriptors.GatherRunOfLooseStatements,
+		DiagnosticDescriptors.GatherRunOfLooseMembers,
+		DiagnosticDescriptors.SeparateDeclarationRuns,
+		DiagnosticDescriptors.SeparateInvocationRuns,
+		DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+		DiagnosticDescriptors.SeparateMemberGroups,
+		DiagnosticDescriptors.SeparateMultiLineConstructs,
+		DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+		DiagnosticDescriptors.SeparateCommentedSibling,
+		DiagnosticDescriptors.SeparateJumpStatement,
+		DiagnosticDescriptors.CollapseExtraBlankLines,
+	];
+
+	private static readonly DiagnosticDescriptor[] s_gatherBesideCrossingFields =
+	[
+		DiagnosticDescriptors.GatherRunOfLooseMembers,
+		DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+		DiagnosticDescriptors.SeparateMemberGroups,
+		DiagnosticDescriptors.SeparateModifierGroups,
+	];
+
+	// A gather rule reads a border held for the gap above it as tight, a border another fix writes as written,
+	// and a same-type run as ending where an earlier grouping rule writes its blank line.
+	public static IEnumerable<object[]> GatherBesideGroupingRows { get; } =
+	[
+		[
+			"statements, where a type splits the run above a held border",
+			TestRuleSets.OnSuppressingAllOthers(s_gatherBesideGrouping),
+
+			"""
+				class C
+				{
+					void M(System.Action Bar, System.Action Foo)
+					{
+						string a = "x";
+						string b = "x";
+						int c = 2;
+						Bar();
+
+						Foo();
+					}
+				}
+				""",
+
+			"""
+				class C
+				{
+					void M(System.Action Bar, System.Action Foo)
+					{
+						string a = "x";
+						string b = "x";
+
+						int c = 2;
+						Bar();
+
+						Foo();
+					}
+				}
+				""",
+		],
+
+		[
+			"members, where a type splits the run above a held border",
+			TestRuleSets.OnSuppressingAllOthers(s_gatherBesideGrouping),
+
+			"""
+				class C
+				{
+					public string D;
+					public string E;
+					private static int _a;
+					public void M() { }
+
+					private int _b;
+				}
+				""",
+
+			"""
+				class C
+				{
+					public string D;
+					public string E;
+
+					private static int _a;
+					public void M() { }
+
+					private int _b;
+				}
+				""",
+		],
+
+		[
+			"methods above fields whose modifier and same-type runs cross",
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.GatherRunOfLooseMembers,
+				DiagnosticDescriptors.CollapseExtraBlankLines,
+				DiagnosticDescriptors.SeparateModifierGroups,
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			]),
+
+			"""
+				class C
+				{
+					public void First() { }
+
+					public void Second() { }
+					internal string _name;
+					private string _title;
+					event System.Action Changed;
+				}
+				""",
+
+			"""
+				class C
+				{
+					public void First() { }
+
+					public void Second() { }
+					internal string _name;
+
+					private string _title;
+					event System.Action Changed;
+				}
+				""",
+		],
+
+		[
+			"a loose run below fields whose border another fix writes",
+			TestRuleSets.OnSuppressingAllOthers(s_gatherBesideCrossingFields),
+
+			"""
+				class C
+				{
+					private string _s0;
+					private string _s1;
+					public static int S2;
+
+					public void M3() { }
+
+					public static int S4;
+				}
+				""",
+
+			"""
+				class C
+				{
+					private string _s0;
+					private string _s1;
+
+					public static int S2;
+					public void M3() { }
+					public static int S4;
+				}
+				""",
+		],
+
+		[
+			"a loose run of fields whose modifier and same-type runs cross",
+			TestRuleSets.OnSuppressingAllOthers(s_gatherBesideCrossingFields),
+
+			"""
+				class C
+				{
+					event System.Action E0;
+
+					private string _s1;
+
+					private int _i2;
+					private string _s3;
+					internal string _n4;
+
+					public void M5() { }
+				}
+				""",
+
+			"""
+				class C
+				{
+					event System.Action E0;
+					private string _s1;
+
+					private int _i2;
+					private string _s3;
+
+					internal string _n4;
+					public void M5() { }
+				}
+				""",
+		],
+	];
+
+	[TestMethod]
+	[DynamicData(
+		nameof(GatherBesideGroupingRows),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task ALooseRunSettlesTheSameWayBesideTheGroupingRulesWhicheverFixComesFirst(
+		string name,
+		IReadOnlyDictionary<string, ReportDiagnostic> rules,
+		string source,
+		string fixedSource
+	)
+	{
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: fixedSource,
+			source,
+
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = rules,
+				AnalyzerConfigOptions = new Dictionary<string, string> { ["stanza_max_loose_run_size"] = "1" },
+			},
+
 			name
 		);
 	}

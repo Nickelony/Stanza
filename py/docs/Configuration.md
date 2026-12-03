@@ -8,7 +8,7 @@ A rule that both name stays off, because `disable` applies last.
 ```toml
 [tool.stanza]
 level = "strong"
-enable = ["ZA3012"]
+enable = ["ZA3016"]
 disable = ["separate-guard-clauses"]
 exclude = ["migrations/**", "build/"]
 formatter = "ruff"
@@ -43,7 +43,10 @@ The [`ZA3501` page](rules/ZA3501-name-call-arguments.md#options) owns the effect
 | `exclude` | `[]` | Globs for the paths to skip, read from the working directory. `**` crosses directories and `dir/**` skips a tree. |
 | `formatter` | `"auto"` | The formatter that `stanza-py format` runs first: `auto` detects it, and `ruff`, `black` or `none` name it. The other commands ignore it. |
 | `assertion-roots` | see below | The patterns that make a call an assertion. |
-| `guard-roots` | `[]` | The patterns that make a bare call a guard, for `ZA3011` and for the guards `ZA3010` skips. |
+| `receiver-roots` | `[]` | The patterns that select the receivers whose direct operations form groups, as [Receiver groups](#receiver-groups) says. |
+| `receiver-comparison` | `"root"` | What an owner is compared by: `root` for its first name or `path` for the whole owner. |
+| `declaration-shapes` | `"merge"` | Whether tuple and list unpacking share the ordinary declaration runs: `merge` or `split`. |
+| `guard-roots` | `[]` | The patterns that make a bare call a guard, for `ZA3011` and for the guards `ZA3014` skips. |
 | `subscription-roots` | see below | The patterns that make a call a subscription. |
 | `max-loose-run-size` | `3` | The most statements or members a loose run holds before `ZA3052` and `ZA3053` join it. `0` turns both off. |
 | `named-argument-min-arguments` | `4` | The fewest arguments a call writes before `ZA3501` names them, from 0 to 1000. `0` turns the rule off. |
@@ -67,7 +70,7 @@ The default `subscription-roots` are `connect`, `disconnect`, `subscribe`, `unsu
 A call that matches `assertion-roots` is an assertion before it is a subscription.
 
 The default `guard-roots` list is empty, so only an `if` that jumps and an `assert` are guards.
-`ZA3011` reads the list for the guards that open a block, and `ZA3010` for the guards it skips before it judges a base call.
+`ZA3011` reads the list for the guards that open a block, and `ZA3014` for the guards it skips before it judges a base call.
 
 The roots of the C# analyzers and JS Stanza are exact names, but these are globs on the dotted path or on any name along it.
 Python test frameworks name assertions by family, such as `assertEqual`, `assert_called_once` and `pytest.raises`.
@@ -76,13 +79,40 @@ An explicit empty list means no roots,
 so `assertion-roots = []` makes no call an assertion and `subscription-roots = []` makes no call a subscription.
 The C# analyzers read an empty value as the defaults and spell no roots as `none`. A key left out keeps its default.
 
+## Receiver groups
+
+`receiver-roots` selects the receivers whose direct operations form groups for `ZA3004`, `ZA3010` and `ZA3064`.
+A pattern is a case-sensitive glob, matched against the dotted owner of an operation or against any one name of it.
+`"*"` selects every receiver, an empty list selects none, and a pattern that is blank, or blank once `self.` or `cls.` is dropped, is refused.
+
+- A leading `self` or `cls` is dropped from the owner and from a pattern, so `"db"` and `"self.db"` select `self.db`.
+- `"*.db"` selects `object.db` but not `self.db`, whose owner is `db` once `self` is dropped.
+- `"self"` selects only a member named `self`, such as `object.self`.
+- An operation is a single-line call, awaited or not, or a write to a member, an augmented one included.
+  Its owner is its written path without the method or the member,
+  so `object.child.save()` and `object.child.name = name` share `object.child`.
+- Only a written path of names has an owner. An indexed, computed or call-produced receiver, `super()`,
+  and a call directly on `self` or `cls` have none.
+- `receiver-comparison = "root"` compares the first name of the owner, so `db.items.add(x)` and `db.flush()` share `db`.
+  `"path"` compares the whole owner, so they form two groups.
+- A multi-line operation, a comment, a directive or a gap a formatter owns ends a group. A class body has no groups.
+- An assertion and a guard helper are no operations. A subscription call on the receiver joins its group,
+  and the other grouping rules still read it as a subscription.
+- The calls on a selected receiver form one run for `ZA3004`, awaited or not, only while `ZA3004`, `ZA3010` or `ZA3064`
+  is enabled. Otherwise `ZA3006` reads an awaited call as it reads any other.
+
+## Declaration shapes
+
+`declaration-shapes = "split"` gives tuple and list unpacking their own declaration runs for `ZA3002`, `ZA3003` and `ZA3055`.
+`merge` lets an unpacking assignment share a run with an ordinary one.
+
 ## Opt-in rules
 
 A rule whose level is opt-in belongs to no preset, so `enable` or `--enable` turns it on.
 `ZA3201` and `ZA3202`, and `ZA3111` and `ZA3112`, are pairs that do opposite things at one gap,
 so naming one half replaces the other at the level.
 [The pair table](Rule-map.md#pairs-and-their-default-halves) says which half owns the gap when both are named.
-The rules that keep a run, `ZA3054` and `ZA3055`, judge the runs of the grouping rules that are enabled.
+The rules that keep a run, `ZA3055` and `ZA3056`, judge the runs of the grouping rules that are enabled.
 
 ## Command line
 
@@ -96,16 +126,19 @@ stanza-py format [paths] [--config FILE] [--level L] [--enable RULES] [--disable
 stanza-py rules
 ```
 
-- A path is a file or a directory, and `-` reads standard input and writes the fixed text to standard output.
+- A path is a file or a directory, and `-` reads standard input.
+  `fix -` and `format -` without `--check` write the fixed text to standard output, and `check -` prints its findings.
 - `--stdin-filename` names the file that standard input holds, so the call rules resolve its calls against its project.
   Without it, the text resolves against itself, the standard library and the installed packages.
   The name does not change which configuration is read, and `format` gives it to the formatter.
 - Without a path the command reads the working directory.
 - A directory scan skips `.git`, `.hg`, `.svn`, `.venv`, `venv`, `__pycache__`, `node_modules`, `.tox`, `.nox`, `.mypy_cache`, `.ruff_cache`,
   `.pytest_cache`, `build`, `dist`, `.eggs` and every `*.egg-info` directory, and it skips every `.pyi` stub.
+  It never opens a directory that an `exclude` glob matches, because the glob covers every path below it.
 - `check` exits with 0 when the files are clean and 1 when it found a blank line to add or remove or an argument to name.
-- Every command exits with 2 on a file that does not parse, a missing path or a configuration they cannot read,
-  after they have handled the other files.
+- Every command exits with 2 on a missing path or a configuration it cannot read, before it handles any file.
+- A file that does not parse and a directory that cannot be opened also end a command with 2, after it has handled the other files.
+  The command names each such file and directory on stderr.
 - `--enable` and `--disable` take rule codes or names, separated by commas, and may repeat.
 - `format` formats each file with the `formatter`, fixes the result, and runs the formatter again to check that it keeps the fix,
   with one more fix and formatter run when it did not, as the [formatter page](Working-with-formatters.md#the-format-command) says.
@@ -121,7 +154,10 @@ stanza-py rules
 - A call finding takes its `# noqa` on the first line of the call's statement, on the line where the call starts or on the line of its `(`.
   `named-argument-ignore` takes a call away from both call rules, while a `# noqa` silences only the rule that owns the call.
 - `# ruff: noqa: ZA3001` and `# flake8: noqa` on a line of their own silence the named codes, or every code, for the file.
-- A silenced finding is not handed to another rule: the gap or the call stays as written.
+- A rule that removes a blank line hands its gaps on, as a C# pragma does.
+  A line `# noqa` leaves its gap judged as if the rule were off there, so another rule may write or remove its blank line.
+- A file-wide `# noqa` that names such a rule turns it off, so the other rules judge the file as they do without it.
+- A silenced finding of a rule that adds a blank line or names a call is not handed on: the gap or the call stays as written.
 
 ## flake8 and pre-commit
 

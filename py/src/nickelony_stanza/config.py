@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar, cast, get_args
 
+from nickelony_stanza.analysis.receivers import normalize_receiver_pattern
 from nickelony_stanza.formatter import DEFAULT_FORMATTER, FORMATTERS, FormatterName
 from nickelony_stanza.options import (
     DEFAULT_MAX_LOOSE_RUN_SIZE,
@@ -14,10 +15,12 @@ from nickelony_stanza.options import (
     MAX_LOOSE_RUN_SIZE_LIMIT,
     NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT,
     NAMED_ARGUMENT_SOURCES,
+    DeclarationShapes,
     NamedArgumentLiterals,
     NamedArgumentMatch,
     NamedArgumentMethods,
     Options,
+    ReceiverComparison,
 )
 from nickelony_stanza.paths import is_broad_directory
 from nickelony_stanza.rules import ALL_RULES, BY_CODE, resolve_rule, rules_of_level
@@ -34,6 +37,9 @@ _KEYS = {
     "formatter",
     "assertion-roots",
     "guard-roots",
+    "receiver-roots",
+    "receiver-comparison",
+    "declaration-shapes",
     "subscription-roots",
     "max-loose-run-size",
     "named-argument-min-arguments",
@@ -43,6 +49,14 @@ _KEYS = {
     "named-argument-methods",
     "named-argument-ignore",
     "source-roots",
+}
+
+# The keys that take a whole number from BOUNDED_LEAST to a limit, with the default and the limit of each.
+BOUNDED_LEAST = 0
+
+BOUNDED_KEYS = {
+    "max-loose-run-size": (DEFAULT_MAX_LOOSE_RUN_SIZE, MAX_LOOSE_RUN_SIZE_LIMIT),
+    "named-argument-min-arguments": (DEFAULT_NAMED_ARGUMENT_MIN_ARGUMENTS, NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT),
 }
 
 _Word = TypeVar("_Word", bound=str)
@@ -126,12 +140,26 @@ def _read_strings(table: dict[str, Any], key: str, default: tuple[str, ...] = ()
     return tuple(cast("list[str]", value))
 
 
-def _read_bounded(table: dict[str, Any], key: str, default: int, limit: int) -> int:
-    """Reads a whole number from 0 to `limit`."""
+def _read_patterns(table: dict[str, Any], key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    """Reads a list of patterns, none of them blank once `self.` or `cls.` is dropped, since that matches nothing."""
+    patterns = _read_strings(table, key, default)
+
+    if any(not normalize_receiver_pattern(pattern).strip() for pattern in patterns):
+        raise ConfigError(
+            f"'{key}' in [tool.stanza] must be a list of patterns that are not blank "
+            "once a leading `self.` or `cls.` is dropped."
+        )
+
+    return patterns
+
+
+def _read_bounded(table: dict[str, Any], key: str) -> int:
+    """Reads the whole number of a key of `BOUNDED_KEYS`, from `BOUNDED_LEAST` to the limit of the key."""
+    default, limit = BOUNDED_KEYS[key]
     value = table.get(key, default)
 
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= limit:
-        raise ConfigError(f"'{key}' in [tool.stanza] must be a number from 0 to {limit}.")
+    if isinstance(value, bool) or not isinstance(value, int) or not BOUNDED_LEAST <= value <= limit:
+        raise ConfigError(f"'{key}' in [tool.stanza] must be a number from {BOUNDED_LEAST} to {limit}.")
 
     return value
 
@@ -190,16 +218,16 @@ def config_from_table(table: dict[str, Any], base: Path | None = None) -> Config
     options = Options(
         assertion_roots=_read_strings(table, "assertion-roots", defaults.assertion_roots),
         guard_roots=_read_strings(table, "guard-roots", defaults.guard_roots),
+        receiver_roots=_read_patterns(table, "receiver-roots", defaults.receiver_roots),
+        receiver_comparison=_read_word(
+            table, "receiver-comparison", get_args(ReceiverComparison), defaults.receiver_comparison
+        ),
+        declaration_shapes=_read_word(
+            table, "declaration-shapes", get_args(DeclarationShapes), defaults.declaration_shapes
+        ),
         subscription_roots=_read_strings(table, "subscription-roots", defaults.subscription_roots),
-        max_loose_run_size=_read_bounded(
-            table, "max-loose-run-size", DEFAULT_MAX_LOOSE_RUN_SIZE, MAX_LOOSE_RUN_SIZE_LIMIT
-        ),
-        named_argument_min_arguments=_read_bounded(
-            table,
-            "named-argument-min-arguments",
-            DEFAULT_NAMED_ARGUMENT_MIN_ARGUMENTS,
-            NAMED_ARGUMENT_MIN_ARGUMENTS_LIMIT,
-        ),
+        max_loose_run_size=_read_bounded(table, "max-loose-run-size"),
+        named_argument_min_arguments=_read_bounded(table, "named-argument-min-arguments"),
         named_argument_match=_read_word(
             table, "named-argument-match", get_args(NamedArgumentMatch), defaults.named_argument_match
         ),

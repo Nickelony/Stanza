@@ -1,5 +1,6 @@
 import type { TSESTree } from '@typescript-eslint/utils';
 
+import { range } from './range.ts';
 import { isImport, isJump } from './syntax.ts';
 import type { Container, ContainerKind } from './types.ts';
 
@@ -58,13 +59,20 @@ export function readAskingJumps(container: Container, isSetApart: (gapIndex: num
 		const first = container.units[previousStart];
 
 		const spansTwoLines =
-			first !== undefined &&
-			(previous.lastLine > first.firstLine ||
-				Array.from({ length: gapIndex - previousStart }, (_, offset) => previousStart + offset).some((gap) => gathered.has(gap)));
+			first !== undefined && (previous.lastLine > first.firstLine || range(previousStart, gapIndex).some((gap) => gathered.has(gap)));
 
 		asks[index] = spansTwoLines && isJudgedJump(container, gapIndex);
 		starts.push(asks[index] ? index : previousStart);
 	});
 
 	return asks;
+}
+
+/**
+ * Reads the jumps `separate-jump-statements` asks above, as that rule reads them:
+ * a blank line a keep rule removes reads as gone already, and a gap another rule asks for ends the stanza.
+ */
+export function readJumpAsks(container: Container, isKept: (gapIndex: number) => boolean, isClaimed: (gapIndex: number) => boolean): boolean[] {
+	const kept = new Set(container.gaps.flatMap((gap, index) => (gap.isBlank && isKept(index) ? [index] : [])));
+	return readAskingJumps(container, (index) => (container.gaps[index]?.isBlank === true && !kept.has(index)) || isClaimed(index), kept);
 }

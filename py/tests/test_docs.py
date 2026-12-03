@@ -21,7 +21,13 @@ PAGES = ROOT / "docs" / "rules"
 FENCE = "```"
 
 # The rules that keep a run read the runs of the rules that group it, so their examples run with one of those enabled.
-COMPANIONS = {"ZA3054": ("ZA3004",), "ZA3055": ("ZA3013",)}
+COMPANIONS = {"ZA3055": ("ZA3004",), "ZA3056": ("ZA3017",)}
+
+EXAMPLE_OPTIONS = {
+    "ZA3057": Options(guard_roots=("check_order",)),
+    "ZA3010": Options(receiver_roots=("*",), receiver_comparison="path"),
+    "ZA3064": Options(receiver_roots=("*",), receiver_comparison="path"),
+}
 
 # The keys that hold a long list of patterns, which the page states in a sentence of its own.
 PATTERN_KEYS = ("assertion-roots", "subscription-roots")
@@ -35,12 +41,12 @@ def _examples(page: str) -> list[tuple[str, str]]:
     examples = []
 
     for match in re.finditer(rf"{FENCE}python\n(.*?)\n{FENCE}", page, flags=re.DOTALL):
-        before, rest = match.group(1).split("\n\n# After\n")
+        before, rest = re.split(r"\n\n# After(?: - [^\n]+)?\n", match.group(1))
         after, *unchanged = re.split(r"\n\n# Unchanged[^\n]*\n", rest)
 
         assert all(text.strip() for text in unchanged), f"An Unchanged example is empty in:\n{match.group(1)}"
 
-        examples.append((before.removeprefix("# Before\n") + "\n", after + "\n"))
+        examples.append((re.sub(r"^# Before(?: - [^\n]+)?\n", "", before) + "\n", after + "\n"))
         examples.extend((text + "\n", text + "\n") for text in unchanged)
 
     return examples
@@ -60,8 +66,13 @@ def test_every_example_of_a_page_is_the_real_fix_of_its_rule(rule: Rule) -> None
     for before, after in examples:
         rules = (rule.code, *COMPANIONS.get(rule.code, ()))
 
-        assert fix_with(before, *rules) == after
-        assert fix_with(after, *rules) == after
+        assert fix_with(before, *rules, options=EXAMPLE_OPTIONS.get(rule.code)) == after
+        assert fix_with(after, *rules, options=EXAMPLE_OPTIONS.get(rule.code)) == after
+
+
+def _is_python_only(rule: Rule) -> bool:
+    """Tells whether a rule takes a code of `ZA38xx`, which the rules with no C# counterpart hold."""
+    return 3800 <= int(rule.code[2:]) <= 3899
 
 
 @pytest.mark.parametrize("rule", ALL_RULES, ids=lambda rule: rule.code)
@@ -70,21 +81,22 @@ def test_a_page_names_its_title_its_level_and_its_counterparts(rule: Rule) -> No
     csharp = f"ZA{int(rule.code[2:]) - 3000:04d}"
 
     assert page.startswith(f"# {rule.code} - {rule.name}\n\n**Level: {rule.level}.**\n")
-    assert f"## C# counterpart\n\n[{csharp} - " in page
-    assert f"https://github.com/Nickelony/Stanza/wiki/{csharp}-" in page
     assert "## JS counterpart\n\n" in page
+
+    if _is_python_only(rule):
+        assert "## C# counterpart\n\nNone." in page
+    else:
+        assert f"## C# counterpart\n\n[{csharp} - " in page
+        assert f"https://github.com/Nickelony/Stanza/wiki/{csharp}-" in page
 
 
 def test_a_code_is_a_csharp_code_plus_3000_with_a_page_or_is_python_only() -> None:
     csharp_pages = ROOT.parent / "docs" / "rules"
 
     for rule in ALL_RULES:
-        number = int(rule.code[2:])
-
-        if 3800 <= number <= 3899:
-            continue
-
-        assert list(csharp_pages.glob(f"ZA{number - 3000:04d}-*.md")), f"{rule.code} has no C# counterpart page"
+        if not _is_python_only(rule):
+            number = int(rule.code[2:]) - 3000
+            assert list(csharp_pages.glob(f"ZA{number:04d}-*.md")), f"{rule.code} has no C# counterpart page"
 
     assert not list(csharp_pages.glob("ZA08*.md")), "ZA08xx stays unused so that ZA38xx can hold the Python-only rules"
 
@@ -120,7 +132,7 @@ def test_the_readme_lists_each_rule_with_its_level_and_its_csharp_code() -> None
 
         assert f"`{rule.name}`" in row
         assert f"| {rule.level} |" in row
-        assert f"| `{csharp}` |" in row
+        assert row.endswith("| None |" if _is_python_only(rule) else f"| `{csharp}` |")
         assert f"docs/rules/{rule.code}-{rule.name}.md" in row
 
     assert sum(1 for line in readme.splitlines() if re.match(r"\| \[`ZA3\d+`\]", line)) == len(ALL_RULES)
@@ -136,6 +148,108 @@ def test_the_rule_map_lists_each_rule_and_the_owner_order() -> None:
     order = re.findall(r"^\d+\. `(ZA\d+)` `([\w-]+)`$", rule_map, flags=re.MULTILINE)
 
     assert order == [(rule.code, rule.name) for rule in OWNER_ORDER]
+
+
+def _csharp_titles() -> dict[str, str]:
+    """Reads the title of each C# rule from the `# <code> - <title>` heading of its page under `docs/rules`."""
+    titles = {}
+
+    for path in (ROOT.parent / "docs" / "rules").glob("*.md"):
+        heading = re.match(r"# (ZA\d{4}) - (.+)", path.read_text(encoding="utf-8"))
+
+        assert heading is not None, f"{path.name} has no heading of a code and a title"
+        titles[heading.group(1)] = heading.group(2)
+
+    return titles
+
+
+def test_the_rule_map_names_the_csharp_counterpart_of_each_rule_by_the_title_of_its_page() -> None:
+    rule_map = (ROOT / "docs" / "Rule-map.md").read_text(encoding="utf-8")
+    titles = _csharp_titles()
+
+    for rule in ALL_RULES:
+        if not _is_python_only(rule):
+            csharp = f"ZA{int(rule.code[2:]) - 3000:04d}"
+            row = next(line for line in rule_map.splitlines() if f"[`{rule.code}`]" in line)
+
+            assert row.startswith(f"| `{csharp}` {titles[csharp]} | "), (
+                f"{rule.code} names {csharp} apart from its page"
+            )
+
+
+# The words of a C# title that the rule map swaps for the Python construct.
+CONSTRUCT_SWAPS = (
+    ("switch sections", "cases"),
+    ("file-scoped namespace", "file header"),
+    ("event subscription", "subscription"),
+    ("brace", "block"),
+)
+
+# The rules that take the name of a JS rule which the rule map of JS Stanza lists among the names that break the steps.
+INHERITED_NAMING_EXCEPTIONS = {
+    "ZA3052": "drops a run of, as gather-loose-statements does",
+    "ZA3053": "drops a run of, as gather-loose-members does",
+    "ZA3054": "drops of a container, as keep-two-units-together does",
+    "ZA3060": "drops narrowing, as keep-assertion-with-binding does",
+}
+
+# The rules that the rule map of this package lists among the names that break the steps.
+OWN_NAMING_EXCEPTIONS = {
+    "ZA3502": "drops of a call, which name-call-arguments beside it already says",
+}
+
+
+def _derive_name(title: str) -> str:
+    """Turns a C# title into a rule name by the naming steps of JS Stanza, each marked with its number."""
+    # 1: the articles and its are dropped.
+    dropped = {"a", "an", "the", "its"}
+    verb, *rest = title.lower().split(" ")
+
+    # The object of the verb ends where the second unit of a pair or the closing word of a keep rule starts.
+    end = next((index for index, word in enumerate(rest) if word in {"with", "together", "adjacent"}), len(rest))
+    words_of_object, tail = rest[:end], rest[end:]
+
+    # 3 and 4: an object that the title brings in with a or an becomes plural, unless the title names a pair.
+    plural = tail[:1] != ["with"] and words_of_object[:1] in (["a"], ["an"])
+    of = words_of_object.index("of") if "of" in words_of_object else len(words_of_object)
+    head = [word for word in words_of_object[:of] if word not in dropped]
+    after = [word for word in words_of_object[of + 1 :] if word not in dropped]
+
+    if plural:
+        head[-1] += "s"
+
+    # 2: the noun after of becomes singular.
+    if after:
+        after[-1] = after[-1].removesuffix("s")
+
+    # 2: the noun after of leads the object, and the closing words follow it.
+    words = " ".join([verb, *after, *head, *(word for word in tail if word not in dropped)])
+
+    # 5: a construct that Python lacks.
+    for source, target in CONSTRUCT_SWAPS:
+        words = re.sub(rf"\b{source}\b", target, words, count=1)
+
+    return words.replace(" ", "-")
+
+
+def test_each_rule_takes_its_name_by_the_naming_steps_or_is_listed_among_the_names_that_break_them() -> None:
+    titles = _csharp_titles()
+
+    for rule in ALL_RULES:
+        if not _is_python_only(rule):
+            derived = _derive_name(titles[f"ZA{int(rule.code[2:]) - 3000:04d}"])
+
+            if rule.code in INHERITED_NAMING_EXCEPTIONS.keys() | OWN_NAMING_EXCEPTIONS.keys():
+                assert rule.name != derived, f"{rule.code} follows the steps, so it breaks none"
+            else:
+                assert rule.name == derived, f"{rule.code} breaks the naming steps without a reason in the rule map"
+
+
+def test_the_rule_map_lists_the_python_names_that_break_the_naming_steps() -> None:
+    rule_map = (ROOT / "docs" / "Rule-map.md").read_text(encoding="utf-8")
+    listed = re.findall(r"`(ZA3\d+)` is `[\w-]+` and breaks the steps", rule_map)
+
+    assert listed == list(OWN_NAMING_EXCEPTIONS)
 
 
 def _defaults() -> dict[str, object]:

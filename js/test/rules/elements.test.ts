@@ -1,6 +1,9 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
 import keepSingleLine from '../../src/rules/keep-single-line-elements-together.ts';
 import separateMultiLine from '../../src/rules/separate-multi-line-elements.ts';
-import { createRuleTester, crlf, lines } from '../helpers.ts';
+import { createRuleTester, crlf, lines, readPresetRules, stable } from '../helpers.ts';
 
 const tester = createRuleTester();
 
@@ -151,6 +154,11 @@ tester.run('keep-single-line-elements-together', keepSingleLine as never, {
 		{ code: lines('const o = {', '  a: 1,', '', '  // the size', '  b: 2,', '};'), name: 'a comment in the gap keeps the blank line' },
 		{ code: lines('const o = {', '  a: 1, // first', '', '  b: 2,', '};'), name: 'a trailing comment keeps the blank line' },
 		{ code: lines('run(', '  a', '  ,', '', '  b', ');'), name: 'a comma on a line of its own keeps the gap' },
+		{ code: lines('foo(', '  1 /* default */,', '', '  bar,', ');'), name: 'a comment before the comma keeps the call gap' },
+		{ code: lines('const a = [', '  1 /* one */,', '', '  2,', '];'), name: 'a comment before the comma keeps the array gap' },
+		{ code: lines('const o = {', '  a: 1 /* one */,', '', '  b: 2,', '};'), name: 'a comment before the comma keeps the object gap' },
+		{ code: lines('enum E {', '  A = 1 /* one */,', '', '  B = 2,', '}'), name: 'a comment before the comma keeps the enum gap' },
+		{ code: lines('function f(', '  a: number /* one */,', '', '  b: number,', ') {}'), name: 'a comment before the comma keeps the parameter gap' },
 
 		{
 			code: lines('const o = {', '  a: 1,', '', '  b: 2,', '};'),
@@ -188,6 +196,13 @@ tester.run('keep-single-line-elements-together', keepSingleLine as never, {
 			code: lines('const o = {', '  a: 1,', '', '  b: 2,', '};'),
 			output: lines('const o = {', '  a: 1,', '  b: 2,', '};'),
 			errors: 1,
+		},
+
+		{
+			code: lines('foo(', '  1,', '', '  bar,', ');'),
+			output: lines('foo(', '  1,', '  bar,', ');'),
+			errors: 1,
+			name: 'the control without a comment loses the blank line',
 		},
 
 		{
@@ -279,4 +294,26 @@ tester.run('keep-single-line-elements-together', keepSingleLine as never, {
 			name: 'only parameters left on judges a parameter list',
 		},
 	],
+});
+
+describe('a comment before the comma', () => {
+	it('keeps the blank line and settles under the strong preset', () => {
+		const source = lines('foo(', '  1 /* default */,', '', '  bar,', ');');
+		assert.equal(stable(source, readPresetRules('strong')), source);
+	});
+
+	it('keeps the blank line when the parser puts the separator inside the previous member', () => {
+		const cases = [
+			lines('type T = {', '  a: string /* c */,', '', '  b: string,', '};'),
+			lines('interface I {', '  a: string /* c */;', '', '  b: string;', '}'),
+			lines('class C {', '  a = 1 /* c */;', '', '  b = 2;', '}'),
+			lines('a() /* c */;', '', 'b();'),
+		];
+
+		for (const level of ['moderate', 'strong'] as const) {
+			for (const source of cases) {
+				assert.equal(stable(source, readPresetRules(level)), source);
+			}
+		}
+	});
 });

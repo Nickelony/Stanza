@@ -3,8 +3,8 @@
 Adopting the analyzers in a codebase that already has code takes a few steps, and their order matters.
 
 1. **Install the package.** Add the reference that the [analyzer readme](https://github.com/Nickelony/Stanza/blob/main/src/Nickelony.Stanza.Analyzers/README.md#installation) shows.
-   The rules of the Moderate level appear as suggestions in the IDE, and a build reports nothing,
-   so `TreatWarningsAsErrors` can stay on.
+   The package starts at the default level and severity of the [presets page](https://github.com/Nickelony/Stanza/wiki/Presets),
+   so its rules show as suggestions in the IDE and report nothing in a build, and `TreatWarningsAsErrors` can stay on.
 2. **Run CSharpier once.** [Install CSharpier](https://csharpier.com/docs/Installation),
    then run `dotnet csharpier format .` once before the first fix, so the rules start from its layout.
    CSharpier is optional: `stanza-format --layout whitespace` or `--layout none` runs the fixes without it,
@@ -32,8 +32,8 @@ Adopting the analyzers in a codebase that already has code takes a few steps, an
    The [command reference](https://github.com/Nickelony/Stanza/wiki/Markup-command-reference) lists the options.
    Only their own `.editorconfig` lines enable the markup rules, since no level holds them.
 
-`dotnet format analyzers --severity info` applies the fixes of every analyzer in the project.
-To apply only Stanza's, name its rules, as in `dotnet format analyzers --diagnostics ZA0013 ZA0001 --severity info`.
+`dotnet format analyzers --severity info` applies the fixes of every analyzer in the solution.
+To apply only Stanza's, name its rules, as in `dotnet format analyzers --diagnostics ZA0017 ZA0001 --severity info`.
 
 Until the codebase is formatted, [`stanza-format --check --since origin/main`](https://github.com/Nickelony/Stanza/wiki/Format-command-reference#since-a-ref)
 gates the files a branch changed alone, and the CI checkout needs the history of that ref.
@@ -50,7 +50,7 @@ The level and the severity belong to the project, so this section holds what the
 stanza_max_line_length = 100
 
 # Disable one rule of the level for the whole solution.
-dotnet_diagnostic.ZA0205.severity = none
+dotnet_diagnostic.ZA0206.severity = none
 ```
 
 A rule's own line wins over the level, as the [presets page](https://github.com/Nickelony/Stanza/wiki/Presets#what-wins-over-a-level) says.

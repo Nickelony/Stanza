@@ -11,11 +11,21 @@ The package is not published yet.
 
 ## Install
 
+Until the first release, pack the config at the root of a checkout of the repository, then install the tarball in your project:
+
+```text
+npm pack ./js/stylelint-config --pack-destination <directory>
+npm install --save-dev stylelint <directory>/stylelint-config-stanza-<version>.tgz
+```
+
+After the first release, install it from the registry:
+
 ```text
 npm install --save-dev stylelint stylelint-config-stanza
 ```
 
-The config needs Stylelint 17 or 18 and an ES module config file.
+The config needs Stylelint 17 or 18 and an ES module config file,
+on Node.js 20.19 or later, the oldest Node.js that Stylelint 17 supports.
 Extend it:
 
 ```js
@@ -156,5 +166,10 @@ npm test
 npm run format:check
 npm run lint
 ```
+
+The tests pass a glob to `node --test`, which needs Node.js 21 or later.
+The package's lint needs a build of JS Stanza,
+so the `devEngines` field of `package.json` names the Node.js versions that [JS Stanza's development](https://github.com/Nickelony/Stanza/blob/main/js/README.md#development) needs,
+and npm 10.9 or later stops in this directory on a Node.js outside that range.
 
 `npm run lint` lints the package with the `strong` preset of [JS Stanza](https://github.com/Nickelony/Stanza/blob/main/js/README.md), so run `npm ci` and `npm run build` in `js/` first.

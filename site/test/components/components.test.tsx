@@ -228,7 +228,7 @@ describe('the options', () => {
 	it('shows a refused value and keeps the last valid one until the box loses the focus', async () => {
 		const store = renderPage({ selection: { kind: 'option', id: 'stanza_max_line_length' } });
 		const box = screen.getByLabelText('Value of stanza_max_line_length') as HTMLInputElement;
-		const message = document.getElementById('error-stanza_max_line_length')!;
+		const message = document.getElementById(box.getAttribute('aria-describedby')!)!;
 
 		box.focus();
 		fireEvent.input(box, { target: { value: '120' } });
@@ -257,7 +257,7 @@ describe('a list option whose page closes the set of words', () => {
 	it('refuses a word outside the set and keeps the last valid list', async () => {
 		const store = renderPage({ selection: { kind: 'option', id: 'stanza_sources' } }, csharp, catalog(rules, [...options, sources]));
 		const box = screen.getByLabelText('Value of stanza_sources') as HTMLInputElement;
-		const message = document.getElementById('error-stanza_sources')!;
+		const message = document.getElementById(box.getAttribute('aria-describedby')!)!;
 
 		box.focus();
 		fireEvent.input(box, { target: { value: 'stdlib' } });
@@ -271,6 +271,37 @@ describe('a list option whose page closes the set of words', () => {
 		expect(box.getAttribute('aria-invalid')).toBe('true');
 		expect(message.textContent).toMatch(/Use project, stdlib/);
 		expect(store.get().config.options).toEqual({ stanza_sources: 'stdlib' });
+	});
+});
+
+describe('a list option of Python', () => {
+	const roots = {
+		...option('assertion-roots', { kind: 'list', defaultValue: 'assert*, expect' }),
+		csharp: undefined,
+	};
+
+	it('takes [] as an empty list, which a blank box does not give', async () => {
+		const store = renderPage({ selection: { kind: 'option', id: 'assertion-roots' } }, python, catalog(rules, [roots]));
+		const box = screen.getByLabelText('Value of assertion-roots') as HTMLInputElement;
+
+		expect(box.placeholder).toBe('Default, or []');
+
+		box.focus();
+		fireEvent.input(box, { target: { value: 'expect' } });
+		await flush();
+
+		expect(store.get().config.options).toEqual({ 'assertion-roots': 'expect' });
+
+		fireEvent.input(box, { target: { value: '[]' } });
+		await flush();
+
+		expect(box.getAttribute('aria-invalid')).toBe('false');
+		expect(store.get().config.options).toEqual({ 'assertion-roots': '[]' });
+
+		fireEvent.input(box, { target: { value: '' } });
+		await flush();
+
+		expect(store.get().config.options).toEqual({});
 	});
 });
 
@@ -348,12 +379,13 @@ describe('the pages of the other languages', () => {
 	});
 
 	it('show the half of a pair that its opposite replaces as off, and write both halves when the visitor enables both', () => {
-		const pair = catalog(
-			[rule('ZA3111', { opposite: 'ZA3112' }), rule('ZA3112', { onByDefault: false, opposite: 'ZA3111' })],
-			[],
-			[{ first: 'ZA3111', second: 'ZA3112', defaultHalf: 'ZA3111', ownerWhenBothEnabled: 'ZA3112' }],
-		);
+		const pairRules = [rule('ZA3111', { opposite: 'ZA3112' }), rule('ZA3112', { onByDefault: false, opposite: 'ZA3111' })];
 
+		for (const entry of pairRules) {
+			delete entry.csharp;
+		}
+
+		const pair = catalog(pairRules, [], [{ first: 'ZA3111', second: 'ZA3112', defaultHalf: 'ZA3111', ownerWhenBothEnabled: 'ZA3112' }]);
 		const table = (): string => screen.getByRole('region', { name: 'Generated [tool.stanza] table' }).textContent ?? '';
 		const choose = (id: string, value: string): void => void fireEvent.change(screen.getByLabelText(`Severity of ${id}`), { target: { value } });
 		const store = renderPage({ selection: { kind: 'rule', id: 'ZA3111' } }, python, pair);
@@ -376,13 +408,13 @@ describe('the pages of the other languages', () => {
 	it('show the separating half of a JS pair as off once the tight half is enabled, and write the tight half alone', async () => {
 		const separating = 'separate-multi-line-switch-cases';
 		const tight = 'keep-multi-line-switch-cases-together';
+		const pairRules = [rule(separating, { opposite: tight }), rule(tight, { level: 'opt-in', onByDefault: false, opposite: separating })];
 
-		const pair = catalog(
-			[rule(separating, { opposite: tight }), rule(tight, { level: 'opt-in', onByDefault: false, opposite: separating })],
-			[],
-			[{ first: separating, second: tight, defaultHalf: separating, ownerWhenBothEnabled: tight }],
-		);
+		for (const entry of pairRules) {
+			delete entry.csharp;
+		}
 
+		const pair = catalog(pairRules, [], [{ first: separating, second: tight, defaultHalf: separating, ownerWhenBothEnabled: tight }]);
 		const config = (): string => screen.getByRole('region', { name: 'Generated eslint.config.mjs' }).textContent ?? '';
 		const choose = (id: string, value: string): void => void fireEvent.change(screen.getByLabelText(`Severity of ${id}`), { target: { value } });
 		const store = renderPage({ selection: { kind: 'rule', id: separating } }, javascript, pair);
@@ -541,7 +573,7 @@ describe('the language switch', () => {
 	const base = import.meta.env.BASE_URL;
 
 	it('links the pages and carries the picked level in the hash, and marks the page it is on', () => {
-		renderPage({ config: { ...emptyConfig(), level: 'strong' } }, javascript);
+		renderPage({ config: { ...emptyConfig(javascript.defaultSeverity), level: 'strong' }, selection: null }, javascript);
 
 		const links = within(screen.getByRole('navigation', { name: 'Language' })).getAllByRole('link');
 
@@ -555,6 +587,28 @@ describe('the language switch', () => {
 		]);
 
 		expect(links.map((link) => link.getAttribute('aria-current'))).toEqual([null, null, 'page', null]);
+	});
+
+	it('keeps the whole address in the link to the page it is on, and only the level in the others', () => {
+		renderPage(
+			{
+				config: { ...emptyConfig(), level: 'strong', rules: { ZA0001: 'warning' }, options: { stanza_max_line_length: '120' } },
+				selection: { kind: 'rule', id: 'ZA0002' },
+			},
+
+			csharp,
+		);
+
+		const hrefs = within(screen.getByRole('navigation', { name: 'Language' }))
+			.getAllByRole('link')
+			.map((link) => link.getAttribute('href'));
+
+		expect(hrefs).toEqual([
+			`${base}#ZA0001=w&stanza_max_line_length=120&level=strong&sel=ZA0002`,
+			`${base}markup/#level=strong`,
+			`${base}js/#level=strong`,
+			`${base}py/#level=strong`,
+		]);
 	});
 
 	it('leaves the hash out for the default level', () => {

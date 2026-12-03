@@ -17,7 +17,10 @@ The site lints with [JS Stanza](../js/README.md), which it links from `js/`, so 
 oxlint loads the plugin, because typescript-eslint does not yet support the TypeScript 7 of the site.
 A test keeps the rules of [`.oxlintrc.json`](.oxlintrc.json) equal to the `strong` preset and the opt-in rules that keep a run together.
 
-`npm test` runs every test of the site, `npm run typecheck` checks the types,
+`npm test` runs every test of the site.
+On Windows, start it from a directory with an uppercase drive letter, as in `C:`.
+Under `c:` Vitest loads its runner twice and every file fails with "reading 'config'", and no setting of `vite.config.ts` makes it load one spelling.
+`npm run typecheck` checks the types,
 and `npm run build` writes `dist/`, which `npm run preview` serves.
 `npm run format` applies Prettier, which also sorts the imports into the groups of [`.prettierrc.json`](.prettierrc.json),
 and `npm run format:check` fails on code it would change.
@@ -25,11 +28,13 @@ and `npm run format:check` fails on code it would change.
 `npm run lint` runs oxlint and then `npm run lint:css`.
 oxlint requires braces around the body of every `if` and loop, and the blank lines that JS Stanza asks for.
 stylelint keeps the properties of [`src/style.css`](src/style.css)
-and of the styled templates in [`src/components`](src/components) in SMACSS order.
+and of the styled templates in [`src/components`](src/components) in SMACSS order,
+and the blank lines of both as [`stylelint-config-stanza`](../js/stylelint-config/README.md) sets them.
 `npm run lint:fix` applies the fixes of oxlint, the blank lines of JS Stanza among them,
-and `npx stylelint --fix "src/**/*.{css,ts,tsx}"` reorders the properties.
+and `npx stylelint --fix "src/**/*.{css,ts,tsx}"` reorders the properties and writes the blank lines.
 
-The [Pages workflow](../.github/workflows/pages.yml) builds `js/`, then runs the format check, lint, typecheck, test and build
+The [Pages workflow](../.github/workflows/pages.yml) builds `js/` and installs the packages of its stylelint config.
+It then runs the format check, lint, typecheck, test and build
 on a pull request, and on a push to `main`, that changes a file the build or the lint reads.
 
 No page is a file on disk: [`build/render/pages.ts`](build/render/pages.ts) writes the HTML of each from one template,
@@ -79,11 +84,15 @@ The site has one page for each language and one for the markup rules, and the pa
 | Python | `/Stanza/py/` | The `[tool.stanza]` table, which downloads as `pyproject-stanza.toml` | `level`, `sel`, and a rule code or a key with a value. |
 
 The links of the header switch between the pages and carry the picked level in the hash, which the Markup page ignores.
+The link to the page the visitor is on carries the whole hash instead, so a click on it changes nothing.
 Python Stanza reports no severity, so its page has no severity picker, and a rule is enabled or disabled.
 
 Only the C# page and the Markup page import an `.editorconfig` and list conflicts.
 That code loads as a chunk of its own, which the other pages never fetch.
+
 A language with `levelHints` of `null`, as the Markup page is, has no Level picker, no level hint and no level in the hash.
+The level hints of the JS and Python pages name what each level adds,
+and a test fails a rule of a level that the hint of its level leaves out.
 
 The build reads JS Stanza and Python Stanza into catalogs of the same shape, and two writers produce the config each of them reads.
 The facts only the C# page and the Markup page hold, such as what CSharpier does to a rule and which tool reads a key,
@@ -110,10 +119,14 @@ The pairs of the JS and Python pages change no warning, because only the C# and 
 
 The Python build fails when the pair table and the `opposite` of the rule modules describe other pairs,
 or when the owner of a pair is not the half with the `keep` role.
-The JS build fails when the separating half of a pair does not ask `context.isEnabled` about its tight half in its source,
-or when a rule source asks about a rule that the pair table does not pair with it.
+The JS build fails when a separating rule's declared `opposite` disagrees with the pair table,
+or a source declares an opposite without a corresponding pair. Ownership queries do not declare pairs.
 
 Both fail when the default half of a pair is not the one half in a level.
+
+Each catalog records pair membership. Only JS and Python replace a preset half automatically;
+the C# analyzer ranks the halves that a file or the preset enables.
+A choice that sets both halves survives export and import, even when it matches the preset.
 
 A JS or Python rule may have the level opt-in: no preset holds it, so only an entry of the project's own turns it on.
 The JS reader fails the build when `optInRules` of `presets.ts` and the rule pages disagree.
@@ -123,6 +136,10 @@ A default written as a quoted word makes a dropdown of the values that the code 
 
 A Python list whose items the code closes to a set of words, such as `named-argument-sources`, takes only those words,
 and the build fails the same way.
+
+A JS or Python list also takes `[]`, an explicit empty list that the form stores as `[]`, writes as a native empty array and keeps in the hash.
+A blank box resets the list to its default, and on a list whose default is empty, `[]` is that default and writes no line.
+A C# value cannot hold `:`, which the readers cut as a severity suffix.
 
 The effect cell of such a key names its values between backticks after its last colon,
 and a whole number that the cell gives as `from X to Y` must equal the bounds of the code.
@@ -161,6 +178,8 @@ The page writes the `.editorconfig` the C# page writes, with the none level held
 - The page writes `ZA2001`, `ZA2006` and `ZA2007` by default, and a file with only those lines imports as no change.
 - Every setting writes each rule: one that is on at its severity, one that is off as a comment, and a `none` line where the tool would apply it.
 - A pair, such as `ZA2001` and `ZA2002`, shows in the conflict warnings once the file enables both halves, as on the C# page.
+- Enabling the other half of a pair turns off the half the tool applies, until the visitor sets that half too.
+  The page then writes no line for it in `[*.cs]` and a `none` in the section of the markup files.
 
 ## What the build reads
 
@@ -171,7 +190,7 @@ The build keeps no list of rules or options. It reads these files and fails with
 | [`docs/rules`](../docs/rules) | The ID, the title, the tier line, the description, each `// Before` and `// After` example, and the bullets. |
 | [`docs/options`](../docs/options) | The key, the default, the value table, the examples, and the rules the page names. |
 | [Analyzer readme](../src/Nickelony.Stanza.Analyzers/README.md) | The groups, the gap text of each rule, the tier and level to check each page against, and the defaults of the keys. |
-| [`levels.txt`](../src/Nickelony.Stanza.Analyzers.Package/levels.txt) | The level of each rule and its CSharpier mark, from the table the package writes its preset files from; a markup rule has no row. |
+| [`levels.txt`](../src/Nickelony.Stanza.Analyzers.Package/levels.txt) | The level of each rule and its CSharpier mark, from the table the package writes its preset files from; a markup rule and a configuration check have no row. |
 | [`docs/Markup-behavior.md`](../docs/Markup-behavior.md) | The names and extensions of the markup profiles. |
 | [`MarkupDiagnostics.cs`](../src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs) | The rules `stanza-markup` reads. |
 | [`docs/Which-rule-owns-which-gap.md`](../docs/Which-rule-owns-which-gap.md) | The pairs of the pair table, with the default half and the half that owns the gap or construct when both are enabled. |
@@ -203,11 +222,12 @@ The build keeps no list of rules or options. It reads these files and fails with
 | [`py/docs/rules`](../py/docs/rules) | The code, the name, the level line, the description, each `# Before` and `# After` example, and the options table. |
 | [Python readme](../py/README.md) | The rule table: the order, the level and the summary of each rule. |
 | [`Configuration.md`](../py/docs/Configuration.md) | The keys of `[tool.stanza]`, their defaults and what they do. |
-| [`py/src/nickelony_stanza/rules`](../py/src/nickelony_stanza/rules) | The code, the name, the level, the opposite and the `keep` role each rule registers. |
-| [`options.py`](../py/src/nickelony_stanza/options.py) | The default of a list that the configuration page defers to a rule page, the default and greatest value of a number, and the words of a key declared as a `Literal`. |
-| [`config.py`](../py/src/nickelony_stanza/config.py) | The keys the table accepts, which key reads which `DEFAULT_` and `_LIMIT` constants through `_read_bounded`, and the least value of a number. |
-| [`formatter.py`](../py/src/nickelony_stanza/formatter.py) | The formatters the `formatter` key accepts, and its default. |
+| [`metadata.json`](../py/metadata.json) | What the tool reports of itself: the keys, the default, bounds and words of an option, and the code, name, level, opposite and role of a rule. |
 | [`Rule-map.md`](../py/docs/Rule-map.md) | The pair table: the halves of each pair, the default half and the owner when both are enabled. |
+
+`py/metadata.json` is written from the live objects of the tool,
+and [CONTRIBUTING.md](../CONTRIBUTING.md#js-and-python) gives the command that writes it and the test that keeps it current.
+The build reads the file, never the Python source, so it needs no Python and a refactor of that source cannot break it.
 
 A test keeps these tables and the `paths` of the [Pages workflow](../.github/workflows/pages.yml) equal to the files the build reads.
 
@@ -236,14 +256,17 @@ and `a profile name` makes a dropdown of the profiles.
   and `StanzaFormatter` properties of the package.
   The build reads the level of each rule from `levels.txt` and checks it against the **Level** column of the readme and the tier line of the page.
 - A markup rule has no level, so the [Markup page](#the-markup-page) has none of these pickers.
+- A configuration check, a rule of `ZA11xx`, is outside the levels: the readme says `Every level`, the level table has no row for it,
+  and the form keeps it on at the tier of its page whatever the severity picker says.
+- The build fails when a rule that is no configuration check says `Every level`, and when a configuration check ships off or has a level.
 - **Stanza wins** is the `stanza-format` formatter, and **CSharpier wins** the `csharpier` one.
 - Picking a level fills the form: its rules are on at the picked severity, and the others are off.
   Rules the visitor set against the old level are dropped, after the visitor confirms.
 - The `csharpier` formatter changes only the strong level, as the package does:
   it turns off the rules marked `csharpier-off` and turns on those marked `csharpier-on`.
   At every level it also hides the rules CSharpier undoes.
-- The summary beside the form, such as **Moderate plus 2 changes**, counts the rules and options that differ from the level and the defaults.
-  A rule set to what the level already gives is no change.
+- The summary beside the form, such as **Moderate plus 2 changes**, counts overrides and explicit pair choices.
+  A preset-equivalent rule setting is omitted unless both halves of its pair are explicit.
 
 ## What it writes
 
@@ -251,7 +274,8 @@ This is the C# page; the Markup page writes the second block alone.
 
 - The first block holds the MSBuild properties, without the ones at their default.
 - The second block is the `.editorconfig`.
-  A rule that is what the level gives writes no line, because the package applies the level.
+  A rule that is what the level gives writes no line unless both halves of its pair are explicit.
+  Keeping both lines keeps the owner the analyzer picks.
   A rule the level leaves off is enabled by a `dotnet_diagnostic.<id>.severity` line, as [Terms](https://github.com/Nickelony/Stanza/wiki/Terms) says.
 - A key writes a line only when its value differs from the default its page or the readme gives.
 - A page whose `Default:` line gives the tool another default, such as `stanza_markup_scope`, has no default in the markup section.
@@ -278,12 +302,17 @@ This is the C# page; the Markup page writes the second block alone.
 
 The **Import** button fills in the form from a file.
 It replaces the changed settings, after the visitor confirms, and reports what it skipped; it never stops on a file it cannot read.
-It keeps the pickers, and holds each line against the level they give, so a file the page wrote imports as no change.
+It keeps the pickers and compares each line with their level. Preset-equivalent lines import as no change,
+except that explicit pair choices retain both overrides.
 
 - A file over 1 MB or with a NUL character is refused whole, and the form stays as it was.
 - A section whose glob matches every C# file, such as `[*]`, `[*.cs]` and `[*.{cs,vb}]`, gives the analyzer settings,
   and one that names an extension of a markup profile gives the `stanza-markup` settings.
   The lines above the first section count as C#, as in a `.globalconfig`.
+- A glob can reach both tools, as `[*]` and `[*.{cs,xml}]` do,
+  and then each line goes to the analyzer and, if `stanza-markup` reads it, to the tool too.
+- A header that needs more than 64 alternatives or 4096 characters to expand is not read as a glob, and its section is skipped with a note.
+- A brace or a comma in a `[...]` class, or after a backslash, is a literal in a header, as in the glob matcher of `stanza-markup`.
 - The form holds one value for both tools, so where the markup section disagrees with the C# one, the C# value wins and a note says so.
 - A section for a path or another file type, such as `[tests/**/*.cs]`, is skipped, and one entry counts its Stanza lines.
 - A line is read as `stanza-markup` and Roslyn read it: `=` or `:` ends the key, and a trailing `#` or `;` comment is cut,
@@ -294,8 +323,12 @@ It keeps the pickers, and holds each line against the level they give, so a file
 - The report lists the first 200 skipped lines and counts the rest.
 - The severity `refactoring` is read as `silent`, as Roslyn does.
 - A rule or key that the other of the two pages holds is skipped, and its note says to import the file there.
-- A rule set to `default`, a rule set to what the level gives and an option set to its default stay at the default.
-  A value in the C# section is held against the analyzer's default, so the `stanza_markup_scope = all` that **Every setting** writes is no change.
+- A rule set to `default` and an option set to its default stay at the default.
+  A rule set to what the level gives does too, unless both halves of its pair are explicit.
+- A value in the C# section alone is held against the analyzer's default,
+  so the `stanza_markup_scope = all` that **Every setting** writes is no change.
+  The same value in a markup section too, as in `[*]`, is a change, because the tool has no default for it.
+- In a section for markup files alone, a C# rule or key that `stanza-markup` does not read is skipped, and its note says so.
 
 ## Conflict warnings
 

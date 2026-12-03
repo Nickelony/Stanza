@@ -25,15 +25,12 @@ export const jsSourcePaths = {
 	environment: 'js/src/analysis/environment.ts',
 } as const;
 
-/** The files the Python reader takes, relative to the repository root. */
+/** The files the Python reader takes, relative to the repository root; `metadata` is what `nickelony_stanza.metadata` writes from the code. */
 export const pythonSourcePaths = {
 	rules: 'py/docs/rules',
-	ruleCode: 'py/src/nickelony_stanza/rules',
 	readme: 'py/README.md',
 	configuration: 'py/docs/Configuration.md',
-	options: 'py/src/nickelony_stanza/options.py',
-	config: 'py/src/nickelony_stanza/config.py',
-	formatter: 'py/src/nickelony_stanza/formatter.py',
+	metadata: 'py/metadata.json',
 	ruleMap: 'py/docs/Rule-map.md',
 } as const;
 

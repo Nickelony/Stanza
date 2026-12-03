@@ -5,7 +5,6 @@ using Nickelony.Stanza.Markup.Core.DocComments;
 using Nickelony.Stanza.Markup.Core.Options;
 using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Markup.Paths;
-using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Markup.Configuration;
 
@@ -15,7 +14,7 @@ internal sealed class MarkupConfiguration(MarkupPaths paths, MarkupNotices notic
 	private readonly EditorConfigReader _reader = new(paths, notices);
 
 	/// <summary>The values of each path, so the questions a run asks about one file evaluate its chain once.</summary>
-	private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _values = new(PathComparison.Comparer);
+	private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _values = new(StringComparer.Ordinal);
 
 	public bool IsEnabled(string path)
 	{

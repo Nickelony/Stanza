@@ -7,7 +7,8 @@ namespace Nickelony.Stanza.Markup.Files;
 /// <summary>Picks a document's encoding from its byte order mark, its bytes and its XML declaration.</summary>
 internal static partial class MarkupEncodings
 {
-	private const int DeclarationLength = 256;
+	/// <summary>The bytes the declaration is read from; one that does not end within them is refused.</summary>
+	private const int DeclarationLength = 4096;
 
 	private static readonly Encoding s_utf8WithoutMark = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 	private static readonly Encoding s_utf16WithoutMark = new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
@@ -48,6 +49,9 @@ internal static partial class MarkupEncodings
 		throwOnInvalidCharacters: true
 	);
 
+	[GeneratedRegex("^\\s*<\\?xml\\s", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+	private static partial Regex DeclarationStart();
+
 	[GeneratedRegex("^\\s*<\\?xml\\s[^>]*?encoding\\s*=\\s*[\"'](?<name>[^\"']+)[\"']", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
 	private static partial Regex Declaration();
 
@@ -77,15 +81,18 @@ internal static partial class MarkupEncodings
 			);
 		}
 
-		string? name = ReadDeclaration(bytes, Encoding.Latin1);
+		DeclarationRead read = ReadDeclaration(bytes, Encoding.Latin1);
 
-		if (name is null)
+		if (read.Unterminated)
+			return new MarkupSourceEncoding(Encoding: s_utf8WithoutMark, PreambleLength: 0, WriteBackRefusal: null, Refusal: UnterminatedRefusal);
+
+		if (read.Name is not { } name)
 			return new MarkupSourceEncoding(Encoding: s_utf8WithoutMark, PreambleLength: 0, WriteBackRefusal: null, Refusal: null);
 
 		if (ReadDeclared(name) is { } resolved)
 		{
 			// The bytes held no UTF-16 or UTF-32 prolog above, so a declaration of either stands over single-byte text.
-			string? refusal = IsWide(resolved) ? FindDeclarationRefusal(name, stated: s_utf8WithoutMark) : null;
+			string? refusal = IsWide(resolved) ? FindDeclarationRefusal(read, stated: s_utf8WithoutMark) : null;
 			return new MarkupSourceEncoding(Encoding: resolved, PreambleLength: 0, WriteBackRefusal: null, Refusal: refusal);
 		}
 
@@ -94,9 +101,12 @@ internal static partial class MarkupEncodings
 		return new MarkupSourceEncoding(Encoding: s_latin1, PreambleLength: 0, WriteBackRefusal: DescribeRefusal(name), Refusal: null);
 	}
 
-	private static string? FindDeclarationRefusal(string? declared, Encoding stated)
+	private static string? FindDeclarationRefusal(DeclarationRead read, Encoding stated)
 	{
-		return declared is null || !DeclaresADifferentEncoding(declared, stated)
+		if (read.Unterminated)
+			return UnterminatedRefusal;
+
+		return read.Name is not { } declared || !DeclaresADifferentEncoding(declared, stated)
 			? null
 			: $"could not be read: it declares the encoding '{declared}', which does not match the bytes it starts with, so it was left alone.";
 	}
@@ -113,6 +123,9 @@ internal static partial class MarkupEncodings
 
 		return ReadDeclared(name)?.CodePage != stated.CodePage;
 	}
+
+	private static string UnterminatedRefusal =>
+		$"could not be read: the XML declaration does not end within {DeclarationLength} bytes, so it was left alone.";
 
 	private static bool IsWide(Encoding encoding) => encoding.CodePage is 1200 or 1201 or 12000 or 12001;
 
@@ -200,12 +213,12 @@ internal static partial class MarkupEncodings
 		return false;
 	}
 
-	private static string? ReadDeclaration(byte[] bytes, Encoding encoding, int start = 0)
+	private static DeclarationRead ReadDeclaration(byte[] bytes, Encoding encoding, int start = 0)
 	{
 		int length = Math.Min(bytes.Length - start, DeclarationLength);
 
 		if (length <= 0)
-			return null;
+			return default;
 
 		string head;
 
@@ -221,10 +234,21 @@ internal static partial class MarkupEncodings
 		catch (ArgumentException)
 		{
 			// A byte inside the window is not valid in the encoding, so no declaration is read.
-			return null;
+			return default;
 		}
 
-		Match match = Declaration().Match(head);
-		return match.Success ? match.Groups["name"].Value : null;
+		if (!DeclarationStart().IsMatch(head))
+			return default;
+
+		int end = head.IndexOf("?>", StringComparison.Ordinal);
+
+		// A file that ends inside its declaration is judged as it stands; a window that ends inside one is refused.
+		if (end < 0 && bytes.Length - start > DeclarationLength)
+			return new DeclarationRead(Name: null, Unterminated: true);
+
+		Match match = Declaration().Match(end < 0 ? head : head[..(end + 2)]);
+		return new DeclarationRead(match.Success ? match.Groups["name"].Value : null, Unterminated: false);
 	}
+
+	private readonly record struct DeclarationRead(string? Name, bool Unterminated);
 }

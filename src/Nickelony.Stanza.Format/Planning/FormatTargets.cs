@@ -38,9 +38,9 @@ internal static class FormatTargets
 		return [solution, .. projects.Where(owners.Contains).Select(static project => new FormatTarget(project, Filter: RepositoryFilter))];
 	}
 
-	/// <summary>Routes a changed source by its views, and leaves one no project compiles to the layout step.</summary>
+	/// <summary>Routes a selected source by its views, and leaves one no project compiles to the layout step.</summary>
 	/// <seealso href="https://github.com/Nickelony/Stanza/wiki/Format-command-reference#shared-source"/>
-	public static ImmutableArray<FormatTarget> ForChangedSources(FormatFacts facts, ImmutableArray<string> sources)
+	public static ImmutableArray<FormatTarget> ForSelectedSources(FormatFacts facts, ImmutableArray<string> sources)
 	{
 		Dictionary<string, ImmutableArray<string>> views = ReadViews(facts.CompiledFiles);
 		List<string> unshared = [];

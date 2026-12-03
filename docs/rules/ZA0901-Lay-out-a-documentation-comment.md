@@ -17,6 +17,8 @@ and writes an element that does not fit on one line as a block.
 /// <returns>The bound options.</returns>
 ```
 
+- The width counts the whole line, its indentation, `/// ` marker and tags included,
+  as [`stanza_doc_max_line_length`](https://github.com/Nickelony/Stanza/wiki/stanza_doc_max_line_length) says.
 - The rule reports nothing when [`stanza_doc_max_line_length`](https://github.com/Nickelony/Stanza/wiki/stanza_doc_max_line_length) is `0`,
   which turns the documentation layout off.
 - An element whose whole form - both tags included - fits on one line stays on one line,
@@ -29,8 +31,10 @@ and writes an element that does not fit on one line as a block.
   The spaces between its words still collapse to one.
 - A backtick code span is one word of the fill: it moves whole and keeps the spaces inside it, and a line break inside it becomes one space.
 - Only a space, a tab and a line break separate words, so a character such as a form feed stays in its word.
-- A word made of closing marks, such as `?` or `,`, joins the word before it, so a space before it goes and no line starts with it.
-  Write a mark the prose names, such as the `;` of a statement, in a backtick code span to keep it apart.
+- A word made of marks alone keeps the space the author wrote and stays with its neighbor.
+  A closing mark, such as `?`, `,` or `)`, stays with the word before it, and an opening mark, `(`, `[` or `{`, with the word after it.
+- So no line starts with a closing mark or ends on an opening one.
+  `#, ?, and %`, `(* and ?)`, `[ U+0000 ]` and `( see above )` come out as written.
 - A `<list>` or a `<table>` is laid out with the comment, as [`ZA0904`](https://github.com/Nickelony/Stanza/wiki/ZA0904-Lay-out-the-items-of-a-documentation-list) describes.
   Prose on both sides of a list gains a `<para>` pair around each run.
 - [`ZA0902`](https://github.com/Nickelony/Stanza/wiki/ZA0902-Mark-documentation-paragraphs) wraps a comment only as it writes the paragraphs,
@@ -39,6 +43,8 @@ and writes an element that does not fit on one line as a block.
   and the elements beside it are laid out.
 - A comment that holds an element marked `xml:space="preserve"`, and one that shares its first or last line with code, is left alone whole,
   as [Limitations](https://github.com/Nickelony/Stanza/wiki/Limitations) lists with the others.
+- A comment that holds an attribute value spanning lines is left alone whole too,
+  for the reason [Limitations](https://github.com/Nickelony/Stanza/wiki/Limitations) gives.
 - With this rule [enabled](https://github.com/Nickelony/Stanza/wiki/Terms), a `/** */` comment opens its markers on their own lines,
   even when its text fits on one line.
   Each text line it writes starts with ` * `, whether or not the comment had stars.

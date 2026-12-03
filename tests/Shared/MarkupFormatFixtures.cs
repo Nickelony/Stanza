@@ -11,7 +11,10 @@ namespace Nickelony.Stanza.Tests.Shared;
 internal static class MarkupFormatFixtures
 {
 	/// <summary>The xml profile's policy, which the tool's profile table holds too.</summary>
-	public static readonly MarkupPolicy XmlPolicy = new(ContainersOnly: false);
+	public static readonly MarkupPolicy XmlPolicy = new(
+		ContainersOnly: false,
+		KeepsHtmlEndTags: true
+	);
 
 	internal const string MultiLineSiblings = """
 		<root>

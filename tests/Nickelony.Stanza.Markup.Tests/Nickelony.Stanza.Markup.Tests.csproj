@@ -14,6 +14,7 @@
 
 	<ItemGroup>
 		<Compile Include="..\Shared\RepositoryPaths.cs" Link="RepositoryPaths.cs" />
+		<Compile Include="..\Shared\CaseSensitiveDirectory.cs" Link="CaseSensitiveDirectory.cs" />
 		<Compile Include="..\Shared\ChildProcess.cs" Link="ChildProcess.cs" />
 		<Compile Include="..\Shared\DotnetHost.cs" Link="DotnetHost.cs" />
 		<Compile Include="..\Shared\DeniedDirectory.cs" Link="DeniedDirectory.cs" />

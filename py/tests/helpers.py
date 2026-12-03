@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import ast
+import errno
 import io
+import os
 import random
 import subprocess
 import sys
 import tokenize
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
+from typing import Any, Literal
+
+import pytest
 
 from nickelony_stanza import Config, Options, fix, lint
-from nickelony_stanza.engine import Finding
+from nickelony_stanza.analysis.source import SourceFile
+from nickelony_stanza.engine import Finding, apply_edits
 from nickelony_stanza.rules import ALL_RULES, CALL_RULES
 
 CORPUS = Path(__file__).parent / "corpus"
@@ -31,6 +38,23 @@ CONFIGS = {
     "everything": Config.create("strong", enable=[code for code in OPT_IN if code != "ZA3201"]),
     "everything separating": Config.create("strong", enable=OPT_IN),
     "everything both halves": Config.create("strong", enable=[*OPT_IN, "ZA3111", "ZA3202"]),
+}
+
+
+# The settings that change how the relationship rules group statements; a formatter owns none of those gaps,
+# so the tests of how a fix settles run them on every corpus file and the formatter tests on one.
+OPTION_VARIANTS = {
+    "receiver roots": Options(receiver_roots=("*",)),
+    "receiver paths": Options(receiver_roots=("*",), receiver_comparison="path", declaration_shapes="split"),
+    "named receivers": Options(receiver_roots=("db",), receiver_comparison="path", declaration_shapes="split"),
+}
+
+SETTLING_CONFIGS = {
+    **CONFIGS,
+    **{
+        f"everything {name}": replace(CONFIGS["everything"], options=options)
+        for name, options in OPTION_VARIANTS.items()
+    },
 }
 
 
@@ -54,8 +78,100 @@ def findings_with(text: str, *rules: str, options: Options | None = None) -> lis
     return lint(text, config_for(rules, options))
 
 
+def function_of(body: str, parameters: str = "") -> str:
+    """Wraps a body in a function, indenting each line that is not blank."""
+    return f"def f({parameters}):\n" + "".join("    " + line + "\n" if line else "\n" for line in body.splitlines())
+
+
+# A keeper and a body where the keeper joins the gap above the unit right above a jump, so the jump rule reads that join.
+JUMP_KEEPERS = [
+    ("ZA3060", "value = get()\n\nassert value is not None\nreturn value"),
+    ("ZA3062", "value = Item()\n\nvalue.start()\nreturn value"),
+    ("ZA3064", "db.first()\n\ndb.second()\nreturn db"),
+    ("ZA3061", "value = get()\n\nnext_value = use(value)\nreturn next_value"),
+]
+
+
+def run_module(text: str) -> dict[str, Any]:
+    """Runs a text as a module and returns its namespace, so a test can compare what a fix leaves the program doing."""
+    namespace: dict[str, Any] = {"__name__": "generated"}
+    exec(compile(text, "generated.py", "exec", dont_inherit=True), namespace)
+
+    return namespace
+
+
+def apply_each_finding(text: str, config: Config) -> list[str]:
+    """Applies each finding of a text on its own, and returns the text each one writes."""
+    source = SourceFile(text)
+    return [apply_edits(source, [finding]) for finding in lint(text, config)]
+
+
+def fix_in_steps(text: str, config: Config, mode: str, rounds: int = 4) -> str:
+    """
+    Applies findings one round at a time, then lints again, for at most `rounds` rounds.
+
+    A round applies the first finding, the last one, the findings of the first code, or all of them.
+    """
+    for _ in range(rounds):
+        findings = lint(text, config)
+
+        if not findings:
+            break
+
+        if mode == "first":
+            chosen = findings[:1]
+        elif mode == "last":
+            chosen = findings[-1:]
+        elif mode == "code":
+            chosen = [finding for finding in findings if finding.code == findings[0].code]
+        else:
+            chosen = findings
+
+        text = apply_edits(SourceFile(text), chosen)
+
+    return text
+
+
+def write_file(directory: Path, name: str, text: str | bytes) -> Path:
+    """Writes a text or bytes to a file of a directory byte for byte, so no newline translation changes it."""
+    path = directory / name
+    path.write_bytes(text if isinstance(text, bytes) else text.encode())
+
+    return path
+
+
+def deny_reading(monkeypatch: pytest.MonkeyPatch, kind: Literal["directory", "file"], name: str) -> None:
+    """Makes the directories of a name unreadable to `os.scandir`, or its files to `Path.open`, as a permission error does."""
+    if kind == "directory":
+        scandir = os.scandir
+
+        def deny_directory(path: str | os.PathLike[str]) -> Iterator[os.DirEntry[str]]:
+            if Path(path).name == name:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+            return scandir(path)
+
+        monkeypatch.setattr(os, "scandir", deny_directory)
+        return
+
+    open_file = Path.open
+
+    def deny_file(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == name:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+
+        return open_file(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", deny_file)
+
+
+@cache
 def run_formatter(tool: str, text: str) -> str | None:
-    """Formats a text with Black or Ruff, or returns None when the tool refuses it."""
+    """
+    Formats a text with Black or Ruff, or returns None when the tool refuses it.
+
+    The tools give one output for one input, so each formats a text once for the session, whichever preset reads it.
+    """
     if tool == "black":
         command = [str(SCRIPTS / "black"), "-q", "--line-length", "88", "-"]
     else:
@@ -93,12 +209,13 @@ def _same_node(before: object, after: object) -> bool:
     return all(_same_node(getattr(before, name, None), getattr(after, name, None)) for name in before._fields)
 
 
-def same_tree(first: str, second: str, config: Config | None = None) -> bool:
+def same_tree_ignoring_keyword_names(first: str, second: str, config: Config | None = None) -> bool:
     """
-    Tells whether two texts parse to the same syntax tree.
+    Tells whether two texts parse to the same syntax tree, letting a call rule's inserted keyword names differ.
 
     Under a configuration that enables a call rule, a call of the second text may pass a tail of its positional
-    arguments by name instead, which is the one change those rules make.
+    arguments by name instead, which is the one change those rules make, and the check never asks which names it wrote.
+    A test that needs the names right compiles and runs the fixed text, or compares the text it expects.
     """
     before, after = ast.parse(first), ast.parse(second)
 

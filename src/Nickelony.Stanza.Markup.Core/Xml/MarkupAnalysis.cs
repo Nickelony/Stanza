@@ -85,7 +85,7 @@ internal static class MarkupAnalysis
 					CollectSlashGap(element, sourceText, slashGaps);
 
 				if (judgesEmptyElements)
-					CollectEmptyElement(element, sourceText, emptyElements);
+					CollectEmptyElement(element, sourceText, keepsHtmlEndTags: options.Policy.KeepsHtmlEndTags, emptyElements);
 			}
 		}
 
@@ -292,11 +292,19 @@ internal static class MarkupAnalysis
 	}
 
 	/// <summary>Measures an element whose two tags stand against each other on one line.</summary>
-	private static void CollectEmptyElement(MarkupElement element, MarkupSourceText sourceText, List<MarkupEmptyElement> emptyElements)
+	private static void CollectEmptyElement(
+		MarkupElement element,
+		MarkupSourceText sourceText,
+		bool keepsHtmlEndTags,
+		List<MarkupEmptyElement> emptyElements
+	)
 	{
 		// A comment, an instruction, a CDATA section, a reference or whitespace puts a character between the tags,
 		// so the tags stand against each other only where the element holds nothing at all.
-		if (element.IsEmpty || element.CloseTagStart != element.OpenTagEnd || MarkupHtmlElements.RequiresEndTag(element.Name))
+		if (element.IsEmpty || element.CloseTagStart != element.OpenTagEnd)
+			return;
+
+		if (keepsHtmlEndTags && MarkupHtmlElements.RequiresEndTag(element.Name))
 			return;
 
 		int bracket = element.OpenTagEnd - 1;

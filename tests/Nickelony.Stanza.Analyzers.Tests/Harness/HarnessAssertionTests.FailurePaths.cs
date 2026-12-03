@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Nickelony.Stanza.Analyzers.Arguments;
 using Nickelony.Stanza.Analyzers.Braces;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Harness;
@@ -135,6 +136,39 @@ public sealed partial class HarnessAssertionTests
 		);
 
 		Assert.Contains("changed a token", failure.Message);
+	}
+
+	[TestMethod]
+	public async Task AFixThatMovesACallToAnotherOverloadFailsTheRun()
+	{
+		// Without only its first name, the call still compiles and binds to the overload whose optional parameters take the rest.
+		const string source = """
+			class C
+			{
+				static int Pick(object a, object b) => 1;
+
+				static int Pick(string x, int skip = 0, string b = "") => 2;
+
+				static int Run(string a, string b) => Pick(a: a, b: b);
+			}
+			""";
+
+		AssertFailedException failure = await Assert.ThrowsExactlyAsync<AssertFailedException>(() =>
+			RoslynTestHarness.RunIterativelyAsync(
+				source,
+
+				new RunOptions([new RemoveRedundantArgumentNameAnalyzer()])
+				{
+					DiagnosticOptions = TestRuleSets.Only(
+						DiagnosticDescriptors.RemoveRedundantArgumentName
+					),
+
+					Providers = [new LoneNameRemovingFixProvider()],
+				}
+			)
+		);
+
+		Assert.Contains("changed the member a call binds to", failure.Message);
 	}
 
 	[TestMethod]
@@ -815,6 +849,44 @@ public sealed partial class HarnessAssertionTests
 	}
 
 	// Appends a line on each fix, so the document changes every round and the diagnostic stays.
+	// Removes only the reported name and the space after it, whatever the other names of the call.
+	private sealed class LoneNameRemovingFixProvider : CodeFixProvider
+	{
+		public override ImmutableArray<string> FixableDiagnosticIds { get; } =
+		[DiagnosticDescriptors.RemoveRedundantArgumentName.Id];
+
+		public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+
+		public override Task RegisterCodeFixesAsync(CodeFixContext context)
+		{
+			TextSpan name = context.Diagnostics[0].Location.SourceSpan;
+
+			context.RegisterCodeFix(
+				CodeAction.Create(
+					"Remove the lone name",
+
+					async cancellationToken =>
+					{
+						SourceText text = await context.Document.GetTextAsync(cancellationToken);
+
+						var removal = new TextChange(
+							new TextSpan(name.Start, name.Length + 1),
+							string.Empty
+						);
+
+						return context.Document.WithText(text.WithChanges(removal));
+					},
+
+					equivalenceKey: "RemoveTheLoneName"
+				),
+
+				context.Diagnostics
+			);
+
+			return Task.CompletedTask;
+		}
+	}
+
 	private sealed class AlwaysChangingFixProvider : CodeFixProvider
 	{
 		public override ImmutableArray<string> FixableDiagnosticIds { get; } =

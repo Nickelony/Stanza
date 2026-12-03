@@ -31,12 +31,12 @@ internal static class BlankLineGuards
 
 	/// <summary>Finds the boundary the guard rule asks for, or -1 when it is off or judges no such container.</summary>
 	/// <remarks>
-	/// A rule that defers to the guard rule reads its gap here, as the gap ends a stanza and stays blank.
+	/// A rule that reads the guard rule finds its gap here, as the gap ends a stanza and stays blank.
 	/// </remarks>
 	public static int FindAskedGuardBoundary(ContainerContext container, StanzaRule askingRule)
 	{
 		if (
-			StanzaRuleState.FindJudgingDeferral(askingRule, DiagnosticDescriptors.SeparateGuardClauses, containerKind: container.Kind)
+			StanzaRuleState.FindJudgingReadRule(askingRule, DiagnosticDescriptors.SeparateGuardClauses, containerKind: container.Kind)
 			is not { } guardRule
 		)
 		{
@@ -72,7 +72,7 @@ internal static class BlankLineGuards
 	{
 		StanzaRule jumpRule = guardRule.GetDeferral(DiagnosticDescriptors.SeparateJumpStatement);
 
-		if (!jumpRule.Kinds.Contains(container.Kind) || !BlankLineJumps.FindJudgedJumps(container, jumpRule).Contains(boundary))
+		if (!jumpRule.Kinds.Contains(container.Kind) || !BlankLineJumps.IsJudgedJump(container, jumpRule, boundary))
 			return false;
 
 		return !BlankLineJumps
@@ -86,7 +86,10 @@ internal static class BlankLineGuards
 			.IsEmpty;
 	}
 
-	private static bool IsGuard(SyntaxNode sibling, StanzaOptions options)
+	/// <summary>
+	/// Whether the sibling is a guard: an <c>if</c> with no <c>else</c> around a lone exit, or a throw helper call.
+	/// </summary>
+	public static bool IsGuard(SyntaxNode sibling, StanzaOptions options)
 	{
 		return sibling switch
 		{

@@ -104,7 +104,6 @@ public sealed class WriteEmptyMarkupElementAsSelfClosingTagTests
 					const string markup = """
 						<root>
 						  <div></div>
-						  <SPAN></SPAN>
 						  <script src="a.js"></script>
 						  <textarea></textarea>
 						  <li></li>
@@ -122,6 +121,52 @@ public sealed class WriteEmptyMarkupElementAsSelfClosingTagTests
 
 		Assert.IsEmpty(result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(source, result);
+	}
+
+	// XHTML writes its names in lowercase, so a XAML Button in a literal is not one.
+	[TestMethod]
+	public async Task ACapitalizedHtmlNameTakesTheSelfClosingTag()
+	{
+		const string source = """"
+			class C
+			{
+				void M()
+				{
+					const string markup = """
+						<root>
+						  <div></div>
+						  <SPAN></SPAN>
+						  <Button></Button>
+						</root>
+						""";
+				}
+			}
+			"""";
+
+		const string fixedSource = """"
+			class C
+			{
+				void M()
+				{
+					const string markup = """
+						<root>
+						  <div></div>
+						  <SPAN />
+						  <Button />
+						</root>
+						""";
+				}
+			}
+			"""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<WriteEmptyMarkupElementAsSelfClosingTagAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.WriteEmptyMarkupElementAsSelfClosingTag)
+			);
+
+		Assert.HasCount(2, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
 	[TestMethod]

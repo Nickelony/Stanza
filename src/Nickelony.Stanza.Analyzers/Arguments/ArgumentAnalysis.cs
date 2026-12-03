@@ -103,7 +103,7 @@ internal static class ArgumentAnalysis
 			inLeadingRun &= argument.NameColon is null && keepsShorthand;
 		}
 
-		return KeepsTheBoundMethod(context, naming) ? naming : null;
+		return KeepsTheBoundMethod(context, naming, namesThem: true) ? naming : null;
 	}
 
 	/// <summary>Finds the literals to name, with the run after the first one before C# 7.2, or nothing.</summary>
@@ -143,7 +143,7 @@ internal static class ArgumentAnalysis
 			naming.Add(argument, index, name);
 		}
 
-		return KeepsTheBoundMethod(context, naming) ? naming : null;
+		return KeepsTheBoundMethod(context, naming, namesThem: true) ? naming : null;
 	}
 
 	/// <summary>Pairs the arguments with their parameters, or finds nothing for a call left as written.</summary>
@@ -156,15 +156,17 @@ internal static class ArgumentAnalysis
 		return FindCallBoundInEveryView(context) is { } call ? ArgumentBinding.PairArgumentsWithBindings(argumentList, call.Arguments) : null;
 	}
 
-	/// <summary>Names can make another overload applicable, so the call has to bind as it does today.</summary>
-	private static bool KeepsTheBoundMethod(SyntaxNodeAnalysisContext context, Naming naming)
+	/// <summary>
+	/// Writing or removing names can let another overload win, so the call has to bind as it does today.
+	/// </summary>
+	private static bool KeepsTheBoundMethod(SyntaxNodeAnalysisContext context, Naming naming, bool namesThem)
 	{
 		return naming.Arguments.Count > 0
 			&& ArgumentSpeculation.KeepsTheBoundMethod(
 				semanticModel: context.SemanticModel,
 				call: context.Node,
 				arguments: naming.Arguments,
-				namesThem: true,
+				namesThem,
 				cancellationToken: context.CancellationToken
 			);
 	}
@@ -243,26 +245,66 @@ internal static class ArgumentAnalysis
 		IArgumentOperation?[] pairing = ArgumentBinding.PairArgumentsWithBindings(argumentList, call.Arguments);
 
 		int positional = CountPositionalPrefix(argumentList, pairing, implicitArgumentCount);
-		List<(ArgumentSyntax Argument, string Name)> redundant = CollectRedundantNames(context, options, argumentList, pairing, positional);
+		Naming redundant = CollectRedundantNames(context, options, argumentList, pairing, positional);
 
-		// Positions can match while another overload wins once the names are gone.
-		if (
-			redundant.Count == 0
-			|| !ArgumentSpeculation.KeepsTheBoundMethod(
-				semanticModel: context.SemanticModel,
-				call: context.Node,
-				arguments: redundant,
-				namesThem: false,
-				cancellationToken: context.CancellationToken
-			)
-		)
-		{
+		if (redundant.Arguments.Count == 0)
 			return;
+
+		(Naming removable, List<ArgumentSyntax> silenced) = SplitSilencedNames(context, redundant, descriptor);
+
+		// The speculation checked the names together, and one removed alone could let another overload win,
+		// so each report carries the whole set and its fix removes all of it.
+		if (KeepsTheBoundMethod(context, removable, namesThem: false))
+		{
+			var fixOptions = new FixOptions(ArgumentNames: removable.Names.ToImmutable());
+
+			// CollectRedundantNames keeps only arguments that write a name, so each has its name colon.
+			foreach ((ArgumentSyntax argument, _) in removable.Arguments)
+				context.ReportDiagnostic(Diagnostic.Create(descriptor, argument.NameColon!.GetLocation(), fixOptions.ToProperties()));
 		}
 
-		// CollectRedundantNames keeps only arguments that write a name, so each has its name colon.
-		foreach ((ArgumentSyntax argument, _) in redundant)
-			context.ReportDiagnostic(Diagnostic.Create(descriptor, argument.NameColon!.GetLocation()));
+		// A silenced name is reported where it would be without its pragma, so the pragma suppresses a report and stays in use.
+		// The report carries no fix data, so no fix removes a name the pragma keeps.
+		if (silenced.Count > 0 && KeepsTheBoundMethod(context, redundant, namesThem: false))
+		{
+			foreach (ArgumentSyntax argument in silenced)
+				context.ReportDiagnostic(Diagnostic.Create(descriptor, argument.NameColon!.GetLocation()));
+		}
+	}
+
+	/// <summary>Splits the names a pragma silences, which stay as written, from the names that can go.</summary>
+	/// <remarks>
+	/// Before C# 7.2 a silenced name ends the run of names that can go, as a name that stays does.
+	/// </remarks>
+	private static (Naming Removable, List<ArgumentSyntax> Silenced) SplitSilencedNames(
+		SyntaxNodeAnalysisContext context,
+		Naming redundant,
+		DiagnosticDescriptor descriptor
+	)
+	{
+		bool namesMayPrecedePositions = ArgumentBinding.AllowsNamesBeforePositions(context.Node.SyntaxTree);
+
+		var removable = new Naming();
+		List<ArgumentSyntax> silenced = [];
+
+		for (int index = 0; index < redundant.Arguments.Count; index++)
+		{
+			(ArgumentSyntax argument, string name) = redundant.Arguments[index];
+
+			bool isSilenced = StanzaPragmas.IsSilencedByPragma(
+				syntaxTree: context.Node.SyntaxTree,
+				ruleId: descriptor.Id,
+				position: argument.NameColon!.SpanStart,
+				cancellationToken: context.CancellationToken
+			);
+
+			if (isSilenced)
+				silenced.Add(argument);
+			else if (silenced.Count == 0 || namesMayPrecedePositions)
+				removable.Add(argument, redundant.Names[index].Index, name);
+		}
+
+		return (removable, silenced);
 	}
 
 	/// <summary>Finds the call's binding, unless another view could declare its member differently.</summary>
@@ -309,7 +351,7 @@ internal static class ArgumentAnalysis
 		return positional;
 	}
 
-	private static List<(ArgumentSyntax Argument, string Name)> CollectRedundantNames(
+	private static Naming CollectRedundantNames(
 		SyntaxNodeAnalysisContext context,
 		StanzaOptions options,
 		BaseArgumentListSyntax argumentList,
@@ -317,7 +359,7 @@ internal static class ArgumentAnalysis
 		int positional
 	)
 	{
-		var redundant = new List<(ArgumentSyntax Argument, string Name)>();
+		var redundant = new Naming();
 
 		// Before C# 7.2 a named argument has to come after every positional one,
 		// so a name that stays ends the run of names that can go.
@@ -348,7 +390,7 @@ internal static class ArgumentAnalysis
 			if (keptAName && !namesMayPrecedePositions)
 				break;
 
-			redundant.Add((argument, name));
+			redundant.Add(argument, index, name);
 		}
 
 		return redundant;
@@ -391,7 +433,9 @@ internal static class ArgumentAnalysis
 		return carried is not null && string.Equals(carried, name, comparison);
 	}
 
-	/// <summary>The arguments a rule asks to name, each with its name, and with its place for the fix.</summary>
+	/// <summary>
+	/// The arguments a rule asks to name or to lose their names, each with its name, and with its place for the fix.
+	/// </summary>
 	private sealed class Naming
 	{
 		public List<(ArgumentSyntax Argument, string Name)> Arguments { get; } = [];

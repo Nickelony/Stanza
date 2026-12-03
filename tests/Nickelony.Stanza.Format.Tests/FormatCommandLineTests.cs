@@ -142,6 +142,43 @@ public sealed class FormatCommandLineTests
 	}
 
 	[TestMethod]
+	public void EachIncludeIsKeptInOrderWhetherOrNotAnEqualsSignJoinsIt()
+	{
+		Assert.AreSequenceEqual(
+			["src", "-dash.cs", "src"],
+
+			Parse([
+				"--include",
+				"src",
+				"--include=-dash.cs",
+				"--all",
+				"--include=src",
+			]).Options.Includes
+		);
+
+		Assert.IsEmpty(Parse([]).Options.Includes);
+	}
+
+	[TestMethod]
+	[DataRow("--include")]
+	[DataRow("--include=")]
+	public void AnEmptyIncludeIsAMissingValue(string option) =>
+		Assert.AreEqual("the --include option needs a value.", ReadError([option]));
+
+	[TestMethod]
+	public void AnOptionIsNeverTakenAsAnInclude() =>
+		Assert.AreEqual("the --include option needs a value.", ReadError(["--include", "--all"]));
+
+	[TestMethod]
+	public void AnIncludeLeavesThePathToTheSolution()
+	{
+		FormatOptions options = Parse(["--include", "src/A.cs", "App.slnx"]).Options;
+
+		Assert.AreEqual("App.slnx", options.Path);
+		Assert.AreSequenceEqual(["src/A.cs"], options.Includes);
+	}
+
+	[TestMethod]
 	public void AnUnknownOptionIsRefused() =>
 		Assert.AreEqual("unknown option '--solution'.", ReadError(["--solution", "a.slnx"]));
 

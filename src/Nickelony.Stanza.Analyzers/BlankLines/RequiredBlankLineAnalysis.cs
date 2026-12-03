@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -11,6 +12,15 @@ namespace Nickelony.Stanza.Analyzers.BlankLines;
 /// <summary>Reports the blank line a separating rule requires at a gap.</summary>
 internal static class RequiredBlankLineAnalysis
 {
+	/// <summary>The keep rules whose runs a grouping rule waits for, and whether each judges members.</summary>
+	private static readonly ImmutableArray<(DiagnosticDescriptor Rule, bool JudgesMembers)> s_keepRunRules =
+	[
+		(DiagnosticDescriptors.KeepRunOfStatementsTogether, false),
+		(DiagnosticDescriptors.KeepRunOfMembersTogether, true),
+	];
+
+	private static readonly ImmutableHashSet<SyntaxKind> s_delimitedListKinds = [.. StanzaKinds.DelimitedListKinds];
+
 	public static void ReportMultiLineSiblingGaps(SyntaxNodeAnalysisContext context, ImmutableArray<SyntaxNode> siblings, StanzaRule rule)
 	{
 		if (siblings.Length < 2)
@@ -21,6 +31,7 @@ internal static class RequiredBlankLineAnalysis
 		// The gap is judged at each boundary, not once per container,
 		// so a pragma silencing the owning half at one boundary hands only that boundary to this half.
 		StanzaOptions? options = null;
+		ImmutableArray<int>.Builder boundaries = ImmutableArray.CreateBuilder<int>();
 
 		for (int boundary = 1; boundary < siblings.Length; boundary++)
 		{
@@ -35,16 +46,43 @@ internal static class RequiredBlankLineAnalysis
 			if (!StanzaRuleState.IsTheOwningHalf(scope: context, options, rule, position: siblings[boundary].SpanStart))
 				continue;
 
-			ReportBoundary(new ContainerContext(context, options, siblings), boundary, rule);
+			boundaries.Add(boundary);
 		}
+
+		if (options is null)
+			return;
+
+		var container = new ContainerContext(context, options, siblings);
+
+		// The boundaries were added in ascending order, so a search of them costs a logarithm, not the length of the list.
+		ImmutableArray<int> judged = boundaries.ToImmutable();
+
+		foreach (int boundary in BlankLineKeptPairs.ReadOuterBoundaries(container, judged))
+			ReportBoundary(container, boundary, rule, messageArgs: [DescribeUnit(siblings, boundary, isMoved: judged.BinarySearch(boundary) < 0)]);
 	}
 
-	/// <summary>
-	/// Reports the missing blank line above a commented single-line sibling, unless a tight rule owns the gap.
-	/// </summary>
+	/// <summary>Names what the blank line goes before, for the message of the diagnostic.</summary>
+	private static string DescribeUnit(ImmutableArray<SyntaxNode> siblings, int boundary, bool isMoved)
+	{
+		if (isMoved)
+			return "kept group";
+
+		return StanzaSyntax.IsMultiLine(siblings[boundary]) ? "multi-line construct" : "unit";
+	}
+
+	/// <summary>Reports the missing blank line above a commented single-line sibling.</summary>
+	/// <remarks>
+	/// A scope of <c>blocks</c> leaves each delimited list to its single-line tight rule.
+	/// </remarks>
 	public static void ReportCommentedSiblingGaps(SyntaxNodeAnalysisContext context, ImmutableArray<SyntaxNode> siblings, StanzaRule rule)
 	{
-		StanzaOptions? options = null;
+		if (
+			s_delimitedListKinds.Contains(context.Node.Kind())
+			&& !StanzaOptions.From(context.Options, context.Node.SyntaxTree).SeparatesCommentedListElements
+		)
+		{
+			return;
+		}
 
 		for (int boundary = 1; boundary < siblings.Length; boundary++)
 		{
@@ -53,13 +91,7 @@ internal static class RequiredBlankLineAnalysis
 			SyntaxNode previous = siblings[boundary - 1];
 			SyntaxNode next = siblings[boundary];
 
-			if (!BlankLineGaps.IsMissingBlankLineAboveComment(previous, next))
-				continue;
-
-			// Options are read once per container, at its first commented sibling.
-			options ??= StanzaOptions.From(context.Options, context.Node.SyntaxTree);
-
-			if (!BlankLineOwnership.IsGapAboveOwnedByTightRule(new ContainerContext(context, options, siblings), boundary, commentedSibling: rule))
+			if (BlankLineGaps.IsMissingBlankLineAboveComment(previous, next))
 				ReportGap(context, previous, next, rule);
 		}
 	}
@@ -118,10 +150,33 @@ internal static class RequiredBlankLineAnalysis
 		ImmutableHashSet<int>? excludedBoundaries = null
 	)
 	{
+		boundaries = BlankLineKeptPairs.ReadOuterBoundaries(container, boundaries);
+		excludedBoundaries = (excludedBoundaries ?? []).Union(BlankLineOwnership.ReadAskedSeparatingBoundaries(container, rule));
+
 		ImmutableArray<SyntaxNode> siblings = container.Siblings;
 		HashSet<int> given = [.. boundaries];
 		ILookup<int, BlankLineGrouping.RunBorder>? asked = null;
+		ImmutableArray<BlankLineKeptRuns.KeptRuns> kept = default;
 		int lastHeld = -1;
+
+		// A reported keep run joins its gaps and writes the borders it then asks for, so a border it writes or regroups waits for that fix.
+		bool IsWaitingForKeptRun(int boundary)
+		{
+			if (!BlankLineGaps.IsGapMissingBlankLine(siblings[boundary - 1], siblings[boundary]))
+				return false;
+
+			if (kept.IsDefault)
+				kept = ReadReportedKeptRuns(container, rule);
+
+			if (kept.IsEmpty)
+				return false;
+
+			ILookup<int, BlankLineGrouping.RunBorder> lookup = asked ??= BlankLineOwnership
+				.ReadAskedGroupingBorders(container)
+				.ToLookup(border => border.Boundary);
+
+			return kept.Any(runs => runs.Crosses(boundary, lookup[boundary]));
+		}
 
 		foreach (int boundary in boundaries)
 		{
@@ -129,6 +184,12 @@ internal static class RequiredBlankLineAnalysis
 
 			if (excludedBoundaries is not null && excludedBoundaries.Contains(boundary))
 				continue;
+
+			if (IsWaitingForKeptRun(boundary))
+			{
+				lastHeld = boundary;
+				continue;
+			}
 
 			bool writesGapAbove = false;
 
@@ -153,6 +214,25 @@ internal static class RequiredBlankLineAnalysis
 		}
 	}
 
+	/// <summary>Reads the runs that each keep rule the asking rule reads reports, none where it is off.</summary>
+	private static ImmutableArray<BlankLineKeptRuns.KeptRuns> ReadReportedKeptRuns(ContainerContext container, StanzaRule rule)
+	{
+		ImmutableArray<BlankLineKeptRuns.KeptRuns>.Builder kept = ImmutableArray.CreateBuilder<BlankLineKeptRuns.KeptRuns>();
+
+		foreach ((DiagnosticDescriptor target, bool judgesMembers) in s_keepRunRules)
+		{
+			if (StanzaRuleState.FindJudgingReadRule(rule, target, container.Kind) is not { } keepRule)
+				continue;
+
+			BlankLineKeptRuns.KeptRuns runs = BlankLineKeptRuns.ReadReportedRuns(container, keepRule, judgesMembers);
+
+			if (!runs.Runs.IsEmpty)
+				kept.Add(runs);
+		}
+
+		return kept.ToImmutable();
+	}
+
 	/// <summary>Whether a fix can write a blank line both at the boundary and at the gap directly above it.</summary>
 	private static bool IsGapAboveMissing(ImmutableArray<SyntaxNode> siblings, int boundary)
 	{
@@ -161,8 +241,15 @@ internal static class RequiredBlankLineAnalysis
 			&& BlankLineGaps.IsGapMissingBlankLine(siblings[boundary - 2], siblings[boundary - 1]);
 	}
 
+	/// <summary>Whether a grouping rule holds the boundary until another rule writes the gap above it.</summary>
+	/// <remarks>
+	/// A rule that asks for both gaps writes them together, which only its own report can tell.
+	/// </remarks>
+	public static bool IsHeldForGapAbove(ILookup<int, BlankLineGrouping.RunBorder> asked, ImmutableArray<SyntaxNode> siblings, int boundary) =>
+		IsGapAboveMissing(siblings, boundary) && IsHeldByAnotherRule(asked, siblings, boundary);
+
 	/// <summary>Whether the boundary waits for a gap above it, or for the gap that one waits for itself.</summary>
-	private static bool IsHeldByAnotherRule(ILookup<int, BlankLineGrouping.RunBorder> asked, ImmutableArray<SyntaxNode> siblings, int boundary)
+	public static bool IsHeldByAnotherRule(ILookup<int, BlankLineGrouping.RunBorder> asked, ImmutableArray<SyntaxNode> siblings, int boundary)
 	{
 		return IsTiedToAskedGapAbove(asked, boundary)
 			|| (asked.Contains(boundary - 1) && IsGapAboveMissing(siblings, boundary - 1) && IsTiedToAskedGapAbove(asked, boundary - 1));
@@ -247,7 +334,13 @@ internal static class RequiredBlankLineAnalysis
 		context.ReportDiagnostic(Diagnostic.Create(rule.Descriptor, anchor.GetLocation(), additionalLocations: [neighbor.GetLocation()]));
 	}
 
-	private static void ReportBoundary(ContainerContext container, int boundary, StanzaRule rule, bool writesGapAbove = false)
+	private static void ReportBoundary(
+		ContainerContext container,
+		int boundary,
+		StanzaRule rule,
+		bool writesGapAbove = false,
+		object?[]? messageArgs = null
+	)
 	{
 		SyntaxNode previous = container.Siblings[boundary - 1];
 		SyntaxNode next = container.Siblings[boundary];
@@ -262,7 +355,7 @@ internal static class RequiredBlankLineAnalysis
 			return;
 		}
 
-		ReportGap(context: container.Context, previous, next, rule, writesGapAbove);
+		ReportGap(context: container.Context, previous, next, rule, writesGapAbove, messageArgs);
 	}
 
 	/// <summary>Reports the gap unless a directive in it keeps the gap as written.</summary>
@@ -286,7 +379,8 @@ internal static class RequiredBlankLineAnalysis
 		SyntaxNode previous,
 		SyntaxNode next,
 		StanzaRule rule,
-		bool writesGapAbove = false
+		bool writesGapAbove = false,
+		object?[]? messageArgs = null
 	)
 	{
 		// The blank-line check and the insertion check both need the leading unit and the previous end line,
@@ -313,7 +407,8 @@ internal static class RequiredBlankLineAnalysis
 				descriptor: rule.Descriptor,
 				location: next.GetFirstToken().GetLocation(),
 				additionalLocations: [previous.GetLocation()],
-				properties: new FixOptions(IndentStepColumns: indentStepColumns, WritesGapAbove: writesGapAbove).ToProperties()
+				properties: new FixOptions(IndentStepColumns: indentStepColumns, WritesGapAbove: writesGapAbove).ToProperties(),
+				messageArgs
 			)
 		);
 	}

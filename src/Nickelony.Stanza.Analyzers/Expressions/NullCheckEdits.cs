@@ -60,7 +60,12 @@ internal static class NullCheckEdits
 
 		if (operand == comparison.Left)
 		{
-			TextChange keyword = new(comparison.OperatorToken.Span, pattern);
+			// `x==null` would read as the one word `xisnull`, so the keywords take a space on each side
+			// where the operator touched a token or a comment, and the trivia stays.
+			SyntaxToken operatorToken = comparison.OperatorToken;
+			string keywords = ReadSeparatorBefore(operatorToken) + pattern + ReadSeparatorAfter(operatorToken);
+
+			TextChange keyword = new(operatorToken.Span, keywords);
 			return IsEquality(operand) ? [CreateInsertion(operand.SpanStart, "("), CreateInsertion(operand.Span.End, ")"), keyword] : [keyword];
 		}
 
@@ -96,6 +101,20 @@ internal static class NullCheckEdits
 		TextChange change = new(TextSpan.FromBounds(check.IsKeyword.SpanStart, end), comparison);
 
 		return NeedsParentheses(check) ? [CreateInsertion(check.SpanStart, "("), change, CreateInsertion(check.Span.End, ")")] : [change];
+	}
+
+	/// <summary>A space, unless whitespace or a line break stands right before the token.</summary>
+	private static string ReadSeparatorBefore(SyntaxToken token)
+	{
+		SyntaxTriviaList trivia = token.LeadingTrivia.Count > 0 ? token.LeadingTrivia : token.GetPreviousToken().TrailingTrivia;
+		return trivia.Count > 0 && StanzaTrivia.IsLayout(trivia.Last()) ? string.Empty : " ";
+	}
+
+	/// <summary>A space, unless whitespace or a line break stands right after the token.</summary>
+	private static string ReadSeparatorAfter(SyntaxToken token)
+	{
+		SyntaxTriviaList trivia = token.TrailingTrivia.Count > 0 ? token.TrailingTrivia : token.GetNextToken().LeadingTrivia;
+		return trivia.Count > 0 && StanzaTrivia.IsLayout(trivia.First()) ? string.Empty : " ";
 	}
 
 	private static int ReadKeywordsEnd(IsPatternExpressionSyntax check) =>

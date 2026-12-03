@@ -16,6 +16,10 @@ and the *declaration* is the `encoding` attribute of its XML declaration.
   and a declaration naming another encoding in it is refused by every command.
 - A U+FEFF character after the mark is not a mark, so the file is reported as one that could not be laid out, with a reason that names it.
 - A file with no mark whose bytes hold no such opening, but whose declaration names UTF-16 or UTF-32, is refused the same way.
+- The XML declaration is read from the first 4096 bytes after the mark, or from the whole file when it is shorter,
+  and ends at the first `?>` there. A shorter file that ends inside its XML declaration has the declaration read as it stands.
+- An XML declaration that starts but does not end within the first 4096 bytes of a longer file is refused by every command,
+  as the same failure, because its encoding cannot be told.
 - With neither a mark nor a declaration, the file is read as UTF-8, and refused rather than mangled when its bytes do not decode.
 
 ## Declaration names
