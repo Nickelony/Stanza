@@ -11,7 +11,7 @@ const themes = { light: 'github-light', dark: 'github-dark' } as const;
 const grammars: Record<LanguageId, readonly string[]> = {
 	csharp: ['csharp', 'xml', 'ini'],
 	markup: ['xml', 'ini'],
-	js: ['ts', 'js'],
+	js: ['ts', 'js', 'css'],
 	python: ['python'],
 };
 

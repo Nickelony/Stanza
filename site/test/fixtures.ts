@@ -28,7 +28,7 @@ export const realPython: SourceCatalog = extractPython(readPython(repositoryRoot
 
 /** Changes one file of the real JS sources and expects the extraction to fail with a message that names the file and matches. */
 export function failsOnJavascript(
-	file: keyof JsSources | `rules:${string}` | `ruleCode:${string}`,
+	file: keyof JsSources | `rules:${string}` | `ruleCode:${string}` | `stylelintRules:${string}`,
 	change: (text: string) => string,
 	message: RegExp,
 ): void {
@@ -107,7 +107,7 @@ function one(file: string): SourceFile {
 /** The real pages as the extraction reads them, so a test can break one and expect the build to fail on it. */
 export function realSources(): ExtractionSources {
 	return {
-		rules: folder(sourcePaths.rules),
+		rules: [...folder(sourcePaths.rules), ...folder(sourcePaths.markupRules)],
 		options: folder(sourcePaths.options),
 		readme: one(sourcePaths.readme),
 		markupBehavior: one(sourcePaths.markupBehavior),

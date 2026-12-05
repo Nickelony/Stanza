@@ -3,7 +3,7 @@
 *Where code becomes poetry.*
 
 A Stylelint config that lays out the blank lines of CSS, SCSS and the CSS-in-JS of Emotion,
-the sibling of [JS Stanza](https://github.com/Nickelony/Stanza/blob/main/js/README.md).
+the sibling of [JS Stanza](https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/README.md).
 It sets core rules of Stylelint and ships the syntax that lets them read an Emotion template, and it adds no rule of its own.
 A fix inserts or removes whitespace between two neighboring nodes and never reorders code.
 
@@ -109,15 +109,16 @@ The config sets these Stylelint rules, and each page owns its option set:
 
 | Rule | What it does |
 | --- | --- |
-| [`rule-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/js/stylelint-config/docs/rules/rule-empty-line-before.md) | Separates a multi-line rule from the node above it. |
-| [`at-rule-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/js/stylelint-config/docs/rules/at-rule-empty-line-before.md) | Separates an at-rule from the node above it, and keeps blockless at-rules compact. |
-| [`declaration-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/js/stylelint-config/docs/rules/declaration-empty-line-before.md) | Separates a declaration from the block above it, and keeps the groups of declarations as written. |
+| [`rule-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/rules/rule-empty-line-before.md) | Separates a multi-line rule from the node above it. |
+| [`at-rule-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/rules/at-rule-empty-line-before.md) | Separates an at-rule from the node above it, and keeps blockless at-rules compact. |
+| [`declaration-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/rules/declaration-empty-line-before.md) | Separates a declaration from the block above it, and keeps the groups of declarations as written. |
 
 A rule of your own config replaces the entry of the same name, and `null` turns a rule off.
+The JS page of the [rule configurator](https://nickelony.github.io/Stanza/js/) writes a `stylelint.config.mjs` that extends this config and turns off the rules you turn off.
 
 ## Emotion
 
-The [syntax](https://github.com/Nickelony/Stanza/blob/main/js/stylelint-config/docs/Syntax.md) wraps [`postcss-styled-syntax`](https://github.com/hudochenkov/postcss-styled-syntax), which reads the CSS in a template.
+The [syntax](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/Syntax.md) wraps [`postcss-styled-syntax`](https://github.com/hudochenkov/postcss-styled-syntax), which reads the CSS in a template.
 It adds two things:
 
 - A `${...}` that stands alone, such as `${truncate}` above, is a sibling of the rules around it, so the rules separate a selector from it.
@@ -127,14 +128,14 @@ It adds two things:
 Tests cover Emotion's `css`, `styled.div`, `styled(Component)` and `keyframes`, and the `styled.div` of styled-components.
 A template under a renamed import is not read, and the Vue and HTML files are not read either.
 The `createGlobalStyle` tag and the `keyframes` of styled-components are untested.
-The [syntax page](https://github.com/Nickelony/Stanza/blob/main/js/stylelint-config/docs/Syntax.md#limits) lists the limits.
+The [syntax page](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/Syntax.md#limits) lists the limits.
 
 Do not set another `customSyntax` for those files, because it replaces the syntax of this config and the fixes next to a `${...}` stop.
 
 ## Relation to other tools
 
 **JS Stanza.**
-[`eslint-plugin-stanza`](https://github.com/Nickelony/Stanza/blob/main/js/README.md) lays out the blank lines between the statements and members of the script.
+[`eslint-plugin-stanza`](https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/README.md) lays out the blank lines between the statements and members of the script.
 This config lays out the blank lines inside its CSS templates and stylesheets.
 Both follow the same principle, and neither touches the other's text.
 
@@ -169,7 +170,7 @@ npm run lint
 
 The tests pass a glob to `node --test`, which needs Node.js 21 or later.
 The package's lint needs a build of JS Stanza,
-so the `devEngines` field of `package.json` names the Node.js versions that [JS Stanza's development](https://github.com/Nickelony/Stanza/blob/main/js/README.md#development) needs,
+so the `devEngines` field of `package.json` names the Node.js versions that [JS Stanza's development](https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/README.md#development) needs,
 and npm 10.9 or later stops in this directory on a Node.js outside that range.
 
-`npm run lint` lints the package with the `strong` preset of [JS Stanza](https://github.com/Nickelony/Stanza/blob/main/js/README.md), so run `npm ci` and `npm run build` in `js/` first.
+`npm run lint` lints the package with the `strong` preset of [JS Stanza](https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/README.md), so run `npm ci` and `npm run build` in `js/eslint-plugin/` first.

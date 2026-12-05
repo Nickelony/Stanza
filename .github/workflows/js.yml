@@ -1,18 +1,23 @@
 name: JS
 
-# The plugin and the stylelint config are built, tested and linted from js/, and the plugin's tests read the C# rule pages of docs/rules,
-# so a change to either directory or to this workflow runs them.
+# The plugin and the stylelint config are built, tested and linted from js/eslint-plugin and js/stylelint-config,
+# and their tests read the JS and Stylelint pages of docs/js and the rule pages of docs/csharp and docs/markup,
+# so a change to any of these directories or to this workflow runs them.
 on:
   push:
     branches: [main]
     paths:
       - 'js/**'
-      - 'docs/rules/**'
+      - 'docs/js/**'
+      - 'docs/csharp/rules/**'
+      - 'docs/markup/rules/**'
       - '.github/workflows/js.yml'
   pull_request:
     paths:
       - 'js/**'
-      - 'docs/rules/**'
+      - 'docs/js/**'
+      - 'docs/csharp/rules/**'
+      - 'docs/markup/rules/**'
       - '.github/workflows/js.yml'
   workflow_dispatch:
 
@@ -36,7 +41,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: js
+        working-directory: js/eslint-plugin
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +53,7 @@ jobs:
           node-version-file: js/.node-version
           cache: npm
           cache-dependency-path: |
-            js/package-lock.json
+            js/eslint-plugin/package-lock.json
             js/stylelint-config/package-lock.json
 
       - name: Install the packages
@@ -71,7 +76,7 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # The stylelint config is a package of its own under js/, and its lint loads the plugin built above.
+      # The stylelint config is a package of its own beside the plugin, and its lint loads the plugin built above.
       - name: Install the packages of the stylelint config
         working-directory: js/stylelint-config
         run: npm ci
@@ -90,8 +95,11 @@ jobs:
 
   # The peer range of the plugin names ESLint 10, so its tests run against it too.
   # The lock file pins ESLint 9, which the verify job runs.
+  # This job and the pack smoke install the newest release of a range, which can fail a pull request that changed nothing,
+  # so they run on a push to main and on demand.
   eslint-10:
     name: ESLint 10
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -100,7 +108,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: js
+        working-directory: js/eslint-plugin
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,7 +119,7 @@ jobs:
         with:
           node-version-file: js/.node-version
           cache: npm
-          cache-dependency-path: js/package-lock.json
+          cache-dependency-path: js/eslint-plugin/package-lock.json
 
       - name: Install the packages
         run: npm ci
@@ -132,6 +140,7 @@ jobs:
   # The scratch project takes the newest ESLint and Stylelint, as an install beside the packages would.
   pack-smoke:
     name: Pack smoke
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -148,11 +157,11 @@ jobs:
           node-version-file: js/.node-version
           cache: npm
           cache-dependency-path: |
-            js/package-lock.json
+            js/eslint-plugin/package-lock.json
             js/stylelint-config/package-lock.json
 
       - name: Install the packages and build the plugin
-        working-directory: js
+        working-directory: js/eslint-plugin
         run: |
           npm ci
           npm run build
@@ -160,7 +169,7 @@ jobs:
       - name: Pack both packages
         run: |
           mkdir "$RUNNER_TEMP/packs"
-          npm pack ./js --pack-destination "$RUNNER_TEMP/packs"
+          npm pack ./js/eslint-plugin --pack-destination "$RUNNER_TEMP/packs"
           npm pack ./js/stylelint-config --pack-destination "$RUNNER_TEMP/packs"
 
       # TypeScript stays on 6, the newest major that typescript-eslint supports, so a new TypeScript cannot fail the smoke.

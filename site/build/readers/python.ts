@@ -15,7 +15,7 @@ export interface PythonSources {
 }
 
 const flavor: GuideFlavor = {
-	dir: 'py',
+	rules: pythonSourcePaths.rules,
 	comment: '#',
 	heading: /^# (?<id>ZA3\d{3}) - (?<title>[a-z]+(?:-[a-z]+)*)$/,
 
@@ -74,7 +74,7 @@ function checkPairs(file: string, pairs: RulePair[], registered: Registered[]): 
 export function extractPython(sources: PythonSources): SourceCatalog {
 	const metadata = parsePythonMetadata(sources.metadata);
 	const pages = sources.rules.map((source) => parseGuideRule(source.file, source.text, flavor));
-	const rules = joinRules(sources.readme.file, parseGuideReadme(sources.readme.file, sources.readme.text), pages, flavor);
+	const rules = joinRules(sources.readme.file, parseGuideReadme(sources.readme.file, sources.readme.text, flavor.rules), pages, flavor);
 	const { rules: registered } = metadata;
 	const pageOf = new Map(pages.map((page) => [page.id, page]));
 

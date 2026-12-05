@@ -1,14 +1,16 @@
+import { siteUrl } from '../../src/address/links.ts';
+import { pages } from '../../src/languages/pages.ts';
 import type { RuleLevel, Tier } from '../../src/state/model.ts';
 import { plainText, readTable } from '../render/markdown.ts';
 
 import { ruleLevels } from './levels.ts';
+import { isMarkupRule } from './markup.ts';
 import { ExtractionError, normalize, withFile } from './source.ts';
 
 export interface ReadmeRule {
 	id: string;
 	group: string;
 	summary: string;
-	page: string;
 	tier: Tier;
 	onByDefault: boolean;
 
@@ -53,6 +55,11 @@ export function parseTier(file: string, text: string): { tier: Tier; onByDefault
 	return { tier: tierWords[match[1]!]!, onByDefault, markupOn: match[3] !== undefined };
 }
 
+/** The directory of the page of the configurator that lists a rule: the Markup page for a markup rule, and the C# page for any other. */
+function pageOfRule(id: string): string {
+	return pages.find((page) => page.id === (isMarkupRule(id) ? 'markup' : 'csharp'))!.path;
+}
+
 /** Reads the rule row at `lines[at]` into `rules`; a row whose first cell is no rule ID belongs to no rule and is left alone. */
 function readRuleRow(file: string, cells: string[], at: number, group: string, rules: ReadmeRule[]): void {
 	const id = /^`(ZA\d{4})`$/.exec(cells[0]!)?.[1];
@@ -68,7 +75,14 @@ function readRuleRow(file: string, cells: string[], at: number, group: string, r
 	}
 
 	if (!link) {
-		throw new ExtractionError(file, `line ${at + 1}: the gap of ${id} is not a link to its page`);
+		throw new ExtractionError(file, `line ${at + 1}: the gap of ${id} is not a link to the rule on the configurator`);
+	}
+
+	// The readme shows on NuGet, so it links the rule where a reader sees it whole: selected on the page of the configurator that lists it.
+	const address = `${siteUrl}${pageOfRule(id)}#sel=${id}`;
+
+	if (link[2] !== address) {
+		throw new ExtractionError(file, `line ${at + 1}: the gap of ${id} links ${link[2]}, not ${address}`);
 	}
 
 	if (rules.some((rule) => rule.id === id)) {
@@ -91,7 +105,6 @@ function readRuleRow(file: string, cells: string[], at: number, group: string, r
 		id,
 		group,
 		summary: plainText(link[1]!),
-		page: link[2]!.slice(link[2]!.lastIndexOf('/') + 1),
 		tier: tierWords[tierCell[1]!]!,
 		onByDefault: tierCell[2] === undefined,
 		level: levelWords[levelCell]!,

@@ -13,7 +13,7 @@ export const python: Language = {
 		'Pick a level for the Python Stanza rules, tune each rule and key, see the code before and after, and copy the [tool.stanza] table of your pyproject.toml.',
 
 	pageHost: 'on GitHub',
-	docs: { lead: 'The rule pages are in the', name: 'repository', href: `${blobUrl}/py/docs/rules` },
+	docs: { lead: 'The rule pages are in the', name: 'repository', href: `${blobUrl}/docs/python/rules` },
 	ruleFilterPlaceholder: 'Filter rules by ID or name',
 	formatterPicker: false,
 	severities: [],

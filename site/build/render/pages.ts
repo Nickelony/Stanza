@@ -3,15 +3,13 @@ import { join } from 'node:path';
 
 import { normalizePath, type Plugin } from 'vite';
 
+import { siteUrl } from '../../src/address/links.ts';
 import { languages } from '../../src/languages/index.ts';
 import type { Language } from '../../src/languages/language.ts';
 import { pages } from '../../src/languages/pages.ts';
 import { previewImages } from '../preview.ts';
 
 import { escapeHtml } from './markdown.ts';
-
-/** The address the Pages workflow publishes the site at; a link preview needs every address whole. */
-const siteUrl = 'https://nickelony.github.io/Stanza/';
 
 /** Sets the theme before the first paint, so a dark visitor sees no light flash; the policy of each page allows it by its hash. */
 const themeScript = `

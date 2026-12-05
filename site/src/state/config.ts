@@ -8,7 +8,7 @@ import {
 	type Level,
 	type PackageSeverity,
 } from './levels.ts';
-import { audienceOf, optionId, wordsOf, type Catalog, type Option, type Rule, type RuleSetting, type Severity } from './model.ts';
+import { audienceOf, isStylelintRule, optionId, wordsOf, type Catalog, type Option, type Rule, type RuleSetting, type Severity } from './model.ts';
 
 /** The selected preset, formatter and severity, with explicit rule and option choices. */
 export interface Config {
@@ -32,6 +32,9 @@ export interface Config {
 
 	/** Write the section that `stanza-markup` reads. */
 	markupSection: boolean;
+
+	/** Write the `stylelint.config.mjs` of the JS page, which turns off the core rules of Stylelint that the form turns off. */
+	stylelintConfig: boolean;
 }
 
 export const severities: readonly Severity[] = ['error', 'warning', 'suggestion', 'silent', 'none'];
@@ -46,6 +49,7 @@ export function emptyConfig(severity: PackageSeverity = defaultPackageSeverity, 
 		options: {},
 		everySetting: false,
 		markupSection: true,
+		stylelintConfig: false,
 	};
 }
 
@@ -323,9 +327,25 @@ export function differsFromDefault<S>(option: Option<S>, value: string | undefin
 /**
  * Picks a level: the form is filled from it, with its rules on at the picked severity and the others off.
  * The rules the visitor set for another level are dropped, because they were changes against that one.
+ * A core rule of Stylelint follows no level, so what the visitor set for one stays.
  */
-export function withLevel(config: Config, level: Level): Config {
-	return { ...config, level, rules: {} };
+export function withLevel<S>(config: Config, level: Level, catalog: Catalog<S>): Config {
+	const kept = catalog.rules.filter((rule) => isStylelintRule(rule) && config.rules[rule.id] !== undefined);
+	return { ...config, level, rules: Object.fromEntries(kept.map((rule) => [rule.id, config.rules[rule.id]!])) };
+}
+
+/** The rules a level pick drops: the ones the visitor set, apart from the core rules of Stylelint, which follow no level. */
+export function rulesSetAgainstLevel<S>(catalog: Catalog<S>, config: Config): Rule<S>[] {
+	return catalog.rules.filter((rule) => !isStylelintRule(rule) && isRuleChanged(rule, config));
+}
+
+/**
+ * Sets a rule from its row in the list. A core rule of Stylelint set to anything but its default also adds the `stylelint.config.mjs`,
+ * because only that block writes the change.
+ */
+export function withRowSetting<S>(config: Config, rule: Rule<S>, setting: RuleSetting): Config {
+	const next = withRule(config, rule.id, setting);
+	return isStylelintRule(rule) && setting !== 'default' ? { ...next, stylelintConfig: true } : next;
 }
 
 /** Sets the rule to the severity, or back to the level with `default`. */
@@ -354,7 +374,7 @@ export function withOption(config: Config, id: string, value: string | null): Co
 	return { ...config, options };
 }
 
-/** Drops every rule and option the visitor set, and keeps the pickers and the two checkboxes. */
+/** Drops every rule and option the visitor set, and keeps the pickers and the checkboxes. */
 export function withoutChanges(config: Config): Config {
 	return { ...config, rules: {}, options: {} };
 }

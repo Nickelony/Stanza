@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { failsOn, realCombined, realSources } from '../../fixtures.ts';
 
 describe('the conflict facts of the pages', () => {
-	const gapPath = 'docs/Which-rule-owns-which-gap.md';
-	const formattersPath = 'docs/Working-with-formatters.md';
+	const gapPath = 'docs/csharp/Which-rule-owns-which-gap.md';
+	const formattersPath = 'docs/csharp/Working-with-formatters.md';
 	const pairOf = (id: string) => realCombined.pairs.find((pair) => pair.first === id || pair.second === id);
 
 	it('read a pair from every row of the pair table, with no list of pairs in the site', () => {

@@ -1,15 +1,17 @@
 version: 2
 
+# A month's updates of an ecosystem come in one pull request.
+# Security updates are a setting of the repository, and they come as they are published.
 updates:
   - package-ecosystem: nuget
-    directory: /
+    directory: /dotnet
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
-      roslyn:
+      nuget:
         patterns:
-          - Microsoft.CodeAnalysis*
+          - "*"
     ignore:
       # The Roslyn packages take patch updates only:
       # the version the analyzers build against is the oldest Roslyn a host must run to load them,
@@ -40,52 +42,37 @@ updates:
           - version-update:semver-major
 
   - package-ecosystem: npm
-    directory: /site
+    directories:
+      - /site
+      - /js/eslint-plugin
+      - /js/stylelint-config
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
-      site:
-        patterns:
-          - "*"
-
-  - package-ecosystem: npm
-    directory: /js
-    schedule:
-      interval: weekly
-    groups:
-      js:
-        patterns:
-          - "*"
-
-  - package-ecosystem: npm
-    directory: /js/stylelint-config
-    schedule:
-      interval: weekly
-    groups:
-      stylelint-config:
+      npm:
         patterns:
           - "*"
 
   - package-ecosystem: pip
     directory: /py
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       py:
         patterns:
           - "*"
 
   - package-ecosystem: dotnet-sdk
-    directory: /
+    directory: /dotnet
     schedule:
-      interval: weekly
+      interval: monthly
 
   - package-ecosystem: github-actions
     directories:
       - /
       - /.github/actions/setup-dotnet
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       github-actions:
         patterns:

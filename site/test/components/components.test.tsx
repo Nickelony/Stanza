@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { openingState } from '../../src/address/hash.ts';
 import { repoUrl } from '../../src/address/links.ts';
 import { App } from '../../src/components/app/app.tsx';
 import { logos } from '../../src/components/header/logos.ts';
@@ -93,6 +94,15 @@ describe('the list of rules', () => {
 		expect(document.activeElement).toBe(buttonOf('ZA0001'));
 		expect(fireEvent.keyDown(buttonOf('ZA0001'), { key: 'a' })).toBe(true);
 		expect(document.activeElement).toBe(buttonOf('ZA0001'));
+	});
+
+	it('opens on the rule a help link names, though the level leaves it off', async () => {
+		renderPage(openingState(sample, 'sel=ZA0003', csharp));
+		await flush();
+
+		expect(rowOf('ZA0003').hidden).toBe(false);
+		expect(document.getElementById('panel-rules')!.hidden).toBe(false);
+		expect(document.querySelector('#preview')?.textContent).toContain('Title of ZA0003');
 	});
 
 	it('skips a row the filter hides', async () => {
@@ -453,6 +463,100 @@ describe('the pages of the other languages', () => {
 	});
 });
 
+describe('the CSS rules of the JS page', () => {
+	const css = 'rule-empty-line-before';
+	const js = 'separate-await-runs';
+
+	const cssRule = rule(css, {
+		title: '',
+		group: 'CSS (Stylelint config)',
+		tier: 'error',
+		level: 'always',
+		stylelint: { entry: `'${css}': ['always-multi-line']` },
+	});
+
+	const jsRule = rule(js, { title: '', group: 'Group A', level: 'strong', onByDefault: false });
+
+	for (const entry of [cssRule, jsRule]) {
+		delete entry.csharp;
+	}
+
+	const shown = { ...catalog([jsRule, cssRule], []), groups: ['Group A', 'CSS (Stylelint config)'] };
+	const stylelint = (): HTMLElement | null => screen.queryByRole('region', { name: 'Generated stylelint.config.mjs' });
+	const eslint = (): string => screen.getByRole('region', { name: 'Generated eslint.config.mjs' }).textContent ?? '';
+	const box = (): HTMLInputElement => screen.getByLabelText('Stylelint config') as HTMLInputElement;
+
+	it('list the rules under a group of their own, on or off, with no severity to pick', () => {
+		renderPage({ selection: { kind: 'rule', id: css } }, javascript, shown);
+
+		expect(screen.getByText('CSS (Stylelint config)')).toBeTruthy();
+		expect([...rowOf(css).querySelectorAll('option')].map((entry) => entry.textContent)).toEqual(['Default (On)', 'Off (Disabled)']);
+		expect([...rowOf(js).querySelectorAll('option')].map((entry) => entry.textContent)).toEqual(['Level (Off)', 'Error', 'Warn', 'Off (Disabled)']);
+		expect(document.querySelector('#preview')?.textContent).toContain('On: stylelint-config-stanza sets it');
+	});
+
+	it('write the page as it is without them until the box is ticked, which adds the stylelint.config.mjs with its own Download', async () => {
+		const store = renderPage({}, javascript, shown);
+		const before = eslint();
+
+		expect(stylelint()).toBeNull();
+		expect(box().checked).toBe(false);
+		expect(screen.getAllByText('Download')).toHaveLength(1);
+
+		fireEvent.click(box());
+		await flush();
+
+		expect(store.get().config.stylelintConfig).toBe(true);
+		expect(stylelint()?.textContent).toBe("export default {\n\textends: ['stylelint-config-stanza'],\n};\n");
+		expect(screen.getAllByText('Download')).toHaveLength(2);
+		expect(eslint()).toBe(before);
+	});
+
+	it('tick the box when the visitor turns a CSS rule off, and write null for it there alone', async () => {
+		const store = renderPage({ selection: { kind: 'rule', id: css } }, javascript, shown);
+		const before = eslint();
+
+		fireEvent.change(screen.getByLabelText(`Severity of ${css}`), { target: { value: 'none' } });
+		await flush();
+
+		expect(store.get().config).toMatchObject({ stylelintConfig: true, rules: { [css]: 'none' } });
+		expect(stylelint()?.textContent).toContain(`'${css}': null,`);
+		expect(document.querySelector('#preview')?.textContent).toContain(`'${css}': null,`);
+		expect(eslint()).toBe(before);
+
+		fireEvent.click(box());
+		await flush();
+
+		expect(stylelint()).toBeNull();
+		expect(store.get().config.rules).toEqual({ [css]: 'none' });
+		expect(document.querySelector('#preview')?.textContent).toContain('Tick Stylelint config to write that file.');
+	});
+
+	it('keep a CSS rule the visitor set when the visitor picks a level, and count only the rules of JS Stanza in the warning', async () => {
+		const store = renderPage(
+			{ config: { ...emptyConfig('error'), rules: { [css]: 'none', [js]: 'error' }, stylelintConfig: true } },
+			javascript,
+			shown,
+		);
+
+		const strong = within(screen.getByRole('radiogroup', { name: 'Level' })).getByLabelText('Strong') as HTMLInputElement;
+		const asked: string[] = [];
+
+		window.confirm = (message) => {
+			asked.push(message ?? '');
+			return true;
+		};
+
+		strong.checked = true;
+
+		fireEvent.change(strong);
+		await flush();
+
+		expect(asked).toEqual(['Picking a level fills the rules again and drops the 1 rule you set.']);
+		expect(store.get().config).toMatchObject({ level: 'strong', rules: { [css]: 'none' }, stylelintConfig: true });
+	});
+});
+
 describe('the page of C#', () => {
 	it('offers the formatter picker, the import and the choices about the file, which the other pages leave out', () => {
 		renderPage();
@@ -636,7 +740,7 @@ describe('the header', () => {
 
 		expect(link.getAttribute('href')).toBe(repoUrl);
 		expect(link.textContent).toBe('');
-		expect(header.queryByRole('link', { name: /wiki|readme|repository/i })).toBeNull();
+		expect(header.queryByRole('link', { name: /documentation|readme|repository/i })).toBeNull();
 	});
 
 	it('puts the theme button before the marks button, which is pressed unless the visitor chose otherwise', () => {

@@ -1,5 +1,5 @@
 # Hooks for pre-commit. pre-commit reads this file from the root of a repository,
-# so a project that installs nickelony-stanza from the Stanza repository declares them as local hooks, as docs/Configuration.md shows.
+# so a project that installs nickelony-stanza from the Stanza repository declares them as local hooks, as docs/python/Configuration.md shows.
 - id: stanza-py-check
   name: stanza-py check
   description: Report the blank lines and argument names the Python Stanza rules ask for.

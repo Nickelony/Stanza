@@ -1,8 +1,8 @@
 import js from '@eslint/js';
 
-import stanza from '../dist/index.js';
+import stanza from '../eslint-plugin/dist/index.js';
 
-// The package lints its own files with the strong preset of the plugin in ../, so that package must be built first.
+// The package lints its own files with the strong preset of the plugin in ../eslint-plugin, so that package must be built first.
 export default [
 	{ ignores: ['node_modules/**'] },
 	js.configs.recommended,

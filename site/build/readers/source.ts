@@ -1,35 +1,39 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
+import { blobUrl } from '../../src/address/links.ts';
 import { MarkdownError } from '../render/markdown.ts';
 
-/** The files the site reads, relative to the repository root. */
+/** The files the site reads, relative to the repository root; `rules` and `markupRules` are read as one list. */
 export const sourcePaths = {
-	rules: 'docs/rules',
-	options: 'docs/options',
-	readme: 'src/Nickelony.Stanza.Analyzers/README.md',
-	markupBehavior: 'docs/Markup-behavior.md',
-	markupDiagnostics: 'src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs',
-	gapOwners: 'docs/Which-rule-owns-which-gap.md',
-	formatters: 'docs/Working-with-formatters.md',
-	levels: 'src/Nickelony.Stanza.Analyzers.Package/levels.txt',
+	rules: 'docs/csharp/rules',
+	markupRules: 'docs/markup/rules',
+	options: 'docs/csharp/options',
+	readme: 'dotnet/src/Nickelony.Stanza.Analyzers/README.md',
+	markupBehavior: 'docs/markup/Markup-behavior.md',
+	markupDiagnostics: 'dotnet/src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs',
+	gapOwners: 'docs/csharp/Which-rule-owns-which-gap.md',
+	formatters: 'docs/csharp/Working-with-formatters.md',
+	levels: 'dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt',
 } as const;
 
 /** The files the JS reader takes, relative to the repository root. */
 export const jsSourcePaths = {
-	rules: 'js/docs/rules',
-	ruleCode: 'js/src/rules',
-	readme: 'js/README.md',
-	presets: 'js/src/presets.ts',
-	ruleMap: 'js/docs/Rule-map.md',
-	environment: 'js/src/analysis/environment.ts',
+	rules: 'docs/js/rules',
+	ruleCode: 'js/eslint-plugin/src/rules',
+	readme: 'js/eslint-plugin/README.md',
+	presets: 'js/eslint-plugin/src/presets.ts',
+	ruleMap: 'js/eslint-plugin/docs/Rule-map.md',
+	environment: 'js/eslint-plugin/src/analysis/environment.ts',
+	stylelintRules: 'docs/js/stylelint/rules',
+	stylelintConfig: 'js/stylelint-config/index.mjs',
 } as const;
 
 /** The files the Python reader takes, relative to the repository root; `metadata` is what `nickelony_stanza.metadata` writes from the code. */
 export const pythonSourcePaths = {
-	rules: 'py/docs/rules',
+	rules: 'docs/python/rules',
 	readme: 'py/README.md',
-	configuration: 'py/docs/Configuration.md',
+	configuration: 'docs/python/Configuration.md',
 	metadata: 'py/metadata.json',
 	ruleMap: 'py/docs/Rule-map.md',
 } as const;
@@ -246,4 +250,49 @@ export function labelSegments(lang: string, code: string, rule = false, comment 
 	close();
 
 	return segments;
+}
+
+/** The address of a file of the repository on GitHub. */
+export const repositoryFile = (path: string): string => `${blobUrl}/${path}`;
+
+/** Turns a relative link of a page into the address of the file on GitHub, because the site cannot serve the repository. */
+function resolveLink(file: string, link: string, target: string): string {
+	if (target.startsWith('https://')) {
+		return link;
+	}
+
+	if (/^[a-z]+:|^\/\//i.test(target)) {
+		throw new ExtractionError(file, `the link target "${target}" is not an https:// address or a path of the repository`);
+	}
+
+	const [path = '', anchor] = target.split('#');
+	const resolved = path === '' ? file : posix.normalize(posix.join(posix.dirname(file), path));
+
+	return `](${repositoryFile(resolved)}${anchor === undefined ? '' : `#${anchor}`})`;
+}
+
+/** Resolves the relative links of a page, leaving the lines of its code fences and its inline code spans as written. */
+export function resolveLinks(file: string, text: string): string {
+	let fenced = false;
+
+	return text
+		.split('\n')
+		.map((line) => {
+			if (fenced ? /^```\s*$/.test(line) : /^```\S*\s*$/.test(line)) {
+				fenced = !fenced;
+				return line;
+			}
+
+			if (fenced) {
+				return line;
+			}
+
+			return line
+				.split(/(`[^`]*`)/)
+				.map((piece, index) =>
+					index % 2 === 1 ? piece : piece.replace(/\]\(([^)\s]+)\)/g, (link, target: string) => resolveLink(file, link, target)),
+				)
+				.join('');
+		})
+		.join('\n');
 }

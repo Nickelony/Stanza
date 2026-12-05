@@ -9,19 +9,25 @@ import { jsSourcePaths, pythonSourcePaths, sourcePaths } from '../build/readers/
 import { repositoryRoot } from './fixtures.ts';
 
 /** The preview images are read by the preview plugin rather than by the extraction, so `sourcePaths` does not list them. */
-const previewPaths = Object.values(previewImages).map((image) => `icon/${image.source}`);
+const previewPaths = Object.values(previewImages).map((image) => `assets/icons/${image.source}`);
 
 /** The logo of each page, which `src/icons` copies under the ID of its language. */
-const pageLogos = { csharp: 'icon/Stanza.svg', markup: 'icon/Stanza-Mu.svg', js: 'icon/Stanza-JS.svg', python: 'icon/Stanza-Py.svg' };
+const pageLogos = {
+	csharp: 'assets/icons/Stanza.svg',
+	markup: 'assets/icons/Stanza-Mu.svg',
+	js: 'assets/icons/Stanza-JS.svg',
+	python: 'assets/icons/Stanza-Py.svg',
+};
+
 const workflowPath = '.github/workflows/pages.yml';
 
-/** The lint loads JS Stanza from its build and links the packages from `js/`, so the source and the package files of `js/` count, the stylelint config's too. */
+/** The lint loads JS Stanza from its build and links the packages from `js/`, so the source and the package files of the plugin count, the stylelint config's too. */
 const lintPaths = [
-	'js/src/**',
-	'js/package.json',
-	'js/package-lock.json',
-	'js/tsconfig.json',
-	'js/tsconfig.build.json',
+	'js/eslint-plugin/src/**',
+	'js/eslint-plugin/package.json',
+	'js/eslint-plugin/package-lock.json',
+	'js/eslint-plugin/tsconfig.json',
+	'js/eslint-plugin/tsconfig.build.json',
 	'js/stylelint-config/index.mjs',
 	'js/stylelint-config/syntax.mjs',
 	'js/stylelint-config/emotion-tag.mjs',
@@ -96,8 +102,8 @@ function readTablePaths(text: string): string[] {
 	});
 }
 
-/** The files the JS reader takes from `js/src` are already named by the glob of the lint. */
-const isInLintGlob = (path: string): boolean => path.startsWith('js/src/');
+/** The files the JS reader takes from `js/eslint-plugin/src` are already named by the glob of the lint. */
+const isInLintGlob = (path: string): boolean => path.startsWith('js/eslint-plugin/src/');
 
 const sourceFiles = [
 	...Object.values(sourcePaths),
@@ -109,7 +115,11 @@ const sourceFiles = [
 
 describe('the Pages workflow', () => {
 	const filters = readPathFilters(read(workflowPath));
-	const expected = ['site/**', ...sourceFiles.filter((path) => !isInLintGlob(path)).map(asWorkflowPath), ...lintPaths, workflowPath].sort();
+
+	// The config of stylelint-config-stanza is read by the build and loaded by the lint, and the workflow names it once.
+	const expected = [
+		...new Set(['site/**', ...sourceFiles.filter((path) => !isInLintGlob(path)).map(asWorkflowPath), ...lintPaths, workflowPath]),
+	].sort();
 
 	it.each(['push', 'pull_request'])('filters a %s on the files the site reads and lints with, its own folder and the workflow itself', (event) => {
 		expect(filters.get(event)?.toSorted()).toEqual(expected);

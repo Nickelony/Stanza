@@ -17,6 +17,7 @@ import {
 import type { GuideLevel } from './levels.ts';
 import { markOpposites, parseTightPairs } from './references.ts';
 import { byKey, ExtractionError, jsSourcePaths, normalize, readFiles, readOne, type SourceFile } from './source.ts';
+import { extractStylelint } from './stylelint.ts';
 
 export interface JsSources {
 	rules: SourceFile[];
@@ -25,10 +26,14 @@ export interface JsSources {
 	presets: SourceFile;
 	ruleMap: SourceFile;
 	environment: SourceFile;
+
+	/** The pages of the core rules of Stylelint that `stylelint-config-stanza` sets, and the config that sets them. */
+	stylelintRules: SourceFile[];
+	stylelintConfig: SourceFile;
 }
 
 const flavor: GuideFlavor = {
-	dir: 'js',
+	rules: jsSourcePaths.rules,
 	comment: '//',
 	heading: /^# (?<id>[a-z]+(?:-[a-z]+)*)$/,
 	shipsOn: () => false,
@@ -347,7 +352,7 @@ function checkPairs(file: string, pairs: RulePair[], rules: Rule<SourceSnippet>[
 /** Reads the rule pages, the readme and the code of JS Stanza into the catalog the page shows. */
 export function extractJavascript(sources: JsSources): SourceCatalog {
 	const pages = sources.rules.map((source) => parseGuideRule(source.file, source.text, flavor));
-	const rules = joinRules(sources.readme.file, parseGuideReadme(sources.readme.file, sources.readme.text), pages, flavor);
+	const rules = joinRules(sources.readme.file, parseGuideReadme(sources.readme.file, sources.readme.text, flavor.rules), pages, flavor);
 	const presets = parsePresets(sources.presets.file, sources.presets.text);
 	const code = new Map(sources.ruleCode.map((source) => [(source.file.split('/').pop() ?? '').replace(/\.ts$/, ''), source]));
 	const options: Option<SourceSnippet>[] = [];
@@ -388,7 +393,15 @@ export function extractJavascript(sources: JsSources): SourceCatalog {
 	checkPairs(sources.ruleMap.file, pairs, rules, code);
 	markOpposites(rules, pairs);
 
-	return { ...assembleGuideCatalog(rules, options.sort(byKeyThenScope), pages), pairs };
+	// The rules of the Stylelint config follow the levels of JS Stanza, and a name of both would select two rules.
+	const css = extractStylelint(sources.stylelintRules, sources.stylelintConfig);
+	const shared = css.find((rule) => rules.some((candidate) => candidate.id === rule.id));
+
+	if (shared !== undefined) {
+		throw new ExtractionError(sources.stylelintConfig.file, `${shared.id} is the name of a rule of JS Stanza too`);
+	}
+
+	return { ...assembleGuideCatalog([...rules, ...css], options.sort(byKeyThenScope), pages), pairs };
 }
 
 /** Reads the files of JS Stanza under a repository root. */
@@ -400,5 +413,7 @@ export function readJavascript(root: string): JsSources {
 		presets: readOne(root, jsSourcePaths.presets),
 		ruleMap: readOne(root, jsSourcePaths.ruleMap),
 		environment: readOne(root, jsSourcePaths.environment),
+		stylelintRules: readFiles(root, jsSourcePaths.stylelintRules, /^[a-z-]+\.md$/, 'Stylelint rule'),
+		stylelintConfig: readOne(root, jsSourcePaths.stylelintConfig),
 	};
 }

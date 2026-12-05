@@ -2,85 +2,89 @@ name: Pages
 
 # The configurator is built from the files that site/README.md lists, which the paths below name,
 # so a change to one of them rebuilds it, and a page the site cannot parse fails the pull request.
-# Its lint loads JS Stanza, which is built from js/src, and extends the stylelint config of js/stylelint-config,
-# so those files and the packages of js/ are named too.
+# Its lint loads JS Stanza, which is built from js/eslint-plugin/src, and extends the stylelint config of js/stylelint-config,
+# so those files and the packages of both are named too.
 on:
   push:
     branches: [main]
     paths:
       - 'site/**'
-      - 'docs/rules/**'
-      - 'docs/options/**'
-      - 'docs/Markup-behavior.md'
-      - 'docs/Which-rule-owns-which-gap.md'
-      - 'docs/Working-with-formatters.md'
-      - 'src/Nickelony.Stanza.Analyzers/README.md'
-      - 'src/Nickelony.Stanza.Analyzers.Package/levels.txt'
-      - 'src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs'
-      - 'js/docs/rules/**'
-      - 'js/README.md'
-      - 'js/docs/Rule-map.md'
-      - 'js/src/**'
-      - 'js/package.json'
-      - 'js/package-lock.json'
-      - 'js/tsconfig.json'
-      - 'js/tsconfig.build.json'
+      - 'docs/csharp/rules/**'
+      - 'docs/csharp/options/**'
+      - 'docs/csharp/Which-rule-owns-which-gap.md'
+      - 'docs/csharp/Working-with-formatters.md'
+      - 'docs/markup/rules/**'
+      - 'docs/markup/Markup-behavior.md'
+      - 'dotnet/src/Nickelony.Stanza.Analyzers/README.md'
+      - 'dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt'
+      - 'dotnet/src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs'
+      - 'docs/js/rules/**'
+      - 'js/eslint-plugin/README.md'
+      - 'js/eslint-plugin/docs/Rule-map.md'
+      - 'js/eslint-plugin/src/**'
+      - 'js/eslint-plugin/package.json'
+      - 'js/eslint-plugin/package-lock.json'
+      - 'js/eslint-plugin/tsconfig.json'
+      - 'js/eslint-plugin/tsconfig.build.json'
+      - 'docs/js/stylelint/rules/**'
       - 'js/stylelint-config/index.mjs'
       - 'js/stylelint-config/syntax.mjs'
       - 'js/stylelint-config/emotion-tag.mjs'
       - 'js/stylelint-config/package.json'
       - 'js/stylelint-config/package-lock.json'
-      - 'py/docs/rules/**'
+      - 'docs/python/rules/**'
       - 'py/README.md'
-      - 'py/docs/Configuration.md'
+      - 'docs/python/Configuration.md'
       - 'py/docs/Rule-map.md'
       - 'py/metadata.json'
-      - 'icon/Stanza.png'
-      - 'icon/Stanza-Mu.png'
-      - 'icon/Stanza-JS.png'
-      - 'icon/Stanza-Py.png'
-      - 'icon/Stanza.svg'
-      - 'icon/Stanza-Mu.svg'
-      - 'icon/Stanza-JS.svg'
-      - 'icon/Stanza-Py.svg'
+      - 'assets/icons/Stanza.png'
+      - 'assets/icons/Stanza-Mu.png'
+      - 'assets/icons/Stanza-JS.png'
+      - 'assets/icons/Stanza-Py.png'
+      - 'assets/icons/Stanza.svg'
+      - 'assets/icons/Stanza-Mu.svg'
+      - 'assets/icons/Stanza-JS.svg'
+      - 'assets/icons/Stanza-Py.svg'
       - '.github/workflows/pages.yml'
   pull_request:
     paths:
       - 'site/**'
-      - 'docs/rules/**'
-      - 'docs/options/**'
-      - 'docs/Markup-behavior.md'
-      - 'docs/Which-rule-owns-which-gap.md'
-      - 'docs/Working-with-formatters.md'
-      - 'src/Nickelony.Stanza.Analyzers/README.md'
-      - 'src/Nickelony.Stanza.Analyzers.Package/levels.txt'
-      - 'src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs'
-      - 'js/docs/rules/**'
-      - 'js/README.md'
-      - 'js/docs/Rule-map.md'
-      - 'js/src/**'
-      - 'js/package.json'
-      - 'js/package-lock.json'
-      - 'js/tsconfig.json'
-      - 'js/tsconfig.build.json'
+      - 'docs/csharp/rules/**'
+      - 'docs/csharp/options/**'
+      - 'docs/csharp/Which-rule-owns-which-gap.md'
+      - 'docs/csharp/Working-with-formatters.md'
+      - 'docs/markup/rules/**'
+      - 'docs/markup/Markup-behavior.md'
+      - 'dotnet/src/Nickelony.Stanza.Analyzers/README.md'
+      - 'dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt'
+      - 'dotnet/src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs'
+      - 'docs/js/rules/**'
+      - 'js/eslint-plugin/README.md'
+      - 'js/eslint-plugin/docs/Rule-map.md'
+      - 'js/eslint-plugin/src/**'
+      - 'js/eslint-plugin/package.json'
+      - 'js/eslint-plugin/package-lock.json'
+      - 'js/eslint-plugin/tsconfig.json'
+      - 'js/eslint-plugin/tsconfig.build.json'
+      - 'docs/js/stylelint/rules/**'
       - 'js/stylelint-config/index.mjs'
       - 'js/stylelint-config/syntax.mjs'
       - 'js/stylelint-config/emotion-tag.mjs'
       - 'js/stylelint-config/package.json'
       - 'js/stylelint-config/package-lock.json'
-      - 'py/docs/rules/**'
+      - 'docs/python/rules/**'
       - 'py/README.md'
-      - 'py/docs/Configuration.md'
+      - 'docs/python/Configuration.md'
       - 'py/docs/Rule-map.md'
       - 'py/metadata.json'
-      - 'icon/Stanza.png'
-      - 'icon/Stanza-Mu.png'
-      - 'icon/Stanza-JS.png'
-      - 'icon/Stanza-Py.png'
-      - 'icon/Stanza.svg'
-      - 'icon/Stanza-Mu.svg'
-      - 'icon/Stanza-JS.svg'
-      - 'icon/Stanza-Py.svg'
+      - 'assets/icons/Stanza.png'
+      - 'assets/icons/Stanza-Mu.png'
+      - 'assets/icons/Stanza-JS.png'
+      - 'assets/icons/Stanza-Py.png'
+      - 'assets/icons/Stanza.svg'
+      - 'assets/icons/Stanza-Mu.svg'
+      - 'assets/icons/Stanza-JS.svg'
+      - 'assets/icons/Stanza-Py.svg'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -117,19 +121,19 @@ jobs:
           cache: npm
           cache-dependency-path: |
             site/package-lock.json
-            js/package-lock.json
+            js/eslint-plugin/package-lock.json
             js/stylelint-config/package-lock.json
 
-      # The lint loads JS Stanza from its build, and the site links the package from js/.
+      # The lint loads JS Stanza from its build, and the site links the package from js/eslint-plugin.
       - name: Install the packages of JS Stanza
-        working-directory: js
+        working-directory: js/eslint-plugin
         run: npm ci
 
       - name: Build JS Stanza
-        working-directory: js
+        working-directory: js/eslint-plugin
         run: npm run build
 
-      # The stylesheet lint extends the stylelint config, which the site links from js/ and which reads its own packages.
+      # The stylesheet lint extends the stylelint config, which the site links from js/stylelint-config and which reads its own packages.
       - name: Install the packages of the stylelint config
         working-directory: js/stylelint-config
         run: npm ci

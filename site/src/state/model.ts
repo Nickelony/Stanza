@@ -10,7 +10,8 @@ export type RuleSetting = Severity | 'default';
 /**
  * The first level that enables a rule, `opt-in` for a rule that no level enables, or `no-level` for a markup rule,
  * which no level holds and which only its own severity line enables.
- * `always` marks a configuration check, which sits outside the levels and reports at its own tier in each of them.
+ * `always` marks a rule that sits outside the levels and reports at its own tier in each of them:
+ * a configuration check of C#, or a core rule of Stylelint that `stylelint-config-stanza` sets and the JS page lists.
  */
 export type RuleLevel = 'minimal' | 'moderate' | 'strong' | 'opt-in' | 'no-level' | 'always';
 
@@ -79,6 +80,12 @@ export interface CSharpRule {
 	undoneByCSharpier: boolean;
 }
 
+/** What a core rule of Stylelint has that a rule of JS Stanza lacks: the value `stylelint-config-stanza` gives it. */
+export interface StylelintRule {
+	/** The entry of the rule in `js/stylelint-config/index.mjs`, written as its page writes it: `'<rule>': ['<primary>', { <key>: [...] }]`. */
+	entry: string;
+}
+
 export interface Rule<S> {
 	id: string;
 	title: string;
@@ -95,11 +102,14 @@ export interface Rule<S> {
 	/** Whether the rule ships on, so the analyzer reports it with no property and no `.editorconfig` line; the level table agrees with the tier line. */
 	onByDefault: boolean;
 
-	/** The first level that enables the rule, from the level table; `no-level` for a markup rule and `always` for a configuration check, which the level table does not list. */
+	/** The first level that enables the rule, from the level table; `no-level` for a markup rule and `always` for a configuration check or a core rule of Stylelint, which the level table does not list. */
 	level: RuleLevel;
 
 	/** The facts only the C# and Markup pages hold; absent for a rule of another language. */
 	csharp?: CSharpRule;
+
+	/** The facts of a core rule of Stylelint, which the JS page lists apart from the rules of JS Stanza; absent for any other rule. */
+	stylelint?: StylelintRule;
 
 	/** The tier line of the page, as written. */
 	tierText: string;
@@ -113,7 +123,7 @@ export interface Rule<S> {
 	/** The other half of a catalogued pair; native preset replacement is a separate policy. */
 	opposite?: string;
 
-	/** Where the full page of the rule lives: the wiki for C#, GitHub for the other languages. */
+	/** Where the full page of the rule lives: its Markdown file on GitHub. */
 	pageUrl: string;
 }
 
@@ -244,6 +254,9 @@ export interface Catalog<S> {
 export function optionId(option: { key: string; scope?: string }): string {
 	return option.scope === undefined ? option.key : `${option.scope}.${option.key}`;
 }
+
+/** Whether the rule is a core rule of Stylelint that `stylelint-config-stanza` sets, which no level holds and `stylelint.config.mjs` writes. */
+export const isStylelintRule = (rule: { stylelint?: StylelintRule }): boolean => rule.stylelint !== undefined;
 
 /** Who reads a key; a key without C# facts is the analyzer's alone. */
 export function audienceOf(option: { csharp?: Pick<CSharpOption, 'audience'> }): Audience {

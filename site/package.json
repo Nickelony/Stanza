@@ -23,7 +23,7 @@
 		"@ianvs/prettier-plugin-sort-imports": "^4.7.1",
 		"@testing-library/preact": "^3.2.6",
 		"@types/node": "^24.19.2",
-		"eslint-plugin-stanza": "file:../js",
+		"eslint-plugin-stanza": "file:../js/eslint-plugin",
 		"happy-dom": "^21.0.4",
 		"oxlint": "^1.90.0",
 		"prettier": "^3.9.10",

@@ -1,32 +1,19 @@
-# <img width="32" height="32" alt="Stanza" src="https://github.com/user-attachments/assets/f7516968-7215-490b-b715-528c46e00a82" /> Stanza
+<p>
+  <img src="assets/icons/Stanza.svg" width="64" height="64" alt="C#" />
+  <img src="assets/icons/Stanza-Mu.svg" width="64" height="64" alt="Markup" />
+  <img src="assets/icons/Stanza-JS.svg" width="64" height="64" alt="JS" />
+  <img src="assets/icons/Stanza-Py.svg" width="64" height="64" alt="Python" />
+</p>
+
+# Stanza
 
 *Where code becomes poetry.*
 
-Stanza lays out the blank lines of source files, and each product below sets the [stanzas](https://github.com/Nickelony/Stanza/wiki/Terms) of one kind of file apart:
+Stanza lays out the blank lines of source files, and each product below sets the [stanzas](docs/Terms.md) of one kind of file apart.
 
-- [C# analyzers](#analyzers) are Roslyn analyzers and code fixes for the line layout of C# source.
-- [Markup](#markup) is the command line tool `stanza-markup`, for the markup files analyzers cannot see.
-- [JavaScript and TypeScript](#javascript-and-typescript) has an ESLint plugin and a Stylelint config.
-- [Python](#python) has a command line tool and a flake8 plugin.
+## What it does
 
-## Analyzers
-
-```text
-dotnet add src/MyApp package Nickelony.Stanza.Analyzers
-dotnet format analyzers --severity info
-```
-
-Run both commands from the solution root, with the project's directory in place of the example `src/MyApp`.
-The second command applies the fixes of every analyzer in the solution, the suggestions included.
-The analyzer package is a development dependency:
-it ships analyzers and code fixes and adds nothing to the consuming project's output.
-
-A fresh install enables the default level of rules as suggestions:
-the IDE shows them and `dotnet format` fixes them, but a build reports nothing, so no build breaks.
-Once the fixes have run, the `warning` severity makes a build enforce the level.
-The [presets page](https://github.com/Nickelony/Stanza/wiki/Presets) names the default level and shows the MSBuild properties that pick the level, the formatter and the severity.
-
-The fixes add or remove blank lines between neighboring units, as [`ZA0004`](https://github.com/Nickelony/Stanza/wiki/ZA0004-Separate-invocation-runs) does here:
+The fixes add or remove blank lines between neighboring units, as the C# rule [`ZA0004`](https://nickelony.github.io/Stanza/#sel=ZA0004) does here:
 
 ```csharp
 // Before
@@ -44,60 +31,23 @@ logger.LogInformation("Starting the host.");
 return options;
 ```
 
-The analyzer reads C# source, and its [readme](https://github.com/Nickelony/Stanza/blob/main/src/Nickelony.Stanza.Analyzers/README.md#installation) states the Roslyn version it needs.
-That readme has the rule table, the level of each rule and the configuration keys,
-and the [rule configurator](https://nickelony.github.io/Stanza/) writes the `.editorconfig` for the severities and values you pick.
-Markup inside a C# raw string literal follows the [Markup](#markup) section.
+## Products
 
-### Formatter order
+The JS and Python packages are not published yet.
 
-```text
-dotnet tool install --global Nickelony.Stanza.Format
-stanza-format --all
-```
-
-The tool [`stanza-format`](https://github.com/Nickelony/Stanza/blob/main/src/Nickelony.Stanza.Format/README.md) runs `dotnet format`, CSharpier and `stanza-markup` in the order the rules need,
-so no tool undoes the lines another one wrote.
-`--all` formats the whole solution, and without it a run formats the files git reports as changed.
-`--include src/App` keeps either run to a file or a directory.
-`stanza-format --check` writes nothing and fails a run that would change a file, so CI can run it.
-
-## Markup
-
-```text
-dotnet tool install --global Nickelony.Stanza.Markup
-stanza-markup check . --strict
-```
-
-The separate tool [`stanza-markup`](https://github.com/Nickelony/Stanza/blob/main/src/Nickelony.Stanza.Markup/README.md) applies the gap rules to markup files.
-It lays out each file under a [profile](https://github.com/Nickelony/Stanza/wiki/Markup-behavior#profiles) such as `xml`, `msbuild`, `slnx` or `xaml`,
-and reads its `stanza_markup_*` keys and the severity of each markup rule from `.editorconfig`.
-The [Markup](https://github.com/Nickelony/Stanza/wiki/Markup) page opens the behavior, configuration and command reference pages.
-
-The C# analyzers share the markup rules but by default read only the literals that a C# file marks as XML;
-[Markup behavior](https://github.com/Nickelony/Stanza/wiki/Markup-behavior#what-it-changes) says how the two differ.
-
-## JavaScript and TypeScript
-
-The same gap rules lay out JavaScript and TypeScript.
-None of these packages is published yet:
-
-- [JS Stanza](https://github.com/Nickelony/Stanza/blob/main/js/README.md) is an ESLint plugin for JavaScript and TypeScript.
-- [Stylelint config Stanza](https://github.com/Nickelony/Stanza/blob/main/js/stylelint-config/README.md) lays out the blank lines of CSS, SCSS and Emotion templates.
-
-## Python
-
-[Python Stanza](https://github.com/Nickelony/Stanza/blob/main/py/README.md) is a command line tool and a flake8 plugin for Python.
-It lays out the blank lines with the same gap rules and names the arguments of calls.
-The package is not published yet.
-
-## Building
-
-[CONTRIBUTING.md](https://github.com/Nickelony/Stanza/blob/main/CONTRIBUTING.md) has the build, test and formatting steps.
+| | Product | Install | Docs | Configurator |
+| - | ------- | ------- | ---- | ------------ |
+| <img src="assets/icons/Stanza.svg" width="24" height="24" alt="" /> | [C# analyzers](dotnet/src/Nickelony.Stanza.Analyzers/README.md), `Nickelony.Stanza.Analyzers` | `dotnet add package Nickelony.Stanza.Analyzers` | [`docs/csharp`](docs/csharp) | [C# page](https://nickelony.github.io/Stanza/) |
+| <img src="assets/icons/Stanza.svg" width="24" height="24" alt="" /> | [`stanza-format`](dotnet/src/Nickelony.Stanza.Format/README.md), `Nickelony.Stanza.Format` | `dotnet tool install --global Nickelony.Stanza.Format` | [`docs/csharp`](docs/csharp) | [C# page](https://nickelony.github.io/Stanza/) |
+| <img src="assets/icons/Stanza-Mu.svg" width="24" height="24" alt="" /> | [`stanza-markup`](dotnet/src/Nickelony.Stanza.Markup/README.md), `Nickelony.Stanza.Markup` | `dotnet tool install --global Nickelony.Stanza.Markup` | [`docs/markup`](docs/markup) | [Markup page](https://nickelony.github.io/Stanza/markup/) |
+| <img src="assets/icons/Stanza-JS.svg" width="24" height="24" alt="" /> | [JS Stanza](js/eslint-plugin/README.md), `eslint-plugin-stanza` | [Built from a checkout](js/eslint-plugin/README.md#install) | [`docs/js`](docs/js) | [JS/TS page](https://nickelony.github.io/Stanza/js/) |
+| <img src="assets/icons/Stanza-JS.svg" width="24" height="24" alt="" /> | [Stylelint config Stanza](js/stylelint-config/README.md), `stylelint-config-stanza` | [Packed from a checkout](js/stylelint-config/README.md#install) | [`docs/js/stylelint`](docs/js/stylelint) | [JS/TS page](https://nickelony.github.io/Stanza/js/) |
+| <img src="assets/icons/Stanza-Py.svg" width="24" height="24" alt="" /> | [Python Stanza](py/README.md), `nickelony-stanza` | `pip install "nickelony-stanza @ git+https://github.com/Nickelony/Stanza.git#subdirectory=py"` | [`docs/python`](docs/python) | [Python page](https://nickelony.github.io/Stanza/py/) |
 
 ## See also
 
-- [Documentation wiki](https://github.com/Nickelony/Stanza/wiki) holds the guides and the reference pages.
-- [Changelog](https://github.com/Nickelony/Stanza/blob/main/CHANGELOG.md)
-- [Security policy](https://github.com/Nickelony/Stanza/blob/main/SECURITY.md)
-- [License](https://github.com/Nickelony/Stanza/blob/main/LICENSE)
+- [Documentation index](docs/README.md) lists the guides of each product.
+- [CONTRIBUTING.md](CONTRIBUTING.md) has the build, test and formatting steps.
+- [Changelog](CHANGELOG.md) records each change a user can see.
+- [Security policy](SECURITY.md) says how to report a vulnerability.
+- [License](LICENSE) gives the MIT terms that every package ships under.

@@ -3,7 +3,7 @@ description: Installs the .NET SDKs the repository builds with, caches the NuGet
 
 inputs:
   test-runtime:
-    description: Whether to install the .NET 8 SDK, whose runtime the tests run on, beside the SDK that global.json names.
+    description: Whether to install the .NET 8 SDK, whose runtime the tests run on, beside the SDK that dotnet/global.json names.
     default: 'true'
   cache:
     description: Whether to cache the NuGet packages between runs; a release restores them fresh.
@@ -12,21 +12,23 @@ inputs:
 runs:
   using: composite
   steps:
-    # global.json names the SDK with `latestPatch`, so CI builds with the band a contributor builds with.
+    # dotnet/global.json names the SDK with `latestPatch`, so CI builds with the band a contributor builds with.
     - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
       with:
-        global-json-file: global.json
+        global-json-file: dotnet/global.json
         dotnet-version: ${{ inputs.test-runtime == 'true' && '8.0.x' || '' }}
         cache: ${{ inputs.cache }}
         cache-dependency-path: |
-          Directory.Packages.props
-          Directory.Build.*
-          NuGet.Config
-          **/*.csproj
-          global.json
-          .config/dotnet-tools.json
+          dotnet/Directory.Packages.props
+          dotnet/Directory.Build.*
+          dotnet/NuGet.Config
+          dotnet/**/*.csproj
+          dotnet/global.json
+          dotnet/.config/dotnet-tools.json
 
     # Each job that sets up .NET restores the tools, so a test or a script that runs one finds it on a fresh runner.
+    # The manifest is dotnet/.config/dotnet-tools.json, which a tool command finds from dotnet/ and below.
     - name: Restore the pinned tools
       shell: pwsh
+      working-directory: dotnet
       run: dotnet tool restore

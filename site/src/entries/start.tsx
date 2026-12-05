@@ -1,11 +1,10 @@
 import { render } from 'preact';
 
-import { decodeHash } from '../address/hash.ts';
+import { openingState } from '../address/hash.ts';
 import { App } from '../components/app/app.tsx';
 import type { Language } from '../languages/language.ts';
 import type { SiteCatalog } from '../state/model.ts';
 import { PageProvider } from '../state/page-context.tsx';
-import { firstSelection } from '../state/selection.ts';
 import { createStore } from '../state/store.ts';
 import { addressHash } from '../util/address-hash.ts';
 
@@ -24,15 +23,7 @@ export function startPage(language: Language, catalog: SiteCatalog, tokenCss: st
 	style.textContent = tokenCss;
 	document.head.append(style);
 
-	const fromHash = decodeHash(catalog, addressHash(), language);
-
-	const store = createStore({
-		config: fromHash.config,
-		selection: fromHash.selection ?? firstSelection(catalog, 'rule'),
-		query: '',
-		changedOnly: false,
-		variant: 0,
-	});
+	const store = createStore(openingState(catalog, addressHash(), language));
 
 	render(
 		<PageProvider page={{ language, catalog, store }}>

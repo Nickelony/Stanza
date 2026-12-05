@@ -3,11 +3,10 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { resolveLinks } from '../../../build/readers/guides.ts';
 import { extractJavascript, readJavascript } from '../../../build/readers/javascript.ts';
-import { jsSourcePaths, pythonSourcePaths } from '../../../build/readers/source.ts';
+import { jsSourcePaths, pythonSourcePaths, resolveLinks } from '../../../build/readers/source.ts';
 import { blobUrl } from '../../../src/address/links.ts';
-import { optionId } from '../../../src/state/model.ts';
+import { isStylelintRule, optionId } from '../../../src/state/model.ts';
 import { expandHtml } from '../../../src/util/compact.ts';
 import type { MetadataJson } from '../../fixtures.ts';
 import { failsOnJavascript, failsOnPython, failsOnPythonMetadata, realJavascript, realPython, repositoryRoot } from '../../fixtures.ts';
@@ -18,10 +17,12 @@ const pagesIn = (directory: string): string[] =>
 		.map((name) => name.replace(/\.md$/, ''));
 
 describe('the catalog of JS Stanza', () => {
-	it('holds a rule for every page, each with an example', () => {
-		expect(realJavascript.rules.map((rule) => rule.id).toSorted()).toEqual(pagesIn(jsSourcePaths.rules).toSorted());
+	const jsRules = realJavascript.rules.filter((rule) => !isStylelintRule(rule));
 
-		for (const rule of realJavascript.rules) {
+	it('holds a rule for every page, each with an example', () => {
+		expect(jsRules.map((rule) => rule.id).toSorted()).toEqual(pagesIn(jsSourcePaths.rules).toSorted());
+
+		for (const rule of jsRules) {
 			expect(rule.examples.length, rule.id).toBeGreaterThan(0);
 
 			expect(
@@ -30,7 +31,7 @@ describe('the catalog of JS Stanza', () => {
 			).toBe(true);
 
 			expect(rule.tierText, rule.id).toBe(`Level: ${rule.level}`);
-			expect(rule.pageUrl, rule.id).toBe(`https://github.com/Nickelony/Stanza/blob/main/js/docs/rules/${rule.id}.md`);
+			expect(rule.pageUrl, rule.id).toBe(`https://github.com/Nickelony/Stanza/blob/main/docs/js/rules/${rule.id}.md`);
 		}
 	});
 
@@ -41,8 +42,8 @@ describe('the catalog of JS Stanza', () => {
 		}
 	});
 
-	it('groups the rules by level, from the readme', () => {
-		expect(realJavascript.groups).toEqual(['Minimal', 'Moderate', 'Strong', 'Opt-in']);
+	it('groups the rules by level, from the readme, and the core rules of Stylelint after them', () => {
+		expect(realJavascript.groups).toEqual(['Minimal', 'Moderate', 'Strong', 'Opt-in', 'CSS (Stylelint config)']);
 		expect(realJavascript.rules.find((rule) => rule.id === 'separate-await-runs')).toMatchObject({ level: 'strong', group: 'Strong', title: '' });
 	});
 
@@ -150,7 +151,7 @@ describe('the catalog of JS Stanza', () => {
 					"'separate-import-groups': ['error', { typeImports: true }],\n\t\t'separate-await-runs': 'error',",
 				),
 
-			/js\/src\/presets\.ts: line \d+: the entry \['error', \{ typeImports: true \}\] of separate-import-groups is not 'error'/,
+			/js\/eslint-plugin\/src\/presets\.ts: line \d+: the entry \['error', \{ typeImports: true \}\] of separate-import-groups is not 'error'/,
 		);
 	});
 
@@ -184,7 +185,7 @@ describe('the catalog of JS Stanza', () => {
 
 		for (const option of same) {
 			expect(option).toMatchObject({ kind: 'enum', defaultValue: 'true', global: false, rules: [option.scope] });
-			expect(option.pageUrl).toBe(`https://github.com/Nickelony/Stanza/blob/main/js/docs/rules/${option.scope}.md#options`);
+			expect(option.pageUrl).toBe(`https://github.com/Nickelony/Stanza/blob/main/docs/js/rules/${option.scope}.md#options`);
 		}
 
 		expect(new Set(realJavascript.options.map(optionId)).size).toBe(realJavascript.options.length);
@@ -198,11 +199,11 @@ describe('the catalog of JS Stanza', () => {
 				.join(' ');
 
 		expect(htmlOf('separate-test-blocks')).toContain(
-			'<a href="https://github.com/Nickelony/Stanza/blob/main/js/docs/rules/separate-multi-line-constructs.md" target="_blank" rel="noopener" data-select="separate-multi-line-constructs">',
+			'<a href="https://github.com/Nickelony/Stanza/blob/main/docs/js/rules/separate-multi-line-constructs.md" target="_blank" rel="noopener" data-select="separate-multi-line-constructs">',
 		);
 
 		expect(htmlOf('separate-multi-line-constructs')).toContain(
-			'<a href="https://github.com/Nickelony/Stanza/blob/main/js/docs/Quirks.md#gaps-no-rule-owns" target="_blank" rel="noopener">quirks</a>',
+			'<a href="https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/docs/Quirks.md#gaps-no-rule-owns" target="_blank" rel="noopener">quirks</a>',
 		);
 	});
 
@@ -261,7 +262,7 @@ describe('the catalog of JS Stanza', () => {
 		failsOnJavascript(
 			'ruleMap',
 			(text) => text.replace(row, row.replace('`separate-multi-line-switch-cases`', '`separate-multi-line-switch`')),
-			/Rule-map\.md: the pair table lists separate-multi-line-switch, which has no page under js\/docs\/rules/,
+			/Rule-map\.md: the pair table lists separate-multi-line-switch, which has no page under docs\/js\/rules/,
 		);
 
 		failsOnJavascript(
@@ -287,19 +288,19 @@ describe('the catalog of JS Stanza', () => {
 		failsOnJavascript(
 			'readme',
 			(text) => text.replace('separate-await-runs.md) | strong', 'separate-await-runs.md) | moderate'),
-			/js\/README\.md: .*separate-await-runs/,
+			/js\/eslint-plugin\/README\.md: .*separate-await-runs/,
 		);
 
 		failsOnJavascript(
 			'readme',
-			(text) => text.replace(`(${blobUrl}/js/docs/rules/separate-await-runs.md)`, '(docs/rules/separate-await-runs.md)'),
-			/js\/README\.md: the rule row .*separate-await-runs.* does not start with a link to https:\/\/github\.com\/.*\/js\/docs\/rules\/<page>\.md/,
+			(text) => text.replace(`(${blobUrl}/docs/js/rules/separate-await-runs.md)`, '(docs/rules/separate-await-runs.md)'),
+			/js\/eslint-plugin\/README\.md: the rule row .*separate-await-runs.* does not start with a link to https:\/\/github\.com\/.*\/docs\/js\/rules\/<page>\.md/,
 		);
 
 		failsOnJavascript(
 			'presets',
 			(text) => text.replace("\t\t'separate-await-runs': 'error',\n", ''),
-			/js\/src\/presets\.ts: separate-await-runs is in no preset/,
+			/js\/eslint-plugin\/src\/presets\.ts: separate-await-runs is in no preset/,
 		);
 
 		failsOnJavascript(
@@ -308,31 +309,31 @@ describe('the catalog of JS Stanza', () => {
 			(text) =>
 				text.replace("\t\t'gather-loose-members': 'error',\n", "\t\t'gather-loose-members': 'error',\n\t\t'keep-member-runs-together': 'error',\n"),
 
-			/js\/src\/presets\.ts: keep-member-runs-together is an opt-in rule, but the strong preset holds it/,
+			/js\/eslint-plugin\/src\/presets\.ts: keep-member-runs-together is an opt-in rule, but the strong preset holds it/,
 		);
 
 		failsOnJavascript(
 			'presets',
 			(text) => text.replace("\t'keep-statement-runs-together',\n", ''),
-			/js\/src\/presets\.ts: keep-statement-runs-together is in no preset there, but its page says opt-in/,
+			/js\/eslint-plugin\/src\/presets\.ts: keep-statement-runs-together is in no preset there, but its page says opt-in/,
 		);
 
 		failsOnJavascript(
 			'presets',
 			(text) => text.replace("\t\t'gather-loose-members': 'error',\n", "\t\t'gather-loose-members': 'error',\n\t\t'no-such-rule': 'error',\n"),
-			/js\/src\/presets\.ts: no-such-rule is in the strong preset but has no page under js\/docs\/rules/,
+			/js\/eslint-plugin\/src\/presets\.ts: no-such-rule is in the strong preset but has no page under docs\/js\/rules/,
 		);
 
 		failsOnJavascript(
 			'presets',
 			(text) => text.replace("\t'keep-statement-runs-together',\n", "\t'keep-statement-runs-together',\n\t'no-such-rule',\n"),
-			/js\/src\/presets\.ts: no-such-rule is in the opt-in list but has no page under js\/docs\/rules/,
+			/js\/eslint-plugin\/src\/presets\.ts: no-such-rule is in the opt-in list but has no page under docs\/js\/rules/,
 		);
 
 		failsOnJavascript(
 			'presets',
 			(text) => text.replace('export const optInRules', 'const optInRules'),
-			/js\/src\/presets\.ts: there is no "export const optInRules/,
+			/js\/eslint-plugin\/src\/presets\.ts: there is no "export const optInRules/,
 		);
 
 		failsOnJavascript(
@@ -374,7 +375,7 @@ describe('the catalog of JS Stanza', () => {
 		failsOnJavascript(
 			'rules:separate-guard-clauses.md',
 			(text) => text.replace('**Level: strong.**', '**Level: opt-in.**'),
-			/js\/README\.md: the table gives separate-guard-clauses the level strong, but its page says opt-in/,
+			/js\/eslint-plugin\/README\.md: the table gives separate-guard-clauses the level strong, but its page says opt-in/,
 		);
 
 		failsOnJavascript(
@@ -421,6 +422,119 @@ describe('the catalog of JS Stanza', () => {
 	});
 });
 
+describe('the core rules of Stylelint on the JS page', () => {
+	const cssRules = realJavascript.rules.filter(isStylelintRule);
+	const configured = ['at-rule-empty-line-before', 'rule-empty-line-before', 'declaration-empty-line-before'];
+
+	it('holds a rule for each entry of the config, in its order, and a page for each', () => {
+		expect(cssRules.map((rule) => rule.id)).toEqual(configured);
+		expect(configured.toSorted()).toEqual(pagesIn(jsSourcePaths.stylelintRules));
+		expect(realJavascript.rules.slice(-configured.length)).toEqual(cssRules);
+	});
+
+	it('lists them under a group of their own, outside the levels, on until the visitor turns one off', () => {
+		for (const rule of cssRules) {
+			expect(rule, rule.id).toMatchObject({
+				group: 'CSS (Stylelint config)',
+				level: 'always',
+				tier: 'error',
+				onByDefault: true,
+				options: [],
+				title: '',
+			});
+
+			expect(rule.pageUrl, rule.id).toBe(`${blobUrl}/docs/js/stylelint/rules/${rule.id}.md`);
+			expect(rule.opposite, rule.id).toBeUndefined();
+		}
+	});
+
+	it('takes the entry of each rule from the config, and shows it with the examples and the options table of its page', () => {
+		const rule = cssRules.find((candidate) => candidate.id === 'rule-empty-line-before')!;
+
+		expect(rule.stylelint).toEqual({
+			entry: "'rule-empty-line-before': ['always-multi-line', { except: ['first-nested'], ignore: ['after-comment'] }]",
+		});
+
+		expect(rule.summary).toBe('Asks for a blank line above a rule that spans several lines, and for none above the first rule of a block.');
+		expect(rule.examples).toHaveLength(1);
+		expect(rule.examples[0]!.before.lang).toBe('css');
+		expect(rule.examples[0]!.before.code).toMatch(/^\.card \{\n\n\t\.title \{/);
+		expect(rule.examples[0]!.afters.map((after) => after.label)).toEqual(['']);
+		expect(rule.parts[0]).toEqual({ kind: 'p', html: expect.stringContaining("<code>'rule-empty-line-before': [") });
+
+		const table = rule.parts.find((part) => part.kind === 'table');
+
+		expect(table?.kind === 'table' && table.rows.map((row) => row[0])).toEqual([
+			'<code>always-multi-line</code>',
+			"<code>except: ['first-nested']</code>",
+			"<code>ignore: ['after-comment']</code>",
+		]);
+	});
+
+	it('fails with the file when a page and the config disagree', () => {
+		const page = 'stylelintRules:rule-empty-line-before.md';
+
+		failsOnJavascript(
+			page,
+			(text) => text.replace("ignore: ['after-comment'] }]\n```", "ignore: ['after-comment', 'first-nested'] }]\n```"),
+			/rule-empty-line-before\.md: the page sets rule-empty-line-before to .*'first-nested'\] \}\], but index\.mjs sets 'rule-empty-line-before': \['always-multi-line'/,
+		);
+
+		failsOnJavascript(
+			'stylelintConfig',
+			(text) => text.replace("'always-multi-line',", "'always',"),
+			/rule-empty-line-before\.md: the page sets rule-empty-line-before to 'rule-empty-line-before': \['always-multi-line'.*, but index\.mjs sets 'rule-empty-line-before': \['always'/,
+		);
+
+		failsOnJavascript(
+			page,
+			(text) => text.replace(/^\| `ignore: \['after-comment'\]` \|.*\n/m, ''),
+			/rule-empty-line-before\.md: the options table lists `always-multi-line`, `except: \['first-nested'\]`, but index\.mjs sets .*`ignore: \['after-comment'\]`/,
+		);
+
+		failsOnJavascript(
+			page,
+			(text) => text.replace(/```js\n[^\n]*\n```\n\n/, ''),
+			/rule-empty-line-before\.md: the first code fence is not the js fence that shows the entry of the config/,
+		);
+
+		failsOnJavascript(page, (text) => text.replace('/* After */', '/* Later */'), /rule-empty-line-before\.md/);
+	});
+
+	it('fails with the config when it sets a rule with no page, or a value the build does not read', () => {
+		failsOnJavascript(
+			'stylelintConfig',
+			(text) => text.replace('\t\t],\n\t},', "\t\t],\n\n\t\t'color-no-invalid-hex': [true],\n\t},"),
+			/index\.mjs: color-no-invalid-hex is set to a value this build does not read/,
+		);
+
+		failsOnJavascript(
+			'stylelintConfig',
+			(text) => text.replace('\t\t],\n\t},', "\t\t],\n\n\t\t'color-no-invalid-hex': ['always'],\n\t},"),
+			/js\/stylelint-config\/index\.mjs: color-no-invalid-hex is set there but has no page/,
+		);
+
+		failsOnJavascript(
+			'stylelintConfig',
+			(text) => text.replace(/\t\t'rule-empty-line-before': \[[\s\S]*?\t\t\],\n\n/, ''),
+			/rule-empty-line-before\.md: rule-empty-line-before has a page, but js\/stylelint-config\/index\.mjs does not set it/,
+		);
+
+		failsOnJavascript('stylelintConfig', (text) => text.replace('\trules: {', '\tlints: {'), /index\.mjs: there is no "rules: \{" object/);
+	});
+
+	it('fails when a core rule of Stylelint takes the name of a rule of JS Stanza, which would select two rules', () => {
+		const sources = readJavascript(repositoryRoot);
+		const page = sources.stylelintRules.find((source) => source.file.endsWith('/rule-empty-line-before.md'))!;
+
+		page.file = page.file.replace('rule-empty-line-before', 'separate-await-runs');
+		page.text = page.text.replaceAll('rule-empty-line-before', 'separate-await-runs');
+		sources.stylelintConfig.text = sources.stylelintConfig.text.replace("'rule-empty-line-before'", "'separate-await-runs'");
+
+		expect(() => extractJavascript(sources)).toThrowError(/index\.mjs: separate-await-runs is the name of a rule of JS Stanza too/);
+	});
+});
+
 /** The facts `py/metadata.json` holds for a key, which a test changes. */
 const option = (metadata: MetadataJson, key: string): Record<string, any> => metadata.options[key]!;
 
@@ -440,7 +554,7 @@ describe('the catalog of Python Stanza', () => {
 				rule.id,
 			).toBe(true);
 
-			expect(rule.pageUrl, rule.id).toMatch(/^https:\/\/github\.com\/Nickelony\/Stanza\/blob\/main\/py\/docs\/rules\/ZA3\d{3}-/);
+			expect(rule.pageUrl, rule.id).toMatch(/^https:\/\/github\.com\/Nickelony\/Stanza\/blob\/main\/docs\/python\/rules\/ZA3\d{3}-/);
 		}
 
 		expect(realPython.groups).toEqual(['Minimal', 'Moderate', 'Strong', 'Opt-in']);
@@ -610,7 +724,7 @@ describe('the catalog of Python Stanza', () => {
 		failsOnPython(
 			'configuration',
 			(text) => text.replace('| `max-loose-run-size` | `3` |', '| `max-loose-run-size` | `yes` |'),
-			/py\/docs\/Configuration\.md: the default `yes` is none of true, false, a whole number, a list of strings and a quoted word/,
+			/docs\/python\/Configuration\.md: the default `yes` is none of true, false, a whole number, a list of strings and a quoted word/,
 		);
 
 		failsOnPythonMetadata(
@@ -710,7 +824,7 @@ describe('the catalog of Python Stanza', () => {
 
 	it('fails with the file when the pair table and the metadata describe other pairs', () => {
 		const row =
-			'| [`ZA3111`](rules/ZA3111-separate-multi-line-cases.md) and [`ZA3112`](rules/ZA3112-keep-multi-line-cases-together.md) | `ZA3111` | `ZA3112` |';
+			'| [`ZA3111`](../../docs/python/rules/ZA3111-separate-multi-line-cases.md) and [`ZA3112`](../../docs/python/rules/ZA3112-keep-multi-line-cases-together.md) | `ZA3111` | `ZA3112` |';
 
 		const swapped = row.replace('| `ZA3111` | `ZA3112` |', '| `ZA3112` | `ZA3112` |');
 
@@ -795,7 +909,7 @@ describe('the catalog of Python Stanza', () => {
 		failsOnPython(
 			'configuration',
 			(text) => text.replace('The most statements', 'The __most__ statements'),
-			/py\/docs\/Configuration\.md: .*bold with underscores/,
+			/docs\/python\/Configuration\.md: .*bold with underscores/,
 		);
 	});
 
@@ -803,14 +917,14 @@ describe('the catalog of Python Stanza', () => {
 		failsOnPython(
 			'configuration',
 			(text) => text.replace('| `max-loose-run-size` | `3` |', '| `max-loose-run-size` | `3` | extra | cells |'),
-			/py\/docs\/Configuration\.md: .*another number of cells/,
+			/docs\/python\/Configuration\.md: .*another number of cells/,
 		);
 	});
 
 	it('names the page of a rule whose metadata gives it another name', () => {
 		failsOnPythonMetadata(
 			(metadata) => (rule(metadata, 'ZA3011').name = 'guard-clauses'),
-			/^py\/docs\/rules\/ZA3011-separate-guard-clauses\.md: ZA3011 is named guard-clauses/,
+			/^docs\/python\/rules\/ZA3011-separate-guard-clauses\.md: ZA3011 is named guard-clauses/,
 		);
 	});
 });
@@ -818,7 +932,7 @@ describe('the catalog of Python Stanza', () => {
 describe('a relative link of a guide page', () => {
 	it('is resolved in the text and left alone in a code fence and a code span', () => {
 		const page = [
-			'See [the quirks](../Quirks.md#gaps) and `items[i](event)`.',
+			'See [the quirks](../../../js/eslint-plugin/docs/Quirks.md#gaps) and `items[i](event)`.',
 			'',
 			'```ts',
 			'handlers[i](event);',
@@ -827,11 +941,14 @@ describe('a relative link of a guide page', () => {
 			'After [it](Other.md).',
 		].join('\n');
 
-		const lines = resolveLinks('js/docs/rules/a.md', page).split('\n');
+		const lines = resolveLinks('docs/js/rules/a.md', page).split('\n');
 
-		expect(lines[0]).toBe('See [the quirks](https://github.com/Nickelony/Stanza/blob/main/js/docs/Quirks.md#gaps) and `items[i](event)`.');
+		expect(lines[0]).toBe(
+			'See [the quirks](https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/docs/Quirks.md#gaps) and `items[i](event)`.',
+		);
+
 		expect(lines[3]).toBe('handlers[i](event);');
-		expect(lines[6]).toBe('After [it](https://github.com/Nickelony/Stanza/blob/main/js/docs/rules/Other.md).');
+		expect(lines[6]).toBe('After [it](https://github.com/Nickelony/Stanza/blob/main/docs/js/rules/Other.md).');
 	});
 
 	it('keeps a call in an example as the page writes it', () => {

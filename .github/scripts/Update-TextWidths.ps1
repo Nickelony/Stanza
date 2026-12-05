@@ -4,7 +4,7 @@
 	Writes TextWidthTable.cs, the code units that the pinned CSharpier counts as two columns.
 
 .DESCRIPTION
-	Asks CharacterSizeCalculator.CalculateWidth of the CSharpier that .config/dotnet-tools.json pins, through reflection,
+	Asks CharacterSizeCalculator.CalculateWidth of the CSharpier that dotnet/.config/dotnet-tools.json pins, through reflection,
 	for the width of every UTF-16 code unit, and writes the first and last code unit of each run of wide ones.
 	CSharpier is MIT licensed (https://github.com/belav/csharpier).
 	It counts every other code unit as one column, so the table holds nothing else.
@@ -18,13 +18,13 @@
 #>
 [CmdletBinding()]
 param(
-	[string] $Output = (Join-Path $PSScriptRoot '../../src/Nickelony.Stanza.Markup.Core/TextWidthTable.cs')
+	[string] $Output = (Join-Path $PSScriptRoot '../../dotnet/src/Nickelony.Stanza.Markup.Core/TextWidthTable.cs')
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../dotnet')).Path
 $manifest = Get-Content -LiteralPath (Join-Path $root '.config/dotnet-tools.json') -Raw | ConvertFrom-Json
 $version = $manifest.tools.csharpier.version
 

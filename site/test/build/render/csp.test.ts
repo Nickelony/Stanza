@@ -77,7 +77,7 @@ describe('the page of Markup', () => {
 		expect(page).toContain('stanza-markup');
 	});
 
-	it('links the wiki for the rule pages, as the C# page does', () => {
-		expect(page).toContain('href="https://github.com/Nickelony/Stanza/wiki"');
+	it('links the documentation index, as the C# page does', () => {
+		expect(page).toContain('href="https://github.com/Nickelony/Stanza/blob/main/docs/README.md"');
 	});
 });

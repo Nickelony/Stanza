@@ -6,7 +6,7 @@ import type { Plugin } from 'vite';
 import type { LanguageId } from '../src/languages/language.ts';
 
 /**
- * The image of each page's link preview: the logo of its product in `icon/`, published under a name that stays,
+ * The image of each page's link preview: the logo of its product in `assets/icons/`, published under a name that stays,
  * so a card a site cached still finds it after the logo changes. The C# page keeps the name the site first published.
  */
 export const previewImages: Record<LanguageId, { source: string; name: string }> = {
@@ -24,7 +24,7 @@ export function stanzaPreview(repositoryRoot: string): Plugin {
 
 		generateBundle() {
 			for (const { source, name } of Object.values(previewImages)) {
-				this.emitFile({ type: 'asset', fileName: name, source: readFileSync(join(repositoryRoot, 'icon', source)) });
+				this.emitFile({ type: 'asset', fileName: name, source: readFileSync(join(repositoryRoot, 'assets', 'icons', source)) });
 			}
 		},
 	};

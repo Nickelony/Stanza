@@ -12,7 +12,7 @@ insert_final_newline = true
 [*.cs]
 
 # A pin is a `dotnet_diagnostic.<ID>.severity` line. FormatterSettingsGuardTests requires a ZA pin in this section for each rule,
-# with `none` exactly for its `disabled` array, and the `[tests/**/*.cs]` pins match its `offInTests` array.
+# with `none` exactly for its `disabled` array, and the `[dotnet/tests/**/*.cs]` pins match its `offInTests` array.
 # A `none` rule ships off and stays off: it is the half of a pair whose other half is on, a rule that asks for a shape the tree does not write,
 # or a rule that reports so many sites that the tree is not rewritten for it, as ZA1001 does.
 # Stanza's own code is the extreme example of its rules working together, so it runs the opt-in rules ZA0055 and ZA0056 that no level enables.
@@ -287,7 +287,7 @@ dotnet_diagnostic.MSTEST0083.severity = none
 # Disabled because the fix also enables unsafe code, a change to the project's compilation options.
 dotnet_diagnostic.SYSLIB1054.severity = none
 
-# Keep this equal to the root `printWidth` in `.csharpierrc.json`.
+# Keep this equal to the root `printWidth` in `dotnet/.csharpierrc.json`.
 stanza_max_line_length = 150
 
 stanza_doc_max_line_length = 120
@@ -608,7 +608,7 @@ dotnet_naming_style.s_prefixed_camel_case.required_suffix =
 dotnet_naming_style.s_prefixed_camel_case.word_separator =
 
 # Keeps the test width aligned with CSharpier's narrower test override.
-[tests/**/*.cs]
+[dotnet/tests/**/*.cs]
 stanza_max_line_length = 100
 stanza_doc_max_line_length = 100
 

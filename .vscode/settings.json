@@ -1,3 +1,3 @@
 {
-  "dotnet.defaultSolution": "Nickelony.Stanza.slnx"
+  "dotnet.defaultSolution": "dotnet/Nickelony.Stanza.slnx"
 }

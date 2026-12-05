@@ -1,31 +1,37 @@
 export const repoUrl = 'https://github.com/Nickelony/Stanza';
-export const wikiUrl = `${repoUrl}/wiki`;
+
+/** The address the Pages workflow publishes the site at, which a diagnostic's help link opens. */
+export const siteUrl = 'https://nickelony.github.io/Stanza/';
+
+/** The address of a file of the repository on GitHub, where every page lives. */
+export const blobUrl = `${repoUrl}/blob/main`;
+
+/** The address of the directory of the pages of every product, which the catalog writes as `docsMark`. */
+const docsUrl = `${blobUrl}/docs/`;
 
 /** What every link of a page carries; the catalog leaves it out and `expandLinks` writes it back. */
 const external = ' target="_blank" rel="noopener"';
 
-/** Stands for the wiki address at the start of a link of the catalog. */
-const wikiMark = '~/';
+/** Stands for the address of the pages at the start of a link of the catalog. */
+const docsMark = '~/';
 
-/** The ID of the rule or the key of the option that the wiki page named by this path belongs to, or `undefined` for any other page. */
-function selectedId(slug: string): string | undefined {
-	return /^(ZA\d{4})-/.exec(slug)?.[1] ?? /^(stanza_[a-z0-9_]+)(?:#.*)?$/.exec(slug)?.[1];
-}
+/** The ID or name of the rule, or the key of the option, that the page at this address belongs to, or `undefined` for any other page. */
+function selectedId(url: string): string | undefined {
+	const path = url.startsWith(`${blobUrl}/`) ? url.slice(blobUrl.length + 1) : '';
 
-/** The address of a file of the repository on GitHub, where the JS and Python docs live. */
-export const blobUrl = `${repoUrl}/blob/main`;
-
-/** The ID or name of the rule that the page under `js/docs/rules` or `py/docs/rules` at this address belongs to. */
-function guideRuleId(url: string): string | undefined {
 	return (
-		new RegExp(`^${blobUrl}/js/docs/rules/([a-z-]+)\\.md(?:#.*)?$`).exec(url)?.[1] ??
-		new RegExp(`^${blobUrl}/py/docs/rules/(ZA3\\d{3})-[a-z-]+\\.md(?:#.*)?$`).exec(url)?.[1]
+		/^docs\/csharp\/rules\/(ZA\d{4})-[^/#]+\.md(?:#.*)?$/.exec(path)?.[1] ??
+		/^docs\/markup\/rules\/(ZA\d{4})-[^/#]+\.md(?:#.*)?$/.exec(path)?.[1] ??
+		/^docs\/csharp\/options\/(stanza_[a-z0-9_]+)\.md(?:#.*)?$/.exec(path)?.[1] ??
+		/^docs\/js\/rules\/([a-z-]+)\.md(?:#.*)?$/.exec(path)?.[1] ??
+		/^docs\/js\/stylelint\/rules\/([a-z-]+)\.md(?:#.*)?$/.exec(path)?.[1] ??
+		/^docs\/python\/rules\/(ZA3\d{3})-[a-z-]+\.md(?:#.*)?$/.exec(path)?.[1]
 	);
 }
 
 /** The attributes of a link in a page: it opens in a new tab, and a link to a rule or an option also selects it in place. */
 export function pageLinkAttributes(url: string): string {
-	const id = url.startsWith(`${wikiUrl}/`) ? selectedId(url.slice(wikiUrl.length + 1)) : guideRuleId(url);
+	const id = selectedId(url);
 	return `${external}${id === undefined ? '' : ` data-select="${id}"`}`;
 }
 
@@ -33,12 +39,12 @@ const fullAnchor = /<a href="([^"]*)" target="_blank" rel="noopener"(?: data-sel
 const compactAnchor = /<a href="([^"]*)">/g;
 
 /**
- * Shortens each link of a page to its address, with the wiki address replaced by a mark, because the catalog holds hundreds of them.
+ * Shortens each link of a page to its address, with the address of the pages replaced by a mark, because the catalog holds hundreds of them.
  * It fails on a link that `expandLinks` would not write back as it stood, so a link is never changed on the way.
  */
 export function compactLinks(html: string): string {
 	return html.replace(fullAnchor, (anchor, href: string) => {
-		const compact = `<a href="${href.startsWith(`${wikiUrl}/`) ? wikiMark + href.slice(wikiUrl.length + 1) : href}">`;
+		const compact = `<a href="${href.startsWith(docsUrl) ? docsMark + href.slice(docsUrl.length) : href}">`;
 
 		if (expandLinks(compact) !== anchor) {
 			throw new Error(`The link ${anchor} cannot be written in the compact form.`);
@@ -55,9 +61,7 @@ export function expandLinks(html: string): string {
 	}
 
 	return html.replace(compactAnchor, (_anchor, href: string) => {
-		const slug = href.startsWith(wikiMark) ? href.slice(wikiMark.length) : undefined;
-		const expanded = slug === undefined ? href : `${wikiUrl}/${slug}`;
-
+		const expanded = href.startsWith(docsMark) ? `${docsUrl}${href.slice(docsMark.length)}` : href;
 		return `<a href="${expanded}"${pageLinkAttributes(expanded)}>`;
 	});
 }

@@ -1,20 +1,23 @@
 name: Python
 
-# The tool is tested from py/, and its tests read the rule pages of docs/ and js/ to check the C# and JS counterparts,
+# The tool is tested from py/, and its tests read the Python pages of docs/python,
+# and the C# and JS rule pages to check the counterparts,
 # so a change to any of these directories or to this workflow runs it.
 on:
   push:
     branches: [main]
     paths:
       - 'py/**'
-      - 'docs/rules/**'
-      - 'js/docs/rules/**'
+      - 'docs/python/**'
+      - 'docs/csharp/rules/**'
+      - 'docs/js/rules/**'
       - '.github/workflows/py.yml'
   pull_request:
     paths:
       - 'py/**'
-      - 'docs/rules/**'
-      - 'js/docs/rules/**'
+      - 'docs/python/**'
+      - 'docs/csharp/rules/**'
+      - 'docs/js/rules/**'
       - '.github/workflows/py.yml'
   workflow_dispatch:
 

@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 WORKFLOW = (ROOT.parent / ".github" / "workflows" / "py.yml").read_text(encoding="utf-8").splitlines()
-EXPECTED_PATHS = ["py/**", "docs/rules/**", "js/docs/rules/**", ".github/workflows/py.yml"]
+EXPECTED_PATHS = ["py/**", "docs/python/**", "docs/csharp/rules/**", "docs/js/rules/**", ".github/workflows/py.yml"]
 
 
 def _path_filter(event: str) -> list[str]:

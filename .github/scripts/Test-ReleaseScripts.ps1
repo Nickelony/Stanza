@@ -10,7 +10,7 @@
 	It also checks the heading patterns that release.ps1, the release workflow and those scripts share.
 	It also runs release.ps1 itself in a throwaway git repository under the temp directory.
 	It runs a first release, a changelog that already holds a correctly linked section for the version, and one with a malformed section, which must leave every file byte for byte as it was.
-	It never runs wiki.ps1, and it changes nothing in this repository.
+	It changes nothing in this repository.
 	Fails with every check that did not hold, and exits non-zero.
 
 .EXAMPLE
@@ -28,7 +28,7 @@ $notesScript = Join-Path $PSScriptRoot 'Get-ChangelogNotes.ps1'
 
 . (Join-Path $PSScriptRoot 'Get-ChangelogHeadingPattern.ps1')
 . (Join-Path $PSScriptRoot 'Get-TrackingHeadingPattern.ps1')
-$releaseScript = Join-Path $PSScriptRoot '../../release.ps1'
+$releaseScript = Join-Path $PSScriptRoot '../../dotnet/release.ps1'
 $date = '2030-03-04'
 
 # release.ps1 runs a release when it is invoked, so its helpers are read from the syntax tree and defined here.
@@ -135,12 +135,12 @@ function Invoke-ReleaseScript {
 	)
 
 	$root = Join-Path $work ('repo-' + [guid]::NewGuid().ToString('N'))
-	$analyzers = Join-Path $root 'src/Nickelony.Stanza.Analyzers'
+	$analyzers = Join-Path $root 'dotnet/src/Nickelony.Stanza.Analyzers'
 	$scripts = Join-Path $root '.github/scripts'
 
 	$null = New-Item -ItemType Directory -Path $analyzers, $scripts
 
-	Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../release.ps1') -Destination $root
+	Copy-Item -LiteralPath $releaseScript -Destination (Join-Path $root 'dotnet')
 	Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' | Copy-Item -Destination $scripts
 
 	$header = "; Shipped analyzer releases`n; https://example.com/help`n"
@@ -150,7 +150,7 @@ function Invoke-ReleaseScript {
 	[System.IO.File]::WriteAllText((Join-Path $analyzers 'AnalyzerReleases.Unshipped.md'), "; Unshipped analyzer release`n`n$rows")
 	[System.IO.File]::WriteAllText((Join-Path $root 'CHANGELOG.md'), $Changelog)
 
-	$files = @('src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Shipped.md', 'src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Unshipped.md', 'CHANGELOG.md')
+	$files = @('dotnet/src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Shipped.md', 'dotnet/src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Unshipped.md', 'CHANGELOG.md')
 
 	git -C $root init -q
 	git -C $root config core.autocrlf false
@@ -167,7 +167,7 @@ function Invoke-ReleaseScript {
 	# The failure release.ps1 reports arrives on its error stream, which Windows PowerShell 5.1 raises as an error under Stop.
 	$ErrorActionPreference = 'Continue'
 
-	$null = & $shell -NoProfile -NonInteractive -File (Join-Path $root 'release.ps1') -Version $Version -Date $date 2>&1
+	$null = & $shell -NoProfile -NonInteractive -File (Join-Path $root 'dotnet/release.ps1') -Version $Version -Date $date 2>&1
 
 	$exitCode = $LASTEXITCODE
 

@@ -53,7 +53,7 @@ describe('the level table', () => {
 	});
 
 	it('gives every rule of the real pages its level, and the marks of the table', () => {
-		const text = readFileSync(join(repositoryRoot, 'src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
+		const text = readFileSync(join(repositoryRoot, 'dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
 		const rows = parseLevels('levels.txt', text);
 		const leveled = realCatalog.rules.filter((candidate) => candidate.level !== 'always');
 
@@ -65,7 +65,7 @@ describe('the level table', () => {
 	});
 
 	it('gives a markup rule no row in the table, because no level holds it', () => {
-		const text = readFileSync(join(repositoryRoot, 'src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
+		const text = readFileSync(join(repositoryRoot, 'dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
 		const rows = parseLevels('levels.txt', text);
 
 		for (const candidate of realMarkup.rules) {
@@ -75,7 +75,7 @@ describe('the level table', () => {
 	});
 
 	it('gives a configuration check no row in the table, because it is outside the levels', () => {
-		const text = readFileSync(join(repositoryRoot, 'src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
+		const text = readFileSync(join(repositoryRoot, 'dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt'), 'utf8');
 		const rows = parseLevels('levels.txt', text);
 		const checks = realCatalog.rules.filter((candidate) => candidate.level === 'always');
 
@@ -101,7 +101,7 @@ describe('the level table', () => {
 
 /** Reads the `dotnet_diagnostic` lines of a preset file the package ships, or `null` where the package adds none. */
 function presetLines(name: string): Map<string, string> | null {
-	const path = join(repositoryRoot, 'src/Nickelony.Stanza.Analyzers.Package/build/presets', `${name}.globalconfig`);
+	const path = join(repositoryRoot, 'dotnet/src/Nickelony.Stanza.Analyzers.Package/build/presets', `${name}.globalconfig`);
 
 	if (!existsSync(path)) {
 		return null;
@@ -183,7 +183,7 @@ describe('filling the form from a level', () => {
 			options: { stanza_max_line_length: '120' },
 		});
 
-		const after = withLevel(before, 'strong');
+		const after = withLevel(before, 'strong', realCatalog);
 
 		expect(after).toEqual({ ...before, level: 'strong', rules: {} });
 		expect(changedCount(realCatalog, after)).toBe(1);
@@ -288,14 +288,17 @@ describe('a rule that no level holds', () => {
 
 	it('starts on in the tool whatever level is picked, as the form drops the rules set against the old level', () => {
 		for (const level of levels) {
-			expect(levelState(unleveled, withLevel(config({ rules: { ZA2001: 'warning' } }), level)), level).toBe('suggestion');
-			expect(effectiveState(unleveled, withLevel(config({}), level)), level).toBe('suggestion');
+			expect(levelState(unleveled, withLevel(config({ rules: { ZA2001: 'warning' } }), level, realCatalog)), level).toBe('suggestion');
+			expect(effectiveState(unleveled, withLevel(config({}), level, realCatalog)), level).toBe('suggestion');
 		}
 	});
 });
 
 describe('the package properties', () => {
-	const targets = readFileSync(join(repositoryRoot, 'src/Nickelony.Stanza.Analyzers.Package/build/Nickelony.Stanza.Analyzers.targets'), 'utf8');
+	const targets = readFileSync(
+		join(repositoryRoot, 'dotnet/src/Nickelony.Stanza.Analyzers.Package/build/Nickelony.Stanza.Analyzers.targets'),
+		'utf8',
+	);
 
 	/** Reads what the targets file accepts for a property from the `STANZA001` check on it. */
 	const accepted = (property: string): string[] => {

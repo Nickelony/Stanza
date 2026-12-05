@@ -2,7 +2,7 @@ import { usePage } from '../../../hooks/use-page.ts';
 import { followLink } from '../../../state/follow-link.ts';
 import { selectionOf } from '../../../state/selection.ts';
 
-/** A link inside a page to another rule or option selects it here instead of leaving for the wiki. */
+/** A link inside a page to another rule or option selects it here instead of leaving for GitHub. */
 export function useSelectingLinks() {
 	const { catalog, store } = usePage();
 

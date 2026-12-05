@@ -1,4 +1,4 @@
-import { pageLinkAttributes, wikiUrl } from '../../src/address/links.ts';
+import { pageLinkAttributes } from '../../src/address/links.ts';
 import type {
 	CSharpOption,
 	Option,
@@ -12,7 +12,18 @@ import type {
 import { parseBlocks, plainText, renderBlocks, renderInline, type RawBlock } from '../render/markdown.ts';
 
 import { literalDefault } from './readme.ts';
-import { ExtractionError, labelSegments, pageName, readParagraph, skipBlank, splitPage, type Chunk } from './source.ts';
+import {
+	ExtractionError,
+	labelSegments,
+	normalize,
+	pageName,
+	readParagraph,
+	repositoryFile,
+	resolveLinks,
+	skipBlank,
+	splitPage,
+	type Chunk,
+} from './source.ts';
 
 const invalidRow = /\b(absent|anything else|below zero|above \d+|not a number|empty)\b/i;
 
@@ -176,7 +187,7 @@ function readOptionBody(
 
 export function parseOptionPage(file: string, text: string, profiles: readonly string[] = []): ParsedOption {
 	const name = pageName(file);
-	const { head, rest } = splitPage(file, text);
+	const { head, rest } = splitPage(file, resolveLinks(file, normalize(text)));
 
 	if ((head[0] ?? '') !== `# ${name}`) {
 		throw new ExtractionError(file, `the first line is not "# ${name}"`);
@@ -256,6 +267,6 @@ export function parseOptionPage(file: string, text: string, profiles: readonly s
 		},
 
 		file,
-		pageUrl: `${wikiUrl}/${name}`,
+		pageUrl: repositoryFile(file),
 	};
 }

@@ -173,7 +173,7 @@ A gap is joined, and the rules leave it as written, when a blank line would spli
 ## Calls
 
 A call rule names an argument only when it can tell which parameter the argument fills, so it leaves a call alone at the first doubt.
-The [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) lists the callees it reads, and this table lists the places it stops.
+The [rule page](../../docs/python/rules/ZA3501-name-call-arguments.md#what-it-names) lists the callees it reads, and this table lists the places it stops.
 
 | Quirk | Decision |
 | --- | --- |
@@ -183,7 +183,7 @@ The [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) lists the cal
 | Any name of a project module that writes `globals()`, runs `exec` in its own namespace, runs a module-level `eval` of a text that is not a constant or holds `:=`, or reaches those functions by an alias | Left alone, because a name may be rebound with no statement that binds it. Reading `globals()`, `exec(code, namespace)` and a constant `eval` are no write. |
 | A decorator that may change the signature, such as `functools.lru_cache` or a decorator of the project | Left alone. A few that keep the signature, such as `staticmethod`, `classmethod` and `abc.abstractmethod`, are read through. |
 | A module that is missing, compiled, sourceless, unparsable or shadowed, or beside which a `.pyi` stub stands | Left alone, because the rule cannot read the one signature that applies. |
-| A callee from a source that `named-argument-sources` leaves out, or a method that `named-argument-methods` excludes | Left alone, as the [options](rules/ZA3501-name-call-arguments.md#options) say. |
+| A callee from a source that `named-argument-sources` leaves out, or a method that `named-argument-methods` excludes | Left alone, as the [options](../../docs/python/rules/ZA3501-name-call-arguments.md#options) say. |
 | A class shape the rule does not model, such as a custom `__new__`, a metaclass, a base it cannot read or a body that touches `__annotations__` or reads `exec`, `eval`, `vars`, `locals` or `__builtins__`, even through an alias or `getattr` | Left alone. A dataclass and a named tuple take their fields in declaration order, a repeated annotation keeping its first place. |
 | An exception class whose `__init__` does not call `super().__init__(...)` as a statement of its own | Left alone, because `BaseException` keeps the arguments it is given. |
 | `Class.method(obj, ...)` | The receiver stays positional and the names start at the next argument. |
@@ -192,7 +192,7 @@ The [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) lists the cal
 | A `__code__` write that the rule cannot tie to a `def` or method | Every call in the project is left alone. That is `handlers[name].__code__ = ...` or a write through a parameter, a loop variable or an alias. So is a write to a `def` that a decorator other than `staticmethod` or `classmethod` wraps, or to a name that another statement rebinds. The same holds for a method whose name the module sets or deletes on any object, as `cls.f = target` does. |
 | A rewrite through a frame (`sys._getframe(...).f_globals`), the `__globals__` of a function, `object.__setattr__`, `sys.modules[__name__]` or an alias of `__import__("builtins")` | Not seen. Disable `ZA3501` and `ZA3502` for a project that relies on such rewrites. |
 | A function or method that another module rebinds (`lib.f = lib.target`), or a hook that fills a class namespace, such as a metaclass `__new__`, a base `__init_subclass__` or `type.__setattr__(K, "f", target)` | Not seen, like the rewrites above. |
-| A callee that a test double replaces, a form a type checker reads positionally, or a dunder method | Left alone or kept positional, as the [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) lists. |
+| A callee that a test double replaces, a form a type checker reads positionally, or a dunder method | Left alone or kept positional, as the [rule page](../../docs/python/rules/ZA3501-name-call-arguments.md#what-it-names) lists. |
 | A call with `*args` or `**kwargs`, or with more positional arguments than the callee takes | Left alone. |
 | An argument that is a generator or a `:=` expression without parentheses of its own | The call is left alone, because a name cannot stand in front of it. |
 | A region between `# fmt: off` and `# fmt: on`, or a call that a trailing `# fmt: skip` comment covers | Left alone, as the [comments table](#comments) says. |

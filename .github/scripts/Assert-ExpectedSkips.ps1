@@ -31,7 +31,7 @@ $ErrorActionPreference = 'Stop'
 
 Set-StrictMode -Version Latest
 
-# The text ExpectedSkip.Skip writes in tests/Shared; a drift makes every soak and C# 14 skip fail here, so it cannot go unseen.
+# The text ExpectedSkip.Skip writes in dotnet/tests/Shared; a drift makes every soak and C# 14 skip fail here, so it cannot go unseen.
 $marker = 'Expected skip:'
 
 # What MSTest writes for a test its [OSCondition] leaves out.

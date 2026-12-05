@@ -1,13 +1,35 @@
 name: CI
 
+# A pull request and a push to main run the quick gate of the .NET side on Linux.
+# The release gate of verify.yml adds the other systems, the newest Roslyn, the package checks and the audit,
+# and runs at a tag and on demand.
 on:
   push:
     branches: [main]
+    # One list serves both events, so the push and the pull request filter alike.
+    paths: &dotnet-paths
+      - '**'
+      # js/, py/ and site/ build and test in workflows of their own.
+      - '!js/**'
+      - '!py/**'
+      - '!site/**'
+      # The Repository guards read the pages, readmes, licenses, package manifests and config files there,
+      # and three sources of the site: its level reader, its address and its list of pages.
+      # A change there to other files alone, such as a rename that breaks a Markdown link, runs nothing here,
+      # so the next run that this filter starts fails on the link.
+      - '**/*.md'
+      - '**/LICENSE'
+      - '**/*.json'
+      - '**/.gitattributes'
+      - '**/.gitignore'
+      - 'site/build/readers/levels.ts'
+      - 'site/src/address/links.ts'
+      - 'site/src/languages/pages.ts'
+      # A package manager writes the lockfile, which holds no prose of the repository.
+      - '!**/package-lock.json'
   pull_request:
+    paths: *dotnet-paths
   workflow_dispatch:
-  # A weekly run audits the dependencies, so an advisory published after the last commit still surfaces.
-  schedule:
-    - cron: '17 4 * * 1'
 
 # A new push to a pull request supersedes its running verification.
 # Each push to main gets a group of its own, so no commit of main goes unverified.
@@ -15,23 +37,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The token is read-only by default; a job that needs more declares its own permissions.
+# The token is read-only by default.
 permissions:
   contents: read
 
 jobs:
-  verify:
-    if: github.event_name != 'schedule'
-    uses: ./.github/workflows/verify.yml
-    permissions:
-      contents: read
-
-  # Directory.Build.props keeps the audit codes warnings, so no build fails on an advisory;
-  # this job turns them into errors, so a new advisory fails a scheduled or a manual run instead.
-  audit:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+  dotnet:
+    name: .NET
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     permissions:
       contents: read
@@ -40,16 +54,49 @@ jobs:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
 
+    # The solution, its SDK pin and its tool manifest live in dotnet/.
+    defaults:
+      run:
+        working-directory: dotnet
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # No step of this job runs the tests, so it skips the .NET 8 SDK they run on.
       - uses: ./.github/actions/setup-dotnet
-        with:
-          test-runtime: 'false'
 
-      # Restore audits the direct and the transitive packages of every project the solution names.
-      - name: Audit the packages
-        run: dotnet restore Nickelony.Stanza.slnx --force -p:StanzaAuditStrict=true
+      # Release, the configuration the release gate tests and packs.
+      - name: Build
+        run: dotnet build Nickelony.Stanza.slnx -c Release
+
+      # The solution names each test project, so a new one runs here without a step of its own.
+      # ConfigurationMatrixTests takes most of the time of a run, so its Matrix category waits for the release gate.
+      - name: Test the solution
+        shell: pwsh
+        run: dotnet test Nickelony.Stanza.slnx -c Release --no-build --filter "TestCategory!=Matrix" --logger trx --results-directory "$env:RUNNER_TEMP/test-results"
+
+      # A runner that cannot make a link or deny a directory skips those tests silently, so only a skip a test states by design passes.
+      - name: Check the skipped tests
+        shell: pwsh
+        run: ../.github/scripts/Assert-ExpectedSkips.ps1 -Results (Join-Path $env:RUNNER_TEMP 'test-results')
+
+      # The check runs stanza-format over the solution, then `stanza-markup check . --strict` over the markup files.
+      - name: Check formatting, analyzer rules and markup
+        shell: pwsh
+        run: ./format.ps1 -Check
+
+      # The release script and the changelog check run for real only when a release is cut, so this step runs them on fixture changelogs.
+      - name: Test the changelog steps of the release scripts
+        shell: pwsh
+        run: ../.github/scripts/Test-ReleaseScripts.ps1
+
+      # A build, a test or a formatter that writes a file would leave the checkout dirty.
+      - name: The gate leaves no change behind
+        shell: pwsh
+        run: |
+          $dirty = @(git status --porcelain)
+
+          if ($dirty.Count -gt 0) {
+            throw "The gate left the checkout dirty: $($dirty -join '; ')"
+          }
