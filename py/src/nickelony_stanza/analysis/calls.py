@@ -223,7 +223,7 @@ _COMPOUND_STATEMENTS = (
     ast.AsyncFunctionDef,
     ast.ClassDef,
     ast.Match,
-    *((ast.TryStar,) if sys.version_info >= (3, 11) else ()),
+    getattr(ast, "TryStar", ast.Try),
 )
 
 
