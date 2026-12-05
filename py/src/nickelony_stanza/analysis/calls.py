@@ -41,7 +41,7 @@ from nickelony_stanza.analysis.binding import (
     SourceIndex,
 )
 from nickelony_stanza.analysis.scopes import INERT_KINDS
-from nickelony_stanza.analysis.source import SourceFile
+from nickelony_stanza.analysis.source import SourceFile, generate_tokens
 from nickelony_stanza.options import NAMED_ARGUMENT_SOURCES, Options
 
 # The tokens between two arguments that carry no code.
@@ -108,10 +108,8 @@ class _Tokens:
     """The tokens of a file, to find where an argument list opens and where each argument starts."""
 
     def __init__(self, source: SourceFile) -> None:
-        lines = iter(source.lines)
-
         self._lines = source.lines
-        self._tokens = list(tokenize.generate_tokens(lambda: next(lines, "")))
+        self._tokens = list(generate_tokens(source.lines))
         self._starts = [token.start for token in self._tokens]
 
     def to_position(self, line: int, byte_column: int) -> Position:

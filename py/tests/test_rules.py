@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from nickelony_stanza import Options
@@ -127,12 +129,6 @@ CASES = [
         "ZA3002",
         "a: int = 1\nb = 2\nprint(b)\n",
         "a: int = 1\nb = 2\n\nprint(b)\n",
-    ),
-    case(
-        "declarations: a type alias is a kind of its own",
-        "ZA3002",
-        "type A = int\ntype B = str\nc = 1\nd = 2\n",
-        "type A = int\ntype B = str\n\nc = 1\nd = 2\n",
     ),
     case(
         "declarations: unpacking is a declaration",
@@ -866,6 +862,17 @@ CASES += [
         "def f(a, b):\n    if a is None:\n        raise ValueError\n    if b is None:\n        raise ValueError\n\n    use(a)\n    use(b)\n",
     ),
 ]
+
+# The `type` statement starts with Python 3.12, so the parser of an older one cannot read this case.
+if sys.version_info >= (3, 12):
+    CASES.append(
+        case(
+            "declarations: a type alias is a kind of its own",
+            "ZA3002",
+            "type A = int\ntype B = str\nc = 1\nd = 2\n",
+            "type A = int\ntype B = str\n\nc = 1\nd = 2\n",
+        )
+    )
 
 
 @pytest.mark.parametrize("item", CASES, ids=lambda item: item.id)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from nickelony_stanza import Config, fix
@@ -128,12 +130,6 @@ CASES = [
         "ZA3201",
         "try:\n    a()\nfinally:\n    e()\n",
         "try:\n    a()\n\nfinally:\n    e()\n",
-    ),
-    case(
-        "ZA3201: an except star clause",
-        "ZA3201",
-        "try:\n    a()\nexcept* E:\n    b()\n",
-        "try:\n    a()\n\nexcept* E:\n    b()\n",
     ),
     case(
         "ZA3201: the else of a loop",
@@ -342,6 +338,17 @@ CASES = [
     ),
     case("ZA3202: a single-line block", "ZA3202", "if a: x()\n\nelse: y()\n", "if a: x()\nelse: y()\n"),
 ]
+
+# `except*` starts with Python 3.11, so the parser of an older one cannot read this case.
+if sys.version_info >= (3, 11):
+    CASES.append(
+        case(
+            "ZA3201: an except star clause",
+            "ZA3201",
+            "try:\n    a()\nexcept* E:\n    b()\n",
+            "try:\n    a()\n\nexcept* E:\n    b()\n",
+        )
+    )
 
 
 @pytest.mark.parametrize("item", CASES, ids=lambda item: item.id)

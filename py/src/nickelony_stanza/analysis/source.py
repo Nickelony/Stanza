@@ -7,6 +7,7 @@ import re
 import tokenize
 import warnings
 from bisect import bisect_left
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -39,6 +40,17 @@ def is_tool_directive(comment: str) -> bool:
 def split_lines(text: str) -> list[str]:
     """Splits text at the line breaks the Python tokenizer knows, keeping each line ending."""
     return _LINE.findall(text)
+
+
+def generate_tokens(lines: Sequence[str]) -> Iterator[tokenize.TokenInfo]:
+    """
+    Tokenizes the lines of a file, a line that ends in a lone carriage return included.
+
+    Before Python 3.12, `tokenize` ends a line only at a line feed and reads a lone carriage return as an error token,
+    so each such line reaches it ending in a line feed. Both are one character, so every position stays.
+    """
+    feed = iter([f"{line[:-1]}\n" if line.endswith("\r") else line for line in lines])
+    return tokenize.generate_tokens(lambda: next(feed, ""))
 
 
 @dataclass(frozen=True)
@@ -160,9 +172,7 @@ class SourceFile:
         comments: list[Comment] = []
 
         try:
-            lines = iter(self.lines)
-
-            for token in tokenize.generate_tokens(lambda: next(lines, "")):
+            for token in generate_tokens(self.lines):
                 if token.type != tokenize.COMMENT:
                     continue
 

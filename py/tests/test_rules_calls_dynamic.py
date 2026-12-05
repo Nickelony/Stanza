@@ -7,6 +7,7 @@ name is a `TypeError` where the original ran.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ _INDIRECT_NAMESPACE_BODIES = {
 }
 
 
+@pytest.mark.skipif(sys.version_info >= (3, 14), reason="a class body has no __annotations__ to read from Python 3.14")
 @pytest.mark.parametrize("body", _INDIRECT_NAMESPACE_BODIES.values(), ids=_INDIRECT_NAMESPACE_BODIES)
 @pytest.mark.parametrize("kind", ["dataclass", "namedtuple"])
 def test_a_class_body_that_reaches_its_namespace_indirectly_leaves_the_call_unnamed(kind: str, body: str) -> None:
@@ -120,10 +122,13 @@ _NAMESPACE_READS = {
     "vars of an object": "def info(item):\n    return vars(item)",
     "eval in a function": "def info(x):\n    return eval('x + 1')",
     "exec with a dict of its own": "exec('value = 1', {})",
-    "exec with a keyword dict of its own": "exec('value = 1', globals={'a': 1})",
     "an eval method": "def info(model):\n    return model.eval()",
     "a string that spells exec": "text = 'exec(globals())'",
 }
+
+# `exec` takes its namespaces as keywords from Python 3.13, so an older one cannot run this case.
+if sys.version_info >= (3, 13):
+    _NAMESPACE_READS["exec with a keyword dict of its own"] = "exec('value = 1', globals={'a': 1})"
 
 
 @pytest.mark.parametrize("read", _NAMESPACE_READS.values(), ids=_NAMESPACE_READS)
