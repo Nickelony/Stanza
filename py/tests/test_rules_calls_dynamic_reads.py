@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,6 @@ _QUIET_MODULES = {
     "an attribute set on builtins": "import builtins\n\nbuiltins._ = None",
     "an __import__ that takes the namespaces": "module = __import__('os', globals(), locals(), level=0)",
     "an exec with a namespace of its own": "about = {}\nexec('value = 1', about)",
-    "an exec with a name given as a keyword": "about = {}\nexec('value = 1', globals=about)",
     "an __all__ built from globals": "__all__ = [name for name in globals() if not name.startswith('_')]",
     "a copy of globals": "table = dict(globals())",
     "a sorted globals": "names = sorted(globals())",
@@ -38,6 +38,10 @@ _QUIET_MODULES = {
     "an eval method fetched by getattr": "def run(model):\n    return getattr(model, 'eval')()",
     "an exec method fetched by getattr": "def run(model):\n    return getattr(model, 'exec')('x')",
 }
+
+# `exec` takes its namespaces as keywords from Python 3.13, so an older one cannot run this case.
+if sys.version_info >= (3, 13):
+    _QUIET_MODULES["an exec with a name given as a keyword"] = "about = {}\nexec('value = 1', globals=about)"
 
 
 @pytest.mark.parametrize("read", _QUIET_MODULES.values(), ids=_QUIET_MODULES)

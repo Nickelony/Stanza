@@ -1,6 +1,6 @@
 version: 2
 
-# A month's updates of an ecosystem come in one pull request.
+# A month's updates of an ecosystem come in one pull request, and the ESLint plugin's npm updates come in one of their own.
 # Security updates are a setting of the repository, and they come as they are published.
 updates:
   - package-ecosystem: nuget
@@ -44,7 +44,6 @@ updates:
   - package-ecosystem: npm
     directories:
       - /site
-      - /js/eslint-plugin
       - /js/stylelint-config
     schedule:
       interval: monthly
@@ -52,6 +51,21 @@ updates:
       npm:
         patterns:
           - "*"
+
+  - package-ecosystem: npm
+    directory: /js/eslint-plugin
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns:
+          - "*"
+    ignore:
+      # The plugin builds with typescript-eslint, which takes TypeScript below 6.1 only.
+      # Drop this rule once a typescript-eslint release takes a newer TypeScript.
+      - dependency-name: typescript
+        versions:
+          - ">= 6.1.0"
 
   - package-ecosystem: pip
     directory: /py

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from nickelony_stanza import Config, fix
@@ -47,12 +49,6 @@ CASES = [
         RULE,
         "try:\n\n    a()\nexcept E:\n\n    b()\nelse:\n\n    c()\nfinally:\n\n    d()\n",
         "try:\n    a()\nexcept E:\n    b()\nelse:\n    c()\nfinally:\n    d()\n",
-    ),
-    case(
-        "headers: except*",
-        RULE,
-        "try:\n\n    a()\nexcept* E:\n\n    b()\n",
-        "try:\n    a()\nexcept* E:\n    b()\n",
     ),
     case(
         "headers: match and case",
@@ -257,6 +253,17 @@ CASES = [
         "# fmt: off\nx = 1\n# fmt: on\nif a:\n    y = 1\n",
     ),
 ]
+
+# `except*` starts with Python 3.11, so the parser of an older one cannot read this case.
+if sys.version_info >= (3, 11):
+    CASES.append(
+        case(
+            "headers: except*",
+            RULE,
+            "try:\n\n    a()\nexcept* E:\n\n    b()\n",
+            "try:\n    a()\nexcept* E:\n    b()\n",
+        )
+    )
 
 
 @pytest.mark.parametrize("item", CASES, ids=lambda item: item.id)

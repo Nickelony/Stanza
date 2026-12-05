@@ -616,11 +616,16 @@ _ANNOTATED_CLASSES = [
     "class C(NamedTuple):\n    a: int = 1\n    b: int = 2\n    a: str = 'x'\n",
     "@dataclass\nclass C:\n    a: int\n    a: str\n    b: int\n",
     "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__ = {'c': int, 'd': int}\n",
-    "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__.update(c=int, d=int)\n",
-    "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__ |= {'c': int}\n",
-    "@dataclass\nclass C:\n    a: int\n    b: int\n    del __annotations__\n",
     "class C(NamedTuple):\n    a: int\n    b: int\n    __annotations__ = {'c': int, 'd': int}\n",
 ]
+
+# A class body has no `__annotations__` to read from Python 3.14, so these three cases run only before it.
+if sys.version_info < (3, 14):
+    _ANNOTATED_CLASSES += [
+        "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__.update(c=int, d=int)\n",
+        "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__ |= {'c': int}\n",
+        "@dataclass\nclass C:\n    a: int\n    b: int\n    del __annotations__\n",
+    ]
 
 
 @pytest.mark.parametrize("declaration", _ANNOTATED_CLASSES, ids=range(len(_ANNOTATED_CLASSES)))
