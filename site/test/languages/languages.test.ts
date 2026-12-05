@@ -7,11 +7,11 @@ import { catalogReaders } from '../../build/catalogs.ts';
 import { asParsed, mapStrings } from '../../build/plugin.ts';
 import { highlightCatalog } from '../../build/render/highlight.ts';
 import { languages } from '../../src/languages/index.ts';
-import { hasEditorConfigTools, hasLevels, type LanguageId } from '../../src/languages/language.ts';
+import { hasEditorConfigTools, hasLevels, hasStylelintConfig, type LanguageId } from '../../src/languages/language.ts';
 import { pages } from '../../src/languages/pages.ts';
 import { emptyConfig } from '../../src/state/config.ts';
 import type { Level } from '../../src/state/levels.ts';
-import type { SourceCatalog } from '../../src/state/model.ts';
+import { isStylelintRule, type SourceCatalog } from '../../src/state/model.ts';
 import { compactHtml } from '../../src/util/compact.ts';
 import { realCatalog, realJavascript, realMarkup, realPython, repositoryRoot } from '../fixtures.ts';
 
@@ -23,6 +23,18 @@ describe('the descriptor of a language', () => {
 		expect(language.ruleSettings.every((setting) => language.severityLabels[setting] !== undefined)).toBe(true);
 		expect(language.severities.length === 0 || language.severities.includes(language.defaultSeverity)).toBe(true);
 		expect(language.outputs.filter((block) => block.tools).length).toBeLessThanOrEqual(1);
+
+		// The checkbox of a block sits in the bar of the block above it, so the first block is always written.
+		expect(language.outputs[0]?.toggle).toBeUndefined();
+	});
+
+	it('offers the stylelint.config.mjs on the JS page alone, as a block that its checkbox adds under the eslint.config.mjs', () => {
+		expect(languages.filter(hasStylelintConfig).map((language) => language.id)).toEqual(['js']);
+
+		expect(languages.find((language) => language.id === 'js')!.outputs.map((block) => [block.title, block.toggle?.field ?? null])).toEqual([
+			['eslint.config.mjs', null],
+			['stylelint.config.mjs', 'stylelintConfig'],
+		]);
 	});
 
 	it('offers the import, the conflict list and the file choices on the C# page and the Markup page alone', () => {
@@ -165,6 +177,15 @@ const hintWords: Record<'js' | 'python', Record<string, string>> = {
 	},
 };
 
+/**
+ * The rules that the level hints leave out on purpose: the core rules of Stylelint that the JS page lists,
+ * which follow no level of JS Stanza, so no hint names them, and which Stylelint names, so no C# title does.
+ */
+const outsideTheLevels: Record<'js' | 'python', string[]> = {
+	js: ['at-rule-empty-line-before', 'rule-empty-line-before', 'declaration-empty-line-before'],
+	python: [],
+};
+
 describe('the level hints of JS and Python', () => {
 	const levels: readonly Level[] = ['minimal', 'moderate', 'strong'];
 
@@ -193,13 +214,22 @@ describe('the level hints of JS and Python', () => {
 
 	// The Presets table of a readme states the levels again, so the same words guard its rows.
 	it.each([
-		['js', 'js/README.md'],
+		['js', 'js/eslint-plugin/README.md'],
 		['python', 'py/README.md'],
 	] as const)('name in each level row of the readme of %s the rules that level adds, and no others', (id, path) => {
 		const readme = readFileSync(join(repositoryRoot, path), 'utf8');
 		const row = (level: Level) => readme.match(new RegExp(`^\\| \`${level}\` \\| (.+) \\|$`, 'm'))?.[1]?.replaceAll('`', '') ?? `no ${level} row`;
 
 		expectEachAtItsLevel(id, { none: row('none'), minimal: row('minimal'), moderate: row('moderate'), strong: row('strong') });
+	});
+
+	// Every rule is either at a level or opt-in, which the tests above hold, or one of the rules left out on purpose, so none slips past them.
+	it.each([['js'], ['python']] as const)('leave out of the hints of %s the core rules of Stylelint alone, which follow no level', (id) => {
+		const unleveled = catalogs[id].rules.filter((rule) => !([...levels, 'opt-in'] as readonly string[]).includes(rule.level));
+
+		expect(unleveled.map((rule) => rule.id)).toEqual(outsideTheLevels[id]);
+		expect(catalogs[id].rules.filter(isStylelintRule).map((rule) => rule.id)).toEqual(outsideTheLevels[id]);
+		expect(unleveled.every((rule) => rule.level === 'always' && !(rule.id in hintWords[id]))).toBe(true);
 	});
 
 	it.each([['js'], ['python']] as const)('hold hint words for the rules of a level of %s alone', (id) => {

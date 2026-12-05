@@ -11,8 +11,11 @@ import { parseRulePage } from '../../../build/readers/rule-page.ts';
 import { ExtractionError, splitFences } from '../../../build/readers/source.ts';
 import { failsOn, realCombined, realSources, repositoryRoot, withText } from '../../fixtures.ts';
 
-const rulePages = readdirSync(join(repositoryRoot, 'docs', 'rules')).filter((name) => name.endsWith('.md'));
-const optionPages = readdirSync(join(repositoryRoot, 'docs', 'options')).filter((name) => name.endsWith('.md'));
+const rulePages = [join('docs', 'csharp', 'rules'), join('docs', 'markup', 'rules')]
+	.flatMap((directory) => readdirSync(join(repositoryRoot, directory)))
+	.filter((name) => name.endsWith('.md'));
+
+const optionPages = readdirSync(join(repositoryRoot, 'docs', 'csharp', 'options')).filter((name) => name.endsWith('.md'));
 const ruleOf = (id: string) => realCombined.rules.find((rule) => rule.id === id)!;
 const optionOf = (key: string) => realCombined.options.find((option) => option.key === key)!;
 
@@ -32,7 +35,7 @@ describe('the real pages', () => {
 		}
 	});
 
-	it('give every rule a title, a group, an example with a changed After, and a wiki link', () => {
+	it('give every rule a title, a group, an example with a changed After, and a link to its page', () => {
 		for (const rule of realCombined.rules) {
 			expect(rule.title, rule.id).not.toBe('');
 			expect(realCombined.groups, rule.id).toContain(rule.group);
@@ -48,7 +51,8 @@ describe('the real pages', () => {
 				}
 			}
 
-			expect(rule.pageUrl, rule.id).toMatch(/^https:\/\/github\.com\/Nickelony\/Stanza\/wiki\/ZA\d{4}-/);
+			expect(rule.pageUrl, rule.id).toMatch(/^https:\/\/github\.com\/Nickelony\/Stanza\/blob\/main\/docs\/(csharp|markup)\/rules\/ZA\d{4}-.+\.md$/);
+			expect(rule.pageUrl.includes('/docs/markup/'), rule.id).toBe(rule.id.startsWith('ZA20'));
 		}
 	});
 
@@ -105,7 +109,7 @@ describe('the real pages', () => {
 
 	it('read an Unchanged example as code the rule leaves as written, with no After', () => {
 		// No rule page holds one today, so the test adds one to a real page.
-		const sources = withText(realSources(), 'docs/rules/ZA0052-Gather-a-run-of-loose-statements.md', (text) =>
+		const sources = withText(realSources(), 'docs/csharp/rules/ZA0052-Gather-a-run-of-loose-statements.md', (text) =>
 			text.replace(/\n- /, '\n```csharp\n// Unchanged\ntotal = 0;\n\ncount = 1;\n```\n\n- '),
 		);
 
@@ -241,7 +245,7 @@ describe('the real pages', () => {
 	});
 });
 
-const levelsPath = 'src/Nickelony.Stanza.Analyzers.Package/levels.txt';
+const levelsPath = 'dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt';
 
 describe('a new rule page', () => {
 	const page = [
@@ -271,13 +275,13 @@ describe('a new rule page', () => {
 		const sources = realSources();
 
 		const withPage = withText(
-			{ ...sources, rules: [...sources.rules, { file: 'docs/rules/ZA0900-A-new-rule.md', text: page }] },
-			'src/Nickelony.Stanza.Analyzers/README.md',
+			{ ...sources, rules: [...sources.rules, { file: 'docs/csharp/rules/ZA0900-A-new-rule.md', text: page }] },
+			'dotnet/src/Nickelony.Stanza.Analyzers/README.md',
 
 			(text) =>
 				text.replace(
 					/^(\| `ZA0953` .*\n)/m,
-					'$1| `ZA0900` | [Adds a blank line above a comment](https://github.com/Nickelony/Stanza/wiki/ZA0900-A-new-rule) | Suggestion, off by default | Strong |\n',
+					'$1| `ZA0900` | [Adds a blank line above a comment](https://nickelony.github.io/Stanza/#sel=ZA0900) | Suggestion, off by default | Strong |\n',
 				),
 		);
 
@@ -314,7 +318,7 @@ describe('a tier line', () => {
 	});
 
 	it('fails on a shape it does not know, and names the file', () => {
-		expect(() => parseTier('docs/rules/x.md', 'Loud, sometimes')).toThrowError(/docs\/rules\/x\.md/);
+		expect(() => parseTier('docs/csharp/rules/x.md', 'Loud, sometimes')).toThrowError(/docs\/csharp\/rules\/x\.md/);
 	});
 });
 
@@ -351,14 +355,14 @@ describe('the value column of an option page', () => {
 	});
 
 	it('fails on a cell it cannot read, and names the file', () => {
-		expect(() => classifyValues('docs/options/k.md', ['whatever you like'])).toThrowError(/docs\/options\/k\.md/);
+		expect(() => classifyValues('docs/csharp/options/k.md', ['whatever you like'])).toThrowError(/docs\/csharp\/options\/k\.md/);
 	});
 });
 
 describe('a page that does not parse', () => {
-	const rulePath = 'docs/rules/ZA0002-Separate-declaration-runs.md';
-	const optionPath = 'docs/options/stanza_doc_max_overflow_columns.md';
-	const readmePath = 'src/Nickelony.Stanza.Analyzers/README.md';
+	const rulePath = 'docs/csharp/rules/ZA0002-Separate-declaration-runs.md';
+	const optionPath = 'docs/csharp/options/stanza_doc_max_overflow_columns.md';
+	const readmePath = 'dotnet/src/Nickelony.Stanza.Analyzers/README.md';
 
 	it('fails the build when the heading names another rule', () => {
 		failsOn(rulePath, (text) => text.replace('# ZA0002 - ', '# ZA0017 - '), /heading names ZA0017/);
@@ -430,7 +434,7 @@ describe('a page that does not parse', () => {
 			readmePath,
 			(text) => text.replace(/^\| `ZA2010` .*\n/m, ''),
 			/ZA2010 has no row in the rule table of the analyzer readme/,
-			'docs/rules/ZA2010-Write-an-empty-markup-element-as-a-self-closing-tag.md',
+			'docs/markup/rules/ZA2010-Write-an-empty-markup-element-as-a-self-closing-tag.md',
 		);
 	});
 
@@ -444,7 +448,7 @@ describe('a page that does not parse', () => {
 
 	it('fails the build when a markup rule ships on', () => {
 		const sources = withText(
-			withText(realSources(), 'docs/rules/ZA2002-Keep-multi-line-markup-elements-together.md', (text) =>
+			withText(realSources(), 'docs/markup/rules/ZA2002-Keep-multi-line-markup-elements-together.md', (text) =>
 				text.replace('**Suggestion, off by default.**', '**Suggestion, on by default.**'),
 			),
 
@@ -468,7 +472,7 @@ describe('a page that does not parse', () => {
 
 	it('fails the build when a key in the readme table says the analyzer ignores it', () => {
 		failsOn(
-			'docs/options/stanza_markup_literals.md',
+			'docs/csharp/options/stanza_markup_literals.md',
 			(text) => text.replace('stanza-markup ignores it', 'the analyzer ignores it'),
 			/in the option table of the readme but its "Read by" text says the analyzer ignores it/,
 		);
@@ -476,7 +480,7 @@ describe('a page that does not parse', () => {
 
 	it('fails the build when a key outside the readme table says stanza-markup ignores it', () => {
 		failsOn(
-			'docs/options/stanza_markup_enabled.md',
+			'docs/csharp/options/stanza_markup_enabled.md',
 			(text) => text.replace('Read by stanza-markup alone; the analyzer ignores it.', 'Read by nobody; stanza-markup ignores it.'),
 			/its "Read by" text does not say stanza-markup reads it/,
 		);
@@ -499,7 +503,7 @@ describe('a page that does not parse', () => {
 	});
 
 	it('fails the build when the readme has no row for the page', () => {
-		failsOn(readmePath, (text) => text.replace(/^\| `ZA0017` .*\n/m, ''), /ZA0017 has no row/, 'docs/rules/ZA0017-Separate-member-groups.md');
+		failsOn(readmePath, (text) => text.replace(/^\| `ZA0017` .*\n/m, ''), /ZA0017 has no row/, 'docs/csharp/rules/ZA0017-Separate-member-groups.md');
 	});
 
 	it('fails the build when a configuration check says a level', () => {
@@ -517,10 +521,30 @@ describe('a page that does not parse', () => {
 			(text) =>
 				text.replace(
 					/^(\| `ZA0017` .*\n)/m,
-					'$1| `ZA0999` | [Adds a blank line](https://github.com/Nickelony/Stanza/wiki/ZA0999-Nothing) | Suggestion | Moderate |\n',
+					'$1| `ZA0999` | [Adds a blank line](https://nickelony.github.io/Stanza/#sel=ZA0999) | Suggestion | Moderate |\n',
 				),
 
 			/ZA0999/,
+		);
+	});
+
+	it('fails the build when a readme row links its rule anywhere but the configurator page that lists it', () => {
+		failsOn(readmePath, (text) => text.replace('Stanza/#sel=ZA0017)', 'Stanza/#sel=ZA0016)'), /ZA0017 links .*#sel=ZA0016/);
+		failsOn(readmePath, (text) => text.replace('Stanza/markup/#sel=ZA2001)', 'Stanza/#sel=ZA2001)'), /markup\/#sel=ZA2001/);
+	});
+
+	it('turns a path of the repository in a rule page into the address of the file, and selects the rule or option it names', () => {
+		const za0004 = realCombined.rules.find((rule) => rule.id === 'ZA0004')!;
+		const html = za0004.parts.flatMap((part) => (part.kind === 'p' ? [part.html] : part.kind === 'ul' ? part.items : [])).join(' ');
+
+		expect(za0004.pageUrl).toBe('https://github.com/Nickelony/Stanza/blob/main/docs/csharp/rules/ZA0004-Separate-invocation-runs.md');
+
+		expect(html).toMatch(
+			/href="https:\/\/github\.com\/Nickelony\/Stanza\/blob\/main\/docs\/csharp\/rules\/ZA\d{4}-[^"]+\.md" [^>]*data-select="ZA\d{4}"/,
+		);
+
+		expect(html).toMatch(
+			/href="https:\/\/github\.com\/Nickelony\/Stanza\/blob\/main\/docs\/csharp\/options\/stanza_[a-z_]+\.md[^"]*" [^>]*data-select="stanza_/,
 		);
 	});
 
@@ -556,7 +580,7 @@ describe('a page that does not parse', () => {
 			(text) =>
 				text.replace(
 					/^(\| \[`stanza_doc_max_overflow_columns`\].*\n)/m,
-					'$1| [`stanza_nothing`](https://github.com/Nickelony/Stanza/wiki/stanza_nothing) | `1` |\n',
+					'$1| [`stanza_nothing`](https://github.com/Nickelony/Stanza/blob/main/docs/csharp/options/stanza_nothing.md) | `1` |\n',
 				),
 
 			/stanza_nothing/,
@@ -576,7 +600,7 @@ describe('a page that does not parse', () => {
 	});
 
 	it('fails the build, with the line, when the first row of the pair table links one rule twice', () => {
-		const page = 'docs/Which-rule-owns-which-gap.md';
+		const page = 'docs/csharp/Which-rule-owns-which-gap.md';
 		const lines = readFileSync(join(repositoryRoot, page), 'utf8').split('\n');
 		const row = lines.findIndex((line) => line.startsWith('| Multi-line accessors | [ZA0101]')) + 1;
 
@@ -591,7 +615,7 @@ describe('a page that does not parse', () => {
 
 	it('fails the build when a Default line names a value of the table without giving a literal default', () => {
 		failsOn(
-			'docs/options/stanza_markup_enabled.md',
+			'docs/csharp/options/stanza_markup_enabled.md',
 			(text) => text.replace('Default: `true`.', 'Default: `true` unless a file says otherwise.'),
 			/names `true`/,
 		);
@@ -599,7 +623,7 @@ describe('a page that does not parse', () => {
 
 	it('fails the build when a Default line gives the tool another default without naming the analyzer one', () => {
 		failsOn(
-			'docs/options/stanza_markup_scope.md',
+			'docs/csharp/options/stanza_markup_scope.md',
 			(text) => text.replace('Default: `all` in the analyzer', 'Default: everything in the analyzer'),
 			/does not open with/,
 		);
@@ -607,7 +631,7 @@ describe('a page that does not parse', () => {
 
 	it('fails the build when a rule ID of the markup diagnostics is not a const string declaration', () => {
 		failsOn(
-			'src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs',
+			'dotnet/src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs',
 			(text) => text.replace('const string SeparateMultiLineMarkupElementsId', 'static readonly string SeparateMultiLineMarkupElementsId'),
 			/rule ID strings/,
 		);
@@ -640,12 +664,12 @@ describe('a page that does not parse', () => {
 	});
 
 	it('reads a profile name with a hyphen', () => {
-		const sources = withText(realSources(), 'docs/Markup-behavior.md', (text) => text.replace('| `xml` |', '| `xml-doc` |'));
+		const sources = withText(realSources(), 'docs/markup/Markup-behavior.md', (text) => text.replace('| `xml` |', '| `xml-doc` |'));
 		expect(extractFromSources(sources).markupProfiles).toContain('xml-doc');
 	});
 
 	it('fails the build when a profile row claims extensions without a readable name', () => {
-		failsOn('docs/Markup-behavior.md', (text) => text.replace('| `xml` |', '| xml |'), /claims extensions/);
+		failsOn('docs/markup/Markup-behavior.md', (text) => text.replace('| `xml` |', '| xml |'), /claims extensions/);
 	});
 
 	it('fails the build when a table row has another number of cells than its header', () => {
@@ -653,8 +677,11 @@ describe('a page that does not parse', () => {
 	});
 
 	it('names the file when a rule page is parsed alone', () => {
-		expect(() => parseRulePage('docs/rules/ZA0002-Separate.md', 'no heading here', undefined)).toThrowError(/docs\/rules\/ZA0002-Separate\.md/);
-		expect(() => parseOptionPage('docs/options/stanza_x.md', '# stanza_y\n')).toThrowError(/docs\/options\/stanza_x\.md/);
+		expect(() => parseRulePage('docs/csharp/rules/ZA0002-Separate.md', 'no heading here', undefined)).toThrowError(
+			/docs\/csharp\/rules\/ZA0002-Separate\.md/,
+		);
+
+		expect(() => parseOptionPage('docs/csharp/options/stanza_x.md', '# stanza_y\n')).toThrowError(/docs\/csharp\/options\/stanza_x\.md/);
 	});
 
 	it('splits fences without losing the text between them', () => {

@@ -1,5 +1,3 @@
-import { posix } from 'node:path';
-
 import { blobUrl, pageLinkAttributes } from '../../src/address/links.ts';
 import {
 	optionId,
@@ -16,12 +14,12 @@ import { parseBlocks, plainText, renderBlocks, renderInline, type RawBlock } fro
 
 import { ruleLevels, type LeveledRule } from './levels.ts';
 import { readLead, readRuleBody } from './rule-page.ts';
-import { ExtractionError, normalize, pageName, splitPage, withFile } from './source.ts';
+import { ExtractionError, normalize, pageName, repositoryFile, resolveLinks, splitPage, withFile } from './source.ts';
 
 /** What differs between the rule pages of JS and Python. */
 export interface GuideFlavor {
-	/** The directory of the language under the repository root. */
-	dir: string;
+	/** The directory of the rule pages under the repository root. */
+	rules: string;
 
 	/** What starts the label of a segment of an example: `//` or `#`. */
 	comment: string;
@@ -61,51 +59,6 @@ interface GuideReadmeRow {
 	page: string;
 	level: LeveledRule;
 	summary: string;
-}
-
-/** The address of a file of the repository on GitHub. */
-export const repositoryFile = (path: string): string => `${blobUrl}/${path}`;
-
-/** Turns a relative link of a page into the address of the file on GitHub, because the site cannot serve the repository. */
-function resolveLink(file: string, link: string, target: string): string {
-	if (target.startsWith('https://')) {
-		return link;
-	}
-
-	if (/^[a-z]+:|^\/\//i.test(target)) {
-		throw new ExtractionError(file, `the link target "${target}" is not an https:// address or a path of the repository`);
-	}
-
-	const [path = '', anchor] = target.split('#');
-	const resolved = path === '' ? file : posix.normalize(posix.join(posix.dirname(file), path));
-
-	return `](${repositoryFile(resolved)}${anchor === undefined ? '' : `#${anchor}`})`;
-}
-
-/** Resolves the relative links of a page, leaving the lines of its code fences and its inline code spans as written. */
-export function resolveLinks(file: string, text: string): string {
-	let fenced = false;
-
-	return text
-		.split('\n')
-		.map((line) => {
-			if (fenced ? /^```\s*$/.test(line) : /^```\S*\s*$/.test(line)) {
-				fenced = !fenced;
-				return line;
-			}
-
-			if (fenced) {
-				return line;
-			}
-
-			return line
-				.split(/(`[^`]*`)/)
-				.map((piece, index) =>
-					index % 2 === 1 ? piece : piece.replace(/\]\(([^)\s]+)\)/g, (link, target: string) => resolveLink(file, link, target)),
-				)
-				.join('');
-		})
-		.join('\n');
 }
 
 /** Reads the first table of a section's Markdown as rows of raw cells. */
@@ -229,8 +182,8 @@ function readGuideRule(file: string, text: string, flavor: GuideFlavor): GuideRu
 	};
 }
 
-/** Reads the rule table of a readme: the link and its text in the first cell, then the level, then what the rule does. */
-export function parseGuideReadme(file: string, text: string): GuideReadmeRow[] {
+/** Reads the rule table of a readme: the link to a page under `rules` and its text in the first cell, then the level, then what the rule does. */
+export function parseGuideReadme(file: string, text: string, rules: string): GuideReadmeRow[] {
 	const section = new RegExp(`^## Rules\\n([\\s\\S]*?)(?=^## )`, 'm').exec(normalize(text))?.[1];
 
 	if (section === undefined) {
@@ -238,7 +191,7 @@ export function parseGuideReadme(file: string, text: string): GuideReadmeRow[] {
 	}
 
 	const rows: GuideReadmeRow[] = [];
-	const rulePages = `${blobUrl}/${posix.dirname(file)}/docs/rules/`;
+	const rulePages = `${blobUrl}/${rules}/`;
 
 	for (const row of tableOf(file, section, 'Rules')) {
 		// A package readme links absolutely, because npm and PyPI show it away from the repository.
@@ -279,7 +232,7 @@ export function joinRules(readmeFile: string, rows: GuideReadmeRow[], pages: Gui
 		const page = byId.get(row.id);
 
 		if (!page) {
-			throw new ExtractionError(readmeFile, `${row.id} has a row in the rule table but no page under ${flavor.dir}/docs/rules`);
+			throw new ExtractionError(readmeFile, `${row.id} has a row in the rule table but no page under ${flavor.rules}`);
 		}
 
 		if (page.level !== row.level) {

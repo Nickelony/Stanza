@@ -9,7 +9,7 @@ import {
 	type SourceSnippet,
 } from '../../src/state/model.ts';
 
-import { ExtractionError, pageName } from './source.ts';
+import { ExtractionError, pageName, sourcePaths } from './source.ts';
 
 /**
  * The rules of the Markup page, ZA2001 to ZA2010, which the readme marks `No level`: no level holds one, so only its own severity line enables it.
@@ -63,7 +63,7 @@ export function unwrapRawString(file: string, snippet: SourceSnippet): SourceSni
 }
 
 function unwrapRule(rule: Rule<SourceSnippet>): Rule<SourceSnippet> {
-	const file = `docs/rules/${pageName(rule.pageUrl)}.md`;
+	const file = `${sourcePaths.markupRules}/${pageName(rule.pageUrl)}.md`;
 
 	return {
 		...rule,
@@ -77,7 +77,7 @@ function unwrapRule(rule: Rule<SourceSnippet>): Rule<SourceSnippet> {
 }
 
 function unwrapOption(option: Option<SourceSnippet>): Option<SourceSnippet> {
-	const file = `docs/options/${option.key}.md`;
+	const file = `${sourcePaths.options}/${option.key}.md`;
 
 	return {
 		...option,
@@ -108,11 +108,7 @@ function splitPairs(pairs: RulePair[]): { markup: RulePair[]; csharp: RulePair[]
 
 	if (markup.length + csharp.length !== pairs.length) {
 		const mixed = pairs.find((pair) => isMarkupRule(pair.first) !== isMarkupRule(pair.second))!;
-
-		throw new ExtractionError(
-			'docs/Which-rule-owns-which-gap.md',
-			`the pair of ${mixed.first} and ${mixed.second} joins a markup rule to another rule`,
-		);
+		throw new ExtractionError(sourcePaths.gapOwners, `the pair of ${mixed.first} and ${mixed.second} joins a markup rule to another rule`);
 	}
 
 	return { markup, csharp };

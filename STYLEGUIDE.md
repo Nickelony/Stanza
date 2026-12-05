@@ -52,19 +52,19 @@ a machine-owned manifest such as `AnalyzerReleases.*.md`, and a JSON value, sinc
 
 - The Stanza rules `.editorconfig` enables lay out `///` comments,
   from the wrap width to the element order and the closing period.
-  `./format.ps1` applies them and the build reports what is left,
+  `dotnet/format.ps1` applies them and the build reports what is left,
   so write the words and let the tooling settle the layout.
 - Mark a language keyword with `<see langword="..."/>`. `ZA0912` does it for `null` and for the keywords `stanza_doc_langwords` lists;
   this repository lists none, so the other keywords are marked by hand. A bare `null` stays only where it is a wire term.
 - Documentation elements follow the order `DocElementOrder.ElementOrder` defines,
-  which [ZA0913](https://github.com/Nickelony/Stanza/wiki/ZA0913-Order-the-elements-of-a-documentation-comment) enforces.
+  which [ZA0913](docs/csharp/rules/ZA0913-Order-the-elements-of-a-documentation-comment.md) enforces.
 - An `<exception>` names the condition as a fragment, never with "Thrown when".
 - A `cancellationToken` parameter reads "A token that can cancel the {operation}."
   An event reads "Raised when/after", and a protected hook the base invokes reads "Invoked when/after".
 - A fallback clause after a semicolon takes a comma: `otherwise, <see .../>`.
 - CS1591 is off, so a public member needs a doc only when it carries a fact its name and signature do not.
 - A comment on what a member does or guarantees is a `///` doc on the member, and a `//` comment sits inside a body.
-  `ConventionGuardTests` fails on a `//` run directly above a member in `src`.
+  `ConventionGuardTests` fails on a `//` run directly above a member in `dotnet/src`.
 - A `//` label over a group of members keeps a blank line below it, and a test keeps its `//` comments.
 - A test needs no XML doc; its name states what it checks.
   A fixture or guard a reader cannot infer from its name earns one line.
@@ -75,10 +75,10 @@ a machine-owned manifest such as `AnalyzerReleases.*.md`, and a JSON value, sinc
 
 - A page under `docs/` owns one topic and reads in one sitting.
   It leads with what the subject does, then a command or an example, then the detail.
-- A rule page, `docs/rules/<id>-<title>.md`,
+- A rule page, `docs/csharp/rules/<id>-<title>.md` or `docs/markup/rules/<id>-<title>.md`,
   opens with the tier line its descriptor ships in and one sentence on what the rule does.
   A `// Before` and `// After` example follows, then bullets for scope, edge cases and the rule it pairs with.
-- An option page, `docs/options/<key>.md`, opens with `# <key>` and one sentence on what the key controls,
+- An option page, `docs/csharp/options/<key>.md`, opens with `# <key>` and one sentence on what the key controls,
   with its default. A table maps each value to its effect, an invalid value included;
   an example and bullets follow.
 - `RuleDocumentationGuardTests` checks both openings,
@@ -101,12 +101,14 @@ Pick the form by how the facts relate:
 - Instructions use the imperative. Behavior uses the present tense and the active voice.
 - A heading or a title uses sentence case, such as `Adding or changing a rule`: only its first word and its names take a capital.
 
-The wiki copies `docs/` flat and verbatim, and a package readme is shown outside the repository,
-so both link absolutely:
+A page is read on GitHub, where a relative link resolves,
+but NuGet, npm and PyPI show a package readme away from the repository, where it does not:
 
-- A page links another page as `https://github.com/Nickelony/Stanza/wiki/<page>` and a file as `https://github.com/Nickelony/Stanza/blob/main/<path>`.
-- A file only the repository shows, such as `CONTRIBUTING.md` or `STYLEGUIDE.md`, may link relatively; a file the wiki or NuGet shows must not,
-  because a relative link breaks there.
+- A page under `docs/` or beside the code, such as `py/docs/`, links another file by its relative path,
+  such as `ZA0004-Separate-invocation-runs.md` beside a rule page, and so does a file only the repository shows, such as `CONTRIBUTING.md`.
+- A package readme links a C# or markup rule by its configurator address, such as `https://nickelony.github.io/Stanza/#sel=ZA0004`,
+  and a guide, a JS or Python rule page or another file as `https://github.com/Nickelony/Stanza/blob/main/<path>`.
+- The changelog links absolutely too, because a GitHub release shows its section.
 - A link points at the branch, never a tag, so the reader lands on the current text.
 - A page names another file only when the reader cannot follow the topic without it.
 
@@ -186,7 +188,7 @@ shorthand when the identifier already carries the name, and compare the names ca
 ```markdown
 // Prefer
 - The named-argument rules ask for the parameter name once a call passes several arguments.
-- The [option pages](https://github.com/Nickelony/Stanza/wiki/stanza_named_argument_case) own the keys and their values.
+- The [option pages](options/stanza_named_argument_case.md) own the keys and their values.
 ```
 
 ### [Shape](#documentation-shape) - break at a clause end

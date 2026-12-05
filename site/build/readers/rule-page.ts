@@ -1,9 +1,21 @@
-import { pageLinkAttributes, wikiUrl } from '../../src/address/links.ts';
+import { pageLinkAttributes } from '../../src/address/links.ts';
 import type { Rule, RuleExample, RulePart, SourceSnippet } from '../../src/state/model.ts';
 import { parseBlocks, plainText, renderBlocks, renderInline } from '../render/markdown.ts';
 
 import { parseTier, type ReadmeRule } from './readme.ts';
-import { ExtractionError, labelSegments, pageName, readParagraph, skipBlank, splitPage, type Chunk, type CodeChunk } from './source.ts';
+import {
+	ExtractionError,
+	labelSegments,
+	normalize,
+	pageName,
+	readParagraph,
+	repositoryFile,
+	resolveLinks,
+	skipBlank,
+	splitPage,
+	type Chunk,
+	type CodeChunk,
+} from './source.ts';
 
 /** The bold line under the heading of a rule page: what a message calls it, the pattern it matches and an example of it. */
 export interface LeadLine {
@@ -85,7 +97,8 @@ export function parseRulePage(
 		throw new ExtractionError(file, 'a rule page is named ZA<4 digits>-<title>.md');
 	}
 
-	const { head, rest } = splitPage(file, text);
+	// A page links another file by its path in the repository, which the site turns into the address of the file on GitHub.
+	const { head, rest } = splitPage(file, resolveLinks(file, normalize(text)));
 	const heading = /^# (ZA\d{4}) - (.+)$/.exec(head[0] ?? '');
 
 	if (!heading) {
@@ -101,10 +114,6 @@ export function parseRulePage(
 
 	if (!readme) {
 		throw new ExtractionError(file, `${id} has no row in the rule table of the analyzer readme`);
-	}
-
-	if (readme.page !== name) {
-		throw new ExtractionError(file, `the readme row of ${id} links ${readme.page}, not this page`);
 	}
 
 	const lead = readLead(file, head, {
@@ -143,7 +152,7 @@ export function parseRulePage(
 		parts,
 		// A fence holds an example, so a key it shows, such as the misspelled one of ZA1101, names no option of the rule.
 		optionKeys: [...new Set(text.replace(/^```[\s\S]*?^```$/gm, '').match(/\bstanza_[a-z0-9]+(?:_[a-z0-9]+)*/g) ?? [])],
-		pageUrl: `${wikiUrl}/${name}`,
+		pageUrl: repositoryFile(file),
 	};
 }
 

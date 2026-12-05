@@ -3,7 +3,7 @@ import { useRef } from 'preact/hooks';
 import { useAppState } from '../../hooks/use-app-state.ts';
 import { usePage } from '../../hooks/use-page.ts';
 import { useRowList } from '../../hooks/use-row-list.ts';
-import { hasLevels } from '../../languages/language.ts';
+import { hasLevels, ruleSettingsOf } from '../../languages/language.ts';
 import {
 	effectiveState,
 	hiddenByCSharpier,
@@ -12,11 +12,11 @@ import {
 	levelState,
 	replacedBy,
 	settingOf,
-	withRule,
+	withRowSetting,
 	type EffectiveState,
 } from '../../state/config.ts';
 import { ruleDefaultLabel } from '../../state/labels.ts';
-import type { RuleSetting } from '../../state/model.ts';
+import type { Rule, RuleSetting, Snippet } from '../../state/model.ts';
 import { isSelected } from '../../state/store.ts';
 import { ScreenReaderOnly } from '../primitives.ts';
 import { Dot, Empty, Flag, GroupTitle, Panel, RowId, RowName, Rows, RowSelect, RowTitle } from '../row-list/parts.ts';
@@ -48,8 +48,8 @@ export function RuleList() {
 		panel,
 	);
 
-	const setSeverity = (id: string, value: string): void => {
-		store.set({ config: withRule(store.get().config, id, value as RuleSetting), selection: { kind: 'rule', id } });
+	const setSeverity = (rule: Rule<Snippet>, value: string): void => {
+		store.set({ config: withRowSetting(store.get().config, rule, value as RuleSetting), selection: { kind: 'rule', id: rule.id } });
 	};
 
 	return (
@@ -95,11 +95,11 @@ export function RuleList() {
 											tabIndex={anchored ? 0 : -1}
 											value={settingOf(state.config, rule)}
 											$changed={changed}
-											onChange={(event) => setSeverity(rule.id, event.currentTarget.value)}
+											onChange={(event) => setSeverity(rule, event.currentTarget.value)}
 										>
 											<option value="default">{label}</option>
 
-											{language.ruleSettings.map((setting) => (
+											{ruleSettingsOf(language, rule).map((setting) => (
 												<option key={setting} value={setting}>
 													{language.severityLabels[setting]}
 												</option>

@@ -9,12 +9,14 @@ import {
 	type EffectiveState,
 } from '../state/config.ts';
 import { enabledAt } from '../state/levels.ts';
-import { optionId, type Catalog, type Option, type Rule } from '../state/model.ts';
+import { isStylelintRule, optionId, type Catalog, type Option, type Rule } from '../state/model.ts';
 
-/** The severity every rule of a preset has, which `js/src/presets.ts` gives and the reader of the build checks. */
+/** The severity every rule of a preset has, which `js/eslint-plugin/src/presets.ts` gives and the reader of the build checks. */
 const presetSeverity = 'error';
 const eslintSeverity: Partial<Record<EffectiveState, string>> = { error: 'error', warning: 'warn' };
-const quote = (text: string): string => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
+
+/** A string literal of JavaScript, in the single quotes of the configs the page writes. */
+export const quote = (text: string): string => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
 
 /** Quotes word values and lists of strings, leaving booleans and numbers as JavaScript literals. */
 function literal<S>(option: Option<S>, value: string): string {
@@ -86,9 +88,12 @@ export function eslintOptionLines<S>(catalog: Catalog<S>, option: Option<S>, con
 	});
 }
 
-/** Writes the `eslint.config.mjs` for a configuration: the preset of the level after `eslint-config-prettier`, then what differs from it. */
+/**
+ * Writes the `eslint.config.mjs` for a configuration: the preset of the level after `eslint-config-prettier`, then what differs from it.
+ * The core rules of Stylelint go to the `stylelint.config.mjs` instead.
+ */
 export function generateEslintConfig<S>(catalog: Catalog<S>, config: Config): string {
-	const rules = catalog.rules.flatMap((rule) => ruleEntry(catalog, rule, config) ?? []);
+	const rules = catalog.rules.flatMap((rule) => (isStylelintRule(rule) ? [] : (ruleEntry(catalog, rule, config) ?? [])));
 	const settings = catalog.options.flatMap((option) => (option.global ? (settingEntry(option, config) ?? []) : []));
 	const body: string[] = [];
 

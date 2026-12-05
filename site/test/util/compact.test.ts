@@ -4,27 +4,31 @@ import { describe, expect, it } from 'vitest';
 
 import { asParsed, mapStrings } from '../../build/plugin.ts';
 import { highlightCatalog } from '../../build/render/highlight.ts';
-import { blobUrl, wikiUrl } from '../../src/address/links.ts';
+import { blobUrl } from '../../src/address/links.ts';
 import { compactHtml, expandHtml } from '../../src/util/compact.ts';
 import { realCatalog } from '../fixtures.ts';
 
-const rule = `<a href="${wikiUrl}/ZA0006-Separate-await-runs" target="_blank" rel="noopener" data-select="ZA0006"><code>ZA0006</code></a>`;
-const option = `<a href="${wikiUrl}/stanza_assertion_roots#values" target="_blank" rel="noopener" data-select="stanza_assertion_roots">roots</a>`;
-const page = `<a href="${wikiUrl}/Terms" target="_blank" rel="noopener">Terms</a>`;
-const jsRule = `<a href="${blobUrl}/js/docs/rules/separate-await-runs.md#options" target="_blank" rel="noopener" data-select="separate-await-runs">x</a>`;
-const pyRule = `<a href="${blobUrl}/py/docs/rules/ZA3006-separate-await-runs.md" target="_blank" rel="noopener" data-select="ZA3006">x</a>`;
-const guidePage = `<a href="${blobUrl}/js/docs/Quirks.md#a" target="_blank" rel="noopener">quirks</a>`;
+const rule = `<a href="${blobUrl}/docs/csharp/rules/ZA0006-Separate-await-runs.md" target="_blank" rel="noopener" data-select="ZA0006"><code>ZA0006</code></a>`;
+const markupRule = `<a href="${blobUrl}/docs/markup/rules/ZA2001-Separate-multi-line-markup-elements.md" target="_blank" rel="noopener" data-select="ZA2001">x</a>`;
+const option = `<a href="${blobUrl}/docs/csharp/options/stanza_assertion_roots.md#values" target="_blank" rel="noopener" data-select="stanza_assertion_roots">roots</a>`;
+const page = `<a href="${blobUrl}/docs/Terms.md" target="_blank" rel="noopener">Terms</a>`;
+const jsRule = `<a href="${blobUrl}/docs/js/rules/separate-await-runs.md#options" target="_blank" rel="noopener" data-select="separate-await-runs">x</a>`;
+const cssRule = `<a href="${blobUrl}/docs/js/stylelint/rules/rule-empty-line-before.md" target="_blank" rel="noopener" data-select="rule-empty-line-before">x</a>`;
+const pyRule = `<a href="${blobUrl}/docs/python/rules/ZA3006-separate-await-runs.md" target="_blank" rel="noopener" data-select="ZA3006">x</a>`;
+const codePage = `<a href="${blobUrl}/js/eslint-plugin/docs/Quirks.md#a" target="_blank" rel="noopener">quirks</a>`;
 const elsewhere = '<a href="https://example.test/a?b=1&amp;c=2" target="_blank" rel="noopener">out</a>';
 
 describe('the compact form of a link', () => {
 	it.each([
-		['a rule', rule, '<a href="~/ZA0006-Separate-await-runs"><code>ZA0006</code></a>'],
-		['an option with a fragment', option, '<a href="~/stanza_assertion_roots#values">roots</a>'],
-		['another wiki page', page, '<a href="~/Terms">Terms</a>'],
-		['a JS rule page', jsRule, `<a href="${blobUrl}/js/docs/rules/separate-await-runs.md#options">x</a>`],
-		['a Python rule page', pyRule, `<a href="${blobUrl}/py/docs/rules/ZA3006-separate-await-runs.md">x</a>`],
-		['a JS page that is no rule', guidePage, `<a href="${blobUrl}/js/docs/Quirks.md#a">quirks</a>`],
-		['a page outside the wiki', elsewhere, '<a href="https://example.test/a?b=1&amp;c=2">out</a>'],
+		['a C# rule', rule, '<a href="~/csharp/rules/ZA0006-Separate-await-runs.md"><code>ZA0006</code></a>'],
+		['a markup rule', markupRule, '<a href="~/markup/rules/ZA2001-Separate-multi-line-markup-elements.md">x</a>'],
+		['an option with a fragment', option, '<a href="~/csharp/options/stanza_assertion_roots.md#values">roots</a>'],
+		['a page of the docs that is no rule', page, '<a href="~/Terms.md">Terms</a>'],
+		['a JS rule page', jsRule, '<a href="~/js/rules/separate-await-runs.md#options">x</a>'],
+		['a Stylelint rule page', cssRule, '<a href="~/js/stylelint/rules/rule-empty-line-before.md">x</a>'],
+		['a Python rule page', pyRule, '<a href="~/python/rules/ZA3006-separate-await-runs.md">x</a>'],
+		['a page beside the code, outside the docs', codePage, `<a href="${blobUrl}/js/eslint-plugin/docs/Quirks.md#a">quirks</a>`],
+		['a page outside the repository', elsewhere, '<a href="https://example.test/a?b=1&amp;c=2">out</a>'],
 	])('keeps only the address of %s, and writes it back whole', (_name, full, compact) => {
 		expect(compactHtml(full)).toBe(compact);
 		expect(expandHtml(compact)).toBe(full);
@@ -36,7 +40,7 @@ describe('the compact form of a link', () => {
 	});
 
 	it('refuses a link it would not write back as it stood', () => {
-		const odd = `<a href="${wikiUrl}/ZA0006-Separate-await-runs" target="_blank" rel="noopener" data-select="ZA0008">x</a>`;
+		const odd = `<a href="${blobUrl}/docs/csharp/rules/ZA0006-Separate-await-runs.md" target="_blank" rel="noopener" data-select="ZA0008">x</a>`;
 		expect(() => compactHtml(odd)).toThrowError(/cannot be written in the compact form/);
 	});
 });

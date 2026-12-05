@@ -17,7 +17,7 @@ from nickelony_stanza.rules.base import LEVELS, Rule
 from tests.helpers import fix_with
 
 ROOT = Path(__file__).parent.parent
-PAGES = ROOT / "docs" / "rules"
+PAGES = ROOT.parent / "docs" / "python" / "rules"
 FENCE = "```"
 
 # The rules that keep a run read the runs of the rules that group it, so their examples run with one of those enabled.
@@ -87,11 +87,11 @@ def test_a_page_names_its_title_its_level_and_its_counterparts(rule: Rule) -> No
         assert "## C# counterpart\n\nNone." in page
     else:
         assert f"## C# counterpart\n\n[{csharp} - " in page
-        assert f"https://github.com/Nickelony/Stanza/wiki/{csharp}-" in page
+        assert f"](../../csharp/rules/{csharp}-" in page
 
 
 def test_a_code_is_a_csharp_code_plus_3000_with_a_page_or_is_python_only() -> None:
-    csharp_pages = ROOT.parent / "docs" / "rules"
+    csharp_pages = ROOT.parent / "docs" / "csharp" / "rules"
 
     for rule in ALL_RULES:
         if not _is_python_only(rule):
@@ -102,19 +102,19 @@ def test_a_code_is_a_csharp_code_plus_3000_with_a_page_or_is_python_only() -> No
 
 
 def test_the_js_counterparts_point_at_rules_that_exist() -> None:
-    js_pages = {path.stem for path in (ROOT.parent / "js" / "docs" / "rules").glob("*.md")}
+    js_pages = {path.stem for path in (ROOT.parent / "docs" / "js" / "rules").glob("*.md")}
 
     for rule in ALL_RULES:
-        for name in re.findall(r"/js/docs/rules/([\w-]+)\.md", _page(rule)):
+        for name in re.findall(r"\.\./js/rules/([\w-]+)\.md", _page(rule)):
             assert name in js_pages
 
 
 def test_a_js_rule_of_the_same_name_is_linked_and_a_page_without_a_link_says_none() -> None:
-    js_pages = {path.stem for path in (ROOT.parent / "js" / "docs" / "rules").glob("*.md")}
+    js_pages = {path.stem for path in (ROOT.parent / "docs" / "js" / "rules").glob("*.md")}
 
     for rule in ALL_RULES:
         section = _page(rule).partition("## JS counterpart")[2].strip()
-        linked = re.findall(r"/js/docs/rules/([\w-]+)\.md", section)
+        linked = re.findall(r"\.\./js/rules/([\w-]+)\.md", section)
 
         if rule.name in js_pages:
             assert rule.name in linked, f"{rule.code} does not link the JS rule of its name"
@@ -133,7 +133,7 @@ def test_the_readme_lists_each_rule_with_its_level_and_its_csharp_code() -> None
         assert f"`{rule.name}`" in row
         assert f"| {rule.level} |" in row
         assert row.endswith("| None |" if _is_python_only(rule) else f"| `{csharp}` |")
-        assert f"docs/rules/{rule.code}-{rule.name}.md" in row
+        assert f"docs/python/rules/{rule.code}-{rule.name}.md" in row
 
     assert sum(1 for line in readme.splitlines() if re.match(r"\| \[`ZA3\d+`\]", line)) == len(ALL_RULES)
 
@@ -151,10 +151,10 @@ def test_the_rule_map_lists_each_rule_and_the_owner_order() -> None:
 
 
 def _csharp_titles() -> dict[str, str]:
-    """Reads the title of each C# rule from the `# <code> - <title>` heading of its page under `docs/rules`."""
+    """Reads the title of each C# rule from the `# <code> - <title>` heading of its page under `docs/csharp/rules`."""
     titles = {}
 
-    for path in (ROOT.parent / "docs" / "rules").glob("*.md"):
+    for path in (ROOT.parent / "docs" / "csharp" / "rules").glob("*.md"):
         heading = re.match(r"# (ZA\d{4}) - (.+)", path.read_text(encoding="utf-8"))
 
         assert heading is not None, f"{path.name} has no heading of a code and a title"
@@ -275,7 +275,7 @@ def _documented_default(row: str) -> object:
 
 
 def test_the_configuration_page_documents_every_key_with_its_default() -> None:
-    page = (ROOT / "docs" / "Configuration.md").read_text(encoding="utf-8")
+    page = (ROOT.parent / "docs" / "python" / "Configuration.md").read_text(encoding="utf-8")
     defaults = _defaults()
 
     assert set(defaults) == _KEYS
@@ -392,7 +392,7 @@ def test_the_default_half_is_the_one_a_level_enables(row: tuple[tuple[str, ...],
 def test_the_pages_of_both_halves_link_the_pair_table(row: tuple[tuple[str, ...], str, str]) -> None:
     for rule in ALL_RULES:
         if rule.code in row[0]:
-            assert "](../Rule-map.md#pairs-and-their-default-halves)" in _page(rule)
+            assert "](../../../py/docs/Rule-map.md#pairs-and-their-default-halves)" in _page(rule)
 
 
 def test_a_command_reports_no_conflict_when_both_halves_are_enabled(

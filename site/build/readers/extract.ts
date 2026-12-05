@@ -13,6 +13,9 @@ type ParsedRule = ReturnType<typeof parseRulePage>;
 /** The rule ID a rule page file starts with, such as `ZA0001` for `ZA0001-Some-title.md`. */
 const idOfPage = (file: string): string => pageName(file).slice(0, 'ZA0000'.length);
 
+/** Where a failure says the rule pages are: the C# and the markup rules each have a directory. */
+const rulePagePaths = `${sourcePaths.rules} or ${sourcePaths.markupRules}`;
+
 /** Parses each rule page against its readme row, and fails on a page with no row and on a row with no page. */
 function parseRules(sources: ExtractionSources, readme: Readme): Map<string, ParsedRule> {
 	const parsedRules = new Map<string, ParsedRule>();
@@ -39,7 +42,7 @@ function parseRules(sources: ExtractionSources, readme: Readme): Map<string, Par
 
 	for (const row of readme.rules) {
 		if (!parsedRules.has(row.id)) {
-			throw new ExtractionError(sources.readme.file, `${row.id} has a row in the rule table but no page under docs/rules`);
+			throw new ExtractionError(sources.readme.file, `${row.id} has a row in the rule table but no page under ${rulePagePaths}`);
 		}
 	}
 
@@ -153,7 +156,7 @@ function checkLevels(sources: ExtractionSources, readme: Readme, levels: Map<str
 		}
 
 		if (!parsedRules.has(id)) {
-			throw new ExtractionError(sources.levels.file, `${id} has a row in the level table but no page under docs/rules`);
+			throw new ExtractionError(sources.levels.file, `${id} has a row in the level table but no page under ${rulePagePaths}`);
 		}
 	}
 }
@@ -172,18 +175,18 @@ function parseOptions(sources: ExtractionSources, readme: Readme, profiles: read
 
 	for (const row of readme.options) {
 		if (!parsedOptions.some((option) => option.key === row.key)) {
-			throw new ExtractionError(sources.readme.file, `${row.key} has a row in the option table but no page under docs/options`);
+			throw new ExtractionError(sources.readme.file, `${row.key} has a row in the option table but no page under ${sourcePaths.options}`);
 		}
 	}
 
 	return parsedOptions;
 }
 
-/** Fails on a rule that the pair table or the section on layout that CSharpier undoes names and that has no page under docs/rules. */
+/** Fails on a rule that the pair table or the section on layout that CSharpier undoes names and that has no rule page. */
 function checkNamedRules(sources: ExtractionSources, parsedRules: Map<string, ParsedRule>, pairs: RulePair[], listed: string[]): void {
 	for (const id of pairs.flatMap((pair) => [pair.first, pair.second])) {
 		if (!parsedRules.has(id)) {
-			throw new ExtractionError(sources.gapOwners.file, `the pair table names ${id}, which has no page under docs/rules`);
+			throw new ExtractionError(sources.gapOwners.file, `the pair table names ${id}, which has no page under ${rulePagePaths}`);
 		}
 	}
 
@@ -191,7 +194,7 @@ function checkNamedRules(sources: ExtractionSources, parsedRules: Map<string, Pa
 		if (!parsedRules.has(id)) {
 			throw new ExtractionError(
 				sources.formatters.file,
-				`the section on layout that CSharpier undoes links ${id}, which has no page under docs/rules`,
+				`the section on layout that CSharpier undoes links ${id}, which has no page under ${rulePagePaths}`,
 			);
 		}
 	}
@@ -205,7 +208,7 @@ function checkPageReferences(parsedRules: Map<string, ParsedRule>, parsedOptions
 		const missing = rule.optionKeys.find((key) => !optionKeys.has(key));
 
 		if (missing !== undefined) {
-			throw new ExtractionError(rule.file, `the page names ${missing}, which has no page under docs/options`);
+			throw new ExtractionError(rule.file, `the page names ${missing}, which has no page under ${sourcePaths.options}`);
 		}
 	}
 
@@ -213,7 +216,7 @@ function checkPageReferences(parsedRules: Map<string, ParsedRule>, parsedOptions
 		const missing = option.readByRules.find((id) => !parsedRules.has(id));
 
 		if (missing !== undefined) {
-			throw new ExtractionError(option.file, `the "Read by" line names ${missing}, which has no page under docs/rules`);
+			throw new ExtractionError(option.file, `the "Read by" line names ${missing}, which has no page under ${rulePagePaths}`);
 		}
 	}
 }
@@ -321,7 +324,11 @@ export function extractFromSources(sources: ExtractionSources): SourceCatalog {
 /** Reads the pages under a repository root and returns what the site shows. Throws an `ExtractionError` on a page it cannot read. */
 export function extractCatalog(root: string): SourceCatalog {
 	return extractFromSources({
-		rules: readFiles(root, sourcePaths.rules, /^ZA\d{4}-.+\.md$/, 'rule'),
+		rules: [
+			...readFiles(root, sourcePaths.rules, /^ZA\d{4}-.+\.md$/, 'rule'),
+			...readFiles(root, sourcePaths.markupRules, /^ZA\d{4}-.+\.md$/, 'rule'),
+		],
+
 		options: readFiles(root, sourcePaths.options, /^stanza_[a-z0-9_]+\.md$/, 'option'),
 		readme: readOne(root, sourcePaths.readme),
 		markupBehavior: readOne(root, sourcePaths.markupBehavior),

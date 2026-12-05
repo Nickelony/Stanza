@@ -171,7 +171,8 @@ export function parseTightPairs(file: string, text: string): RulePair[] {
 	});
 }
 
-export const csharpierAnchor = 'Working-with-formatters#layout-that-csharpier-undoes';
+/** What a rule page links when CSharpier undoes the rule: the section of the formatters page, by the end of its path. */
+export const csharpierAnchor = 'Working-with-formatters.md#layout-that-csharpier-undoes';
 
 /** Returns the IDs of the rules the section on layout that CSharpier undoes links, on the formatters page. */
 export function parseUndoneByCSharpier(file: string, text: string): string[] {
@@ -179,5 +180,6 @@ export function parseUndoneByCSharpier(file: string, text: string): string[] {
 	const { from, to } = sectionOf(file, lines, 'Layout that CSharpier undoes');
 	const section = lines.slice(from, to).join('\n');
 
-	return [...new Set([...section.matchAll(/\/wiki\/(ZA\d{4})-/g)].map((match) => match[1]!))];
+	// The section links a C# rule beside it under `rules`, and a markup rule under `../markup/rules`.
+	return [...new Set([...section.matchAll(/\]\((?:\.\.\/markup\/)?rules\/(ZA\d{4})-/g)].map((match) => match[1]!))];
 }

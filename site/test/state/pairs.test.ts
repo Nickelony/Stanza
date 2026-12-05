@@ -50,7 +50,7 @@ describe('a half of a Python pair that the level enables', () => {
 	});
 
 	it('is back on when the level changes, because the visitor settings are dropped', () => {
-		const config = withLevel(configOf({ rules: { ZA3112: 'error' } }), 'strong');
+		const config = withLevel(configOf({ rules: { ZA3112: 'error' } }), 'strong', realPython);
 		expect(effectiveState(rule('ZA3111'), config)).toBe('error');
 	});
 });

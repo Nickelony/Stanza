@@ -1,6 +1,6 @@
 import type { Config, EffectiveState } from '../state/config.ts';
 import type { Level, PackageSeverity } from '../state/levels.ts';
-import type { Option, Rule, Severity, SiteCatalog, Snippet } from '../state/model.ts';
+import { isStylelintRule, type Option, type Rule, type Severity, type SiteCatalog, type Snippet } from '../state/model.ts';
 
 /** The languages Stanza has a page for; the id picks the descriptor and the catalog a page loads. */
 export type LanguageId = 'csharp' | 'markup' | 'js' | 'python';
@@ -29,6 +29,12 @@ export interface OutputBlock {
 	/** Whether the import, the conflict list and the choices about the file sit with this block. */
 	tools: boolean;
 
+	/**
+	 * The checkbox that adds the block, which sits in the bar of the block above it, and the field of the configuration that keeps the choice;
+	 * absent for a block the page always writes.
+	 */
+	toggle?: { field: 'stylelintConfig'; label: string; hint: string };
+
 	write(catalog: SiteCatalog, config: Config): string;
 }
 
@@ -40,7 +46,7 @@ export interface Language {
 	title: string;
 	description: string;
 
-	/** Where the full page of a rule is, as the link under the preview words it: `on the wiki`. */
+	/** Where the full page of a rule is, as the link under the preview words it: `on GitHub`. */
 	pageHost: string;
 
 	/** The sentence the page shows without JavaScript, and the link that ends it. */
@@ -81,6 +87,14 @@ export interface Language {
 
 /** Whether the language has levels: a Level picker, a hint for each, and the level in the address. */
 export const hasLevels = (language: Pick<Language, 'levelHints'>): boolean => language.levelHints !== null;
+
+/** Whether the page offers the `stylelint.config.mjs`, so its checkbox and its key of the address hash exist. */
+export const hasStylelintConfig = (language: Language): boolean => language.outputs.some((block) => block.toggle?.field === 'stylelintConfig');
+
+/** What a rule's own dropdown offers besides its default: a core rule of Stylelint is on or off, and the page sets no severity for it. */
+export function ruleSettingsOf<S>(language: Pick<Language, 'ruleSettings'>, rule: Rule<S>): readonly Severity[] {
+	return isStylelintRule(rule) ? ['none'] : language.ruleSettings;
+}
 
 /** Whether the page imports an `.editorconfig`, lists conflicts, and offers Every setting and the markup section, because one block has the tools. */
 export const hasEditorConfigTools = (language: Language): boolean => language.outputs.some((block) => block.tools);

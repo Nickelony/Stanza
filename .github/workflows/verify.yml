@@ -1,8 +1,23 @@
-name: Verify
+name: Release gate
 
-# The wiki is checked by hand with ./wiki.ps1 -Check, not by these jobs.
 on:
+  # The release workflow runs this full gate before it publishes; a pull request runs the quicker one of ci.yml.
   workflow_call:
+    inputs:
+      version:
+        description: >-
+          The version the packages are built and packed with.
+        required: false
+        type: string
+        default: ''
+      cache:
+        description: >-
+          Whether the jobs cache the NuGet packages between runs.
+        required: false
+        type: boolean
+        default: true
+  # A manual run checks a branch before it is tagged.
+  workflow_dispatch:
     inputs:
       version:
         description: >-
@@ -40,6 +55,11 @@ jobs:
     # The version argument of the build and the pack, empty when the caller names no version.
     env:
       VERSION_PROPERTY: ${{ inputs.version != '' && format('-p:Version={0}', inputs.version) || '' }}
+
+    # The solution, its SDK pin and its tool manifest live in dotnet/.
+    defaults:
+      run:
+        working-directory: dotnet
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,7 +125,7 @@ jobs:
       # A runner that cannot make a link or deny a directory skips those tests silently, so only a skip a test states by design passes.
       - name: Check the skipped tests
         shell: pwsh
-        run: ./.github/scripts/Assert-ExpectedSkips.ps1 -Results (Join-Path $env:RUNNER_TEMP 'test-results')
+        run: ../.github/scripts/Assert-ExpectedSkips.ps1 -Results (Join-Path $env:RUNNER_TEMP 'test-results')
 
       - name: Check formatting and analyzer rules
         shell: pwsh
@@ -130,23 +150,25 @@ jobs:
           }
 
           # The release publishes this directory, so it holds the packages of package-ids.txt and nothing else.
-          ./.github/scripts/Assert-PackageSet.ps1
+          ../.github/scripts/Assert-PackageSet.ps1
 
       - name: Upload the packages
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
-          path: artifacts/*.nupkg
+          path: dotnet/artifacts/*.nupkg
           if-no-files-found: error
 
       # The packed tool goes to a directory of its own, so the repository's tool manifest stays as committed.
+      # The check runs from the root, so it reads the markup of every product.
       - name: Check the repository's own markup from the package
         if: runner.os == 'Windows'
         shell: pwsh
+        working-directory: .
         run: |
           $tools = Join-Path $env:RUNNER_TEMP 'markup-tool'
-          ./.github/scripts/Install-Package.ps1 -Id Nickelony.Stanza.Markup -ToolPath $tools
+          ./.github/scripts/Install-Package.ps1 -Id Nickelony.Stanza.Markup -ToolPath $tools -Directory dotnet/artifacts
 
           & (Join-Path $tools 'stanza-markup.exe') check . --strict
 
@@ -164,38 +186,8 @@ jobs:
             throw "The gate left the checkout dirty: $($dirty -join '; ')"
           }
 
-  # The pages and the comments follow STYLEGUIDE.md, which the Vale style in .vale/styles/Stanza checks.
-  prose:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    permissions:
-      contents: read
-
-    env:
-      VALE_VERSION: 3.25.1
-      VALE_SHA256: 4bf5c5176b682b1da0830f471584d3494f1c2e27ee3029e1ad6f6661d4962182
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # A pinned release whose checksum matches, so a changed download cannot run.
-      - name: Install Vale
-        run: |
-          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
-          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/$archive"
-          echo "$VALE_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
-          mkdir -p "$RUNNER_TEMP/vale"
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/vale" vale
-          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
-
-      - name: Check the prose
-        run: vale --glob='!**/{bin,obj,artifacts}/**' .
-
   # The release script and the changelog check run for real only when a release is cut, so these steps run them on fixture changelogs.
-  # The test also runs release.ps1 in a throwaway git repository, and never runs wiki.ps1.
+  # The test also runs release.ps1 in a throwaway git repository.
   release-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -219,6 +211,10 @@ jobs:
 
     permissions:
       contents: read
+
+    defaults:
+      run:
+        working-directory: dotnet
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -267,7 +263,32 @@ jobs:
       # The C# 14 tests fail on this leg instead of skipping, so a skip here needs a design a test states.
       - name: Check the skipped tests
         shell: pwsh
-        run: ./.github/scripts/Assert-ExpectedSkips.ps1 -Results (Join-Path $env:RUNNER_TEMP 'test-results')
+        run: ../.github/scripts/Assert-ExpectedSkips.ps1 -Results (Join-Path $env:RUNNER_TEMP 'test-results')
+
+  # dotnet/Directory.Build.props keeps the audit codes warnings, so no build fails on an advisory;
+  # this job turns them into errors, so a known advisory in any package the solution restores stops the release before it publishes.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No step of this job runs the tests, so it skips the .NET 8 SDK they run on.
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          test-runtime: 'false'
+          cache: ${{ inputs.cache }}
+
+      # Restore audits the direct and the transitive packages of every project the solution names.
+      - name: Audit the packages
+        working-directory: dotnet
+        run: dotnet restore Nickelony.Stanza.slnx --force -p:StanzaAuditStrict=true
 
   # The runner ships a .NET 8 runtime, which each tool would pick,
   # so the smoke steps set DOTNET_ROLL_FORWARD around the tool's own calls to run it on the newest runtime installed;
@@ -444,7 +465,7 @@ jobs:
           }
 
       # The SDK compiler is a newer Roslyn than the floor the analyzers build against, so the build above never loads them on it.
-      # This build takes the compiler of the floor named in Directory.Packages.props from its toolset package;
+      # This build takes the compiler of the floor named in dotnet/Directory.Packages.props from its toolset package;
       # `RoslynCompilerType=Custom` stops the SDK from putting its own compiler back in place of it.
       # A build one minor version below the floor then proves the package warns where it can load nothing.
       - name: The analyzer package reports on the Roslyn floor and warns below it
@@ -452,7 +473,7 @@ jobs:
         run: |
           $install = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/Install-Package.ps1'
           $artifacts = Join-Path $env:GITHUB_WORKSPACE 'artifacts'
-          $props = [xml](Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Directory.Packages.props') -Raw)
+          $props = [xml](Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'dotnet/Directory.Packages.props') -Raw)
 
           # A test leg may raise the version, so only the property without a condition names the floor.
           $floor = @(
@@ -462,7 +483,7 @@ jobs:
           )[0]
 
           if (-not $floor) {
-            throw 'Directory.Packages.props names no Roslyn floor.'
+            throw 'dotnet/Directory.Packages.props names no Roslyn floor.'
           }
 
           $smoke = Join-Path $env:RUNNER_TEMP 'stanza-roslyn-floor-smoke'
@@ -559,7 +580,7 @@ jobs:
     needs: build
 
     steps:
-      # Only the scripts are needed, and a sparse checkout keeps the SDK pin of global.json out of this job.
+      # Only the scripts are needed, and a sparse checkout keeps the SDK pin of dotnet/global.json out of this job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts

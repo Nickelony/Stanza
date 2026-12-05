@@ -147,6 +147,39 @@ describe('the address hash of JS and Python', () => {
 		expect(state.config.rules).toEqual({ 'separate-jump-statements': 'warning' });
 	});
 
+	it('round-trips the Stylelint config checkbox as css, and a CSS rule that is off', () => {
+		const config = { ...emptyConfig('error'), rules: { 'rule-empty-line-before': 'none' as const }, stylelintConfig: true };
+		const hash = encodeHash(realJavascript, { config, selection: { kind: 'rule', id: 'rule-empty-line-before' } }, javascript);
+
+		expect(hash).toBe('rule-empty-line-before=n&css=1&sel=rule-empty-line-before');
+		expect(decodeHash(realJavascript, hash, javascript)).toEqual({ config, selection: { kind: 'rule', id: 'rule-empty-line-before' } });
+
+		// A CSS rule set by a hand-edited address leaves the box as the address gives it.
+		expect(decodeHash(realJavascript, 'rule-empty-line-before=n', javascript).config).toMatchObject({ stylelintConfig: false });
+	});
+
+	it('takes css as a key that no rule or option of the JS page takes, and reads it on the JS page alone', () => {
+		expect(realJavascript.rules.map((rule) => rule.id)).not.toContain('css');
+		expect(realJavascript.options.map((option) => option.key)).not.toContain('css');
+
+		for (const [catalog, language] of [
+			[realCatalog, csharp],
+			[realMarkup, markup],
+			[realPython, python],
+		] as const) {
+			expect(decodeHash(catalog, 'css=1', language).config.stylelintConfig).toBe(false);
+
+			expect(
+				encodeHash(catalog, { config: { ...emptyConfig(language.defaultSeverity), stylelintConfig: true }, selection: null }, language),
+			).not.toContain('css');
+		}
+	});
+
+	it('drops a severity for a CSS rule, which is on or off', () => {
+		const state = decodeHash(realJavascript, 'rule-empty-line-before=w&at-rule-empty-line-before=e&declaration-empty-line-before=n', javascript);
+		expect(state.config.rules).toEqual({ 'declaration-empty-line-before': 'none' });
+	});
+
 	it('round-trips a Python configuration, which has a level, rules that are on or off, and keys', () => {
 		const config = {
 			...emptyConfig('error'),

@@ -3,7 +3,7 @@ import { counted } from '../util/counted.ts';
 
 import { levelState, replacedBy, type Config } from './config.ts';
 import type { Formatter, Level } from './levels.ts';
-import type { Option, Rule } from './model.ts';
+import { isStylelintRule, type Option, type Rule } from './model.ts';
 
 export const levelLabels: Record<Level, string> = {
 	minimal: 'Minimal',
@@ -42,6 +42,11 @@ export function summaryText(level: Level | null, changes: number): string {
 /** The label of a rule's "use the level" choice, which says what the level gives. */
 export function ruleDefaultLabel<S>(rule: Rule<S>, config: Config, language: Pick<Language, 'stateLabels' | 'levelHints'>): string {
 	const state = levelState(rule, config);
+
+	// A core rule of Stylelint follows stylelint-config-stanza, which turns it on, and no level.
+	if (isStylelintRule(rule)) {
+		return 'Default (On)';
+	}
 
 	// Without levels the choice follows no level, so the label names the default itself.
 	if (!hasLevels(language)) {

@@ -1,0 +1,28 @@
+# separate-directives
+
+**Level: minimal.**
+Adds a blank line below the shebang and the directive prologue of a file or function.
+
+```ts
+// Before
+#!/usr/bin/env node
+'use strict';
+run();
+
+// After
+#!/usr/bin/env node
+
+'use strict';
+
+run();
+```
+
+- A directive is a string statement at the top, such as `'use strict'` or `'use client'`, and the statements of the prologue stay together.
+- A function body has a prologue of its own.
+- A comment directly above the first statement moves with it, so the blank line goes above the comment.
+- A string statement below other code is not a directive and is left alone.
+
+## C# counterpart
+
+[ZA0021 - Separate the file-scoped namespace](../../csharp/rules/ZA0021-Separate-the-file-scoped-namespace.md),
+the header of a C# file.

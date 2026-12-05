@@ -175,7 +175,7 @@ A gap in what the resolver sees leaves the call unresolved, so a skip reason nam
 - The project passes the caps of the scan, or the scan cannot read a directory or a source file,
   so no check that reads every module can clear the call, as [the project index](#the-project-index) says.
 
-The [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) lists each skipped callee and the caps.
+The [rule page](../../docs/python/rules/ZA3501-name-call-arguments.md#what-it-names) lists each skipped callee and the caps.
 
 ### The project index
 
@@ -189,11 +189,11 @@ The checks for test doubles and for subclasses need every module of the project,
 - A root that holds `pyproject.toml`, `setup.py` or `setup.cfg`, its `src` directory, and every root `source-roots` names are read as a whole tree.
 - Any other root is read flat: its own `.py` files, plus the regular packages directly under it, each read whole.
 - The home directory and a filesystem or drive root are read flat alone, because a tree that large is no project.
-  The `source-roots` key refuses them, as the [configuration page](Configuration.md#keys) says.
+  The `source-roots` key refuses them, as the [configuration page](../../docs/python/Configuration.md#keys) says.
 - The scan never follows a symlink or junction.
-  It skips the directories a [directory scan](Configuration.md#command-line) skips, every dot-directory, `site-packages`
+  It skips the directories a [directory scan](../../docs/python/Configuration.md#command-line) skips, every dot-directory, `site-packages`
   and every directory that holds `pyvenv.cfg`, so caches, builds and environments stay out.
-- Past the file and size caps that the [rule page](rules/ZA3501-name-call-arguments.md#what-it-names) gives, the scan stops and every call is left alone,
+- Past the file and size caps that the [rule page](../../docs/python/rules/ZA3501-name-call-arguments.md#what-it-names) gives, the scan stops and every call is left alone,
   because a check that misses a module could clear a call wrongly.
 - A directory the scan descends into, or a source file it lists, that cannot be read stops the scan the same way.
   A source file that reads but does not decode or parse is left out, because the interpreter cannot import it either.

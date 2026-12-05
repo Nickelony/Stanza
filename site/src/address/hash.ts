@@ -1,8 +1,8 @@
-import { hasEditorConfigTools, hasLevels, type Language } from '../languages/language.ts';
+import { hasEditorConfigTools, hasLevels, hasStylelintConfig, ruleSettingsOf, type Language } from '../languages/language.ts';
 import { checkOption, emptyConfig, severities, type Config } from '../state/config.ts';
 import { defaultFormatter, defaultLevel, formatters, levels } from '../state/levels.ts';
 import { optionId, type Catalog, type Severity } from '../state/model.ts';
-import { selectionOf, type Selection } from '../state/selection.ts';
+import { firstSelection, selectionOf, type Selection } from '../state/selection.ts';
 import { opening, type AppState } from '../state/store.ts';
 
 const letters: Record<Severity, string> = {
@@ -49,6 +49,11 @@ export function encodeHash<S>(catalog: Catalog<S>, state: HashState, language: L
 		params.set('markup', '0');
 	}
 
+	// The JS page writes the `stylelint.config.mjs` as `css`, a key no rule or option of it takes.
+	if (hasStylelintConfig(language) && state.config.stylelintConfig) {
+		params.set('css', '1');
+	}
+
 	if (hasLevels(language) && state.config.level !== defaultLevel) {
 		params.set('level', state.config.level);
 	}
@@ -76,7 +81,7 @@ export function decodeHash<S>(catalog: Catalog<S>, hash: string, language: Langu
 	for (const rule of catalog.rules) {
 		const severity = bySeverity.get(params.get(rule.id) ?? '');
 
-		if (severity && language.ruleSettings.includes(severity)) {
+		if (severity && ruleSettingsOf(language, rule).includes(severity)) {
 			config.rules[rule.id] = severity;
 		}
 	}
@@ -92,6 +97,7 @@ export function decodeHash<S>(catalog: Catalog<S>, hash: string, language: Langu
 
 	config.everySetting = hasEditorConfigTools(language) && params.get('all') === '1';
 	config.markupSection = !hasEditorConfigTools(language) || params.get('markup') !== '0';
+	config.stylelintConfig = hasStylelintConfig(language) && params.get('css') === '1';
 	config.level = hasLevels(language) ? (levels.find((level) => level === params.get('level')) ?? defaultLevel) : 'none';
 	config.severity = language.severities.find((severity) => severity === params.get('severity')) ?? language.defaultSeverity;
 
@@ -102,6 +108,15 @@ export function decodeHash<S>(catalog: Catalog<S>, hash: string, language: Langu
 	const selected = params.get('sel') ?? '';
 
 	return { config, selection: selectionOf(catalog, selected) };
+}
+
+/**
+ * The state a page opens in: the form and the selection the hash names, or the first rule, with no filter.
+ * A help link's hash names only its rule, so the rule shows in the list and the preview whether or not the level enables it.
+ */
+export function openingState<S>(catalog: Catalog<S>, hash: string, language: Language): AppState {
+	const fromHash = decodeHash(catalog, hash, language);
+	return { config: fromHash.config, selection: fromHash.selection ?? firstSelection(catalog, 'rule'), query: '', changedOnly: false, variant: 0 };
 }
 
 /** The change a hash the visitor typed makes to the state; a selection it names opens on its first variant, in view under the filters. */

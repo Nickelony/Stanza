@@ -7,6 +7,7 @@ import { saveFile } from '../../util/clipboard.ts';
 import type { ImportedFile } from '../editorconfig-tools/types.ts';
 import { Button } from '../primitives.ts';
 
+import { BlockToggle } from './block-toggle.tsx';
 import { ColoredText } from './colored-text.tsx';
 import { EditorConfigChoices } from './editorconfig-choices.tsx';
 import { Actions, Bar, Code, CopyStatus, Note, Title } from './parts.ts';
@@ -25,7 +26,7 @@ const ImportReport = lazyTool('ImportReport');
 const Conflicts = lazyTool('Conflicts');
 
 /** One block of output: its bar with the title and the buttons, and the generated text under it. */
-export function OutputSection({ block, index }: BlockProps) {
+export function OutputSection({ block, index, next }: BlockProps) {
 	const catalog = useCatalog();
 	const { config } = useAppState();
 	const [imported, setImported] = useState<ImportedFile | null>(null);
@@ -42,6 +43,7 @@ export function OutputSection({ block, index }: BlockProps) {
 				<Title>{block.title}</Title>
 				{block.note !== null && <Note>{block.note}</Note>}
 				{block.tools && <EditorConfigChoices />}
+				{next?.toggle !== undefined && <BlockToggle toggle={next.toggle} />}
 
 				<Actions>
 					<CopyStatus role="status">{copy.message || null}</CopyStatus>

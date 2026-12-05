@@ -171,7 +171,7 @@ describe('the examples of the Markup page', () => {
 	});
 
 	it('fail the build on a C# example that is not a raw string constant', () => {
-		const sources = withText(realSources(), 'docs/rules/ZA2001-Separate-multi-line-markup-elements.md', (text) =>
+		const sources = withText(realSources(), 'docs/markup/rules/ZA2001-Separate-multi-line-markup-elements.md', (text) =>
 			text.replace('const string Project = """', 'var project = """'),
 		);
 

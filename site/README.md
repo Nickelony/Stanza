@@ -5,15 +5,15 @@ It is published at <https://nickelony.github.io/Stanza/> by the [Pages workflow]
 The first deployment needs a one-time setting in the repository: Settings, Pages, Source set to GitHub Actions.
 
 ```text
-cd js
+cd js/eslint-plugin
 npm ci
 npm run build
-cd ../site
+cd ../../site
 npm ci
 npm run dev
 ```
 
-The site lints with [JS Stanza](../js/README.md), which it links from `js/`, so `js/` is built first.
+The site lints with [JS Stanza](../js/eslint-plugin/README.md), which it links from `js/eslint-plugin/`, so that package is built first.
 oxlint loads the plugin, because typescript-eslint does not yet support the TypeScript 7 of the site.
 A test keeps the rules of [`.oxlintrc.json`](.oxlintrc.json) equal to the `strong` preset and the opt-in rules that keep a run together.
 
@@ -33,7 +33,7 @@ and the blank lines of both as [`stylelint-config-stanza`](../js/stylelint-confi
 `npm run lint:fix` applies the fixes of oxlint, the blank lines of JS Stanza among them,
 and `npx stylelint --fix "src/**/*.{css,ts,tsx}"` reorders the properties and writes the blank lines.
 
-The [Pages workflow](../.github/workflows/pages.yml) builds `js/` and installs the packages of its stylelint config.
+The [Pages workflow](../.github/workflows/pages.yml) builds the plugin in `js/eslint-plugin/` and installs the packages of the stylelint config.
 It then runs the format check, lint, typecheck, test and build
 on a pull request, and on a push to `main`, that changes a file the build or the lint reads.
 
@@ -80,12 +80,16 @@ The site has one page for each language and one for the markup rules, and the pa
 | --- | --- | --- | --- |
 | C# | `/Stanza/` | The MSBuild properties and the `.editorconfig` | `level`, `formatter`, `severity`, `all`, `markup`, `sel`, and a rule ID or an option key with a value. |
 | Markup | `/Stanza/markup/` | The `.editorconfig` | `all`, `markup`, `sel`, and a rule ID or an option key with a value. |
-| JS/TS | `/Stanza/js/` | The `eslint.config.mjs` | `level`, `severity`, `sel`, and a rule name or an option key with a value, where a rule's own option is written `<rule>.<key>`. |
+| JS/TS | `/Stanza/js/` | The `eslint.config.mjs` and the `stylelint.config.mjs` | `level`, `severity`, `css`, `sel`, and a rule name or an option key with a value, where a rule's own option is written `<rule>.<key>`. |
 | Python | `/Stanza/py/` | The `[tool.stanza]` table, which downloads as `pyproject-stanza.toml` | `level`, `sel`, and a rule code or a key with a value. |
 
 The links of the header switch between the pages and carry the picked level in the hash, which the Markup page ignores.
 The link to the page the visitor is on carries the whole hash instead, so a click on it changes nothing.
 Python Stanza reports no severity, so its page has no severity picker, and a rule is enabled or disabled.
+
+A diagnostic's help link is the address of its page with a hash of `sel` alone,
+which opens on that rule with no filter, whether or not the level enables the rule.
+The gap text of a rule in the analyzer readme links the rule the same way.
 
 Only the C# page and the Markup page import an `.editorconfig` and list conflicts.
 That code loads as a chunk of its own, which the other pages never fetch.
@@ -107,8 +111,6 @@ Each catalog is the module `virtual:stanza-catalog/<language>`, so a page can lo
 
 The JS and Python readers take the rules from the rule pages, and the levels and summaries from the readme table.
 They take the keys and defaults from the code that owns them, and fail the build when the sources disagree.
-A rule page links its neighbors by a relative path, which the reader turns into a GitHub address.
-A link to another rule page selects that rule.
 
 The JS and Python packages take a half of a pair out of the level when a file enables its opposite,
 so their pages show that half as off.
@@ -146,6 +148,8 @@ and a whole number that the cell gives as `from X to Y` must equal the bounds of
 
 - [`src/writers/eslint-config.ts`](src/writers/eslint-config.ts) writes the `eslint.config.mjs` that loads a preset of JS Stanza,
   then the rules and options that differ from it, and `settings.stanza`.
+- [`src/writers/stylelint-config.ts`](src/writers/stylelint-config.ts) writes the `stylelint.config.mjs` of the JS page,
+  which the [CSS rules](#the-css-rules-of-the-js-page) section describes.
 - [`src/writers/pyproject.ts`](src/writers/pyproject.ts) writes the `[tool.stanza]` table of a `pyproject.toml`:
   the level, the rules to enable or disable by code, and the keys that differ from their defaults,
   so a `formatter` of `auto` writes no line.
@@ -181,47 +185,73 @@ The page writes the `.editorconfig` the C# page writes, with the none level held
 - Enabling the other half of a pair turns off the half the tool applies, until the visitor sets that half too.
   The page then writes no line for it in `[*.cs]` and a `none` in the section of the markup files.
 
+## The CSS rules of the JS page
+
+The JS page lists the core rules of Stylelint that [`stylelint-config-stanza`](../js/stylelint-config/README.md) sets,
+under **CSS (Stylelint config)**, after the groups of the levels.
+[`build/readers/stylelint.ts`](build/readers/stylelint.ts) reads them into the JS catalog,
+with the `stylelint` object of a rule that holds the entry of the config.
+
+- The rules and the entry of each come from the `rules` object of `index.mjs`, in its order.
+  The description, the `/* Before */` and `/* After */` examples and the options table come from the rule page,
+  and the description is also the summary of the row.
+- The build fails when the `js` fence of a page or the first column of its options table differs from the entry.
+  It also fails when a page has no entry or an entry no page, and when a rule takes the name of a rule of JS Stanza.
+- No level holds such a rule, so a level pick keeps what the visitor set for it.
+- Its row offers on and off alone, and the page offers none of its options.
+  The options table gives a row for each item of an option, with no default and no values to pick from.
+- The **Stylelint config** checkbox in the bar of the `eslint.config.mjs` adds a second block, the `stylelint.config.mjs`.
+  It extends `stylelint-config-stanza` and writes `null` for each rule the visitor turns off, and its **Download** button saves it.
+- While the box is clear, the page writes the `eslint.config.mjs` alone, which never holds a CSS rule.
+  Turning a CSS rule off ticks the box, because only that block writes the change.
+  Clearing the box keeps the setting in the form and in the hash.
+- In the hash, `css=1` ticks the box, and only the JS page reads it.
+- The level hints and the naming test of JS Stanza leave these rules out, and a test of each checks the rules it leaves out.
+
 ## What the build reads
 
 The build keeps no list of rules or options. It reads these files and fails with the name of any file it cannot parse:
 
 | File | What the page takes from it |
 | --- | --- |
-| [`docs/rules`](../docs/rules) | The ID, the title, the tier line, the description, each `// Before` and `// After` example, and the bullets. |
-| [`docs/options`](../docs/options) | The key, the default, the value table, the examples, and the rules the page names. |
-| [Analyzer readme](../src/Nickelony.Stanza.Analyzers/README.md) | The groups, the gap text of each rule, the tier and level to check each page against, and the defaults of the keys. |
-| [`levels.txt`](../src/Nickelony.Stanza.Analyzers.Package/levels.txt) | The level of each rule and its CSharpier mark, from the table the package writes its preset files from; a markup rule and a configuration check have no row. |
-| [`docs/Markup-behavior.md`](../docs/Markup-behavior.md) | The names and extensions of the markup profiles. |
-| [`MarkupDiagnostics.cs`](../src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs) | The rules `stanza-markup` reads. |
-| [`docs/Which-rule-owns-which-gap.md`](../docs/Which-rule-owns-which-gap.md) | The pairs of the pair table, with the default half and the half that owns the gap or construct when both are enabled. |
-| [`docs/Working-with-formatters.md`](../docs/Working-with-formatters.md) | The rules the section on layout that CSharpier undoes links, together with the rule pages that link that section. |
-| [`icon/Stanza.png`](../icon/Stanza.png) | The image of the C# page's link preview and home-screen icon. |
-| [`icon/Stanza-Mu.png`](../icon/Stanza-Mu.png) | The image of the Markup page's link preview and home-screen icon. |
-| [`icon/Stanza-JS.png`](../icon/Stanza-JS.png) | The image of the JS page's link preview and home-screen icon. |
-| [`icon/Stanza-Py.png`](../icon/Stanza-Py.png) | The image of the Python page's link preview and home-screen icon. |
-| [`icon/Stanza.svg`](../icon/Stanza.svg) | The logo of the C# page, which [`src/icons/csharp.svg`](src/icons/csharp.svg) copies. |
-| [`icon/Stanza-Mu.svg`](../icon/Stanza-Mu.svg) | The logo of the Markup page, which [`src/icons/markup.svg`](src/icons/markup.svg) copies. |
-| [`icon/Stanza-JS.svg`](../icon/Stanza-JS.svg) | The logo of the JS page, which [`src/icons/js.svg`](src/icons/js.svg) copies. |
-| [`icon/Stanza-Py.svg`](../icon/Stanza-Py.svg) | The logo of the Python page, which [`src/icons/python.svg`](src/icons/python.svg) copies. |
+| [`docs/csharp/rules`](../docs/csharp/rules) | The ID, the title, the tier line, the description, each `// Before` and `// After` example, and the bullets. |
+| [`docs/markup/rules`](../docs/markup/rules) | The same of each markup rule. |
+| [`docs/csharp/options`](../docs/csharp/options) | The key, the default, the value table, the examples, and the rules the page names. |
+| [Analyzer readme](../dotnet/src/Nickelony.Stanza.Analyzers/README.md) | The groups, the gap text of each rule, the tier and level to check each page against, and the defaults of the keys. |
+| [`levels.txt`](../dotnet/src/Nickelony.Stanza.Analyzers.Package/levels.txt) | The level of each rule and its CSharpier mark, from the table the package writes its preset files from; a markup rule and a configuration check have no row. |
+| [`docs/markup/Markup-behavior.md`](../docs/markup/Markup-behavior.md) | The names and extensions of the markup profiles. |
+| [`MarkupDiagnostics.cs`](../dotnet/src/Nickelony.Stanza.Markup.Core/MarkupDiagnostics.cs) | The rules `stanza-markup` reads. |
+| [`docs/csharp/Which-rule-owns-which-gap.md`](../docs/csharp/Which-rule-owns-which-gap.md) | The pairs of the pair table, with the default half and the half that owns the gap or construct when both are enabled. |
+| [`docs/csharp/Working-with-formatters.md`](../docs/csharp/Working-with-formatters.md) | The rules the section on layout that CSharpier undoes links, together with the rule pages that link that section. |
+| [`assets/icons/Stanza.png`](../assets/icons/Stanza.png) | The image of the C# page's link preview and home-screen icon. |
+| [`assets/icons/Stanza-Mu.png`](../assets/icons/Stanza-Mu.png) | The image of the Markup page's link preview and home-screen icon. |
+| [`assets/icons/Stanza-JS.png`](../assets/icons/Stanza-JS.png) | The image of the JS page's link preview and home-screen icon. |
+| [`assets/icons/Stanza-Py.png`](../assets/icons/Stanza-Py.png) | The image of the Python page's link preview and home-screen icon. |
+| [`assets/icons/Stanza.svg`](../assets/icons/Stanza.svg) | The logo of the C# page, which [`src/icons/csharp.svg`](src/icons/csharp.svg) copies. |
+| [`assets/icons/Stanza-Mu.svg`](../assets/icons/Stanza-Mu.svg) | The logo of the Markup page, which [`src/icons/markup.svg`](src/icons/markup.svg) copies. |
+| [`assets/icons/Stanza-JS.svg`](../assets/icons/Stanza-JS.svg) | The logo of the JS page, which [`src/icons/js.svg`](src/icons/js.svg) copies. |
+| [`assets/icons/Stanza-Py.svg`](../assets/icons/Stanza-Py.svg) | The logo of the Python page, which [`src/icons/python.svg`](src/icons/python.svg) copies. |
 
 ### JS Stanza
 
 | File | What the catalog takes from it |
 | --- | --- |
-| [`js/docs/rules`](../js/docs/rules) | The name, the level line, the description, each `// Before` and `// After` example, the options table and the settings. |
-| [JS readme](../js/README.md) | The rule table: the order, the level and the summary of each rule. |
-| [`presets.ts`](../js/src/presets.ts) | The first preset that holds each rule, and the opt-in rules that no preset holds. |
-| [`js/src/rules`](../js/src/rules) | The default of each option of a rule, from its `defaultOptions`, and the tight half that a separating half asks about. |
-| [`Rule-map.md`](../js/docs/Rule-map.md) | The pair table: the separating half and the tight half of each pair. |
-| [`environment.ts`](../js/src/analysis/environment.ts) | The defaults of the settings in `settings.stanza`, and the least and greatest value of a number. |
+| [`docs/js/rules`](../docs/js/rules) | The name, the level line, the description, each `// Before` and `// After` example, the options table and the settings. |
+| [JS readme](../js/eslint-plugin/README.md) | The rule table: the order, the level and the summary of each rule. |
+| [`presets.ts`](../js/eslint-plugin/src/presets.ts) | The first preset that holds each rule, and the opt-in rules that no preset holds. |
+| [`js/eslint-plugin/src/rules`](../js/eslint-plugin/src/rules) | The default of each option of a rule, from its `defaultOptions`, and the tight half that a separating half asks about. |
+| [`Rule-map.md`](../js/eslint-plugin/docs/Rule-map.md) | The pair table: the separating half and the tight half of each pair. |
+| [`environment.ts`](../js/eslint-plugin/src/analysis/environment.ts) | The defaults of the settings in `settings.stanza`, and the least and greatest value of a number. |
+| [`docs/js/stylelint/rules`](../docs/js/stylelint/rules) | The name, the description, the entry, the examples, the options table and the notes of each [CSS rule](#the-css-rules-of-the-js-page). |
+| [`index.mjs`](../js/stylelint-config/index.mjs) | The CSS rules of `stylelint-config-stanza` and the entry of each, to check each page against. |
 
 ### Python Stanza
 
 | File | What the catalog takes from it |
 | --- | --- |
-| [`py/docs/rules`](../py/docs/rules) | The code, the name, the level line, the description, each `# Before` and `# After` example, and the options table. |
+| [`docs/python/rules`](../docs/python/rules) | The code, the name, the level line, the description, each `# Before` and `# After` example, and the options table. |
 | [Python readme](../py/README.md) | The rule table: the order, the level and the summary of each rule. |
-| [`Configuration.md`](../py/docs/Configuration.md) | The keys of `[tool.stanza]`, their defaults and what they do. |
+| [`Configuration.md`](../docs/python/Configuration.md) | The keys of `[tool.stanza]`, their defaults and what they do. |
 | [`metadata.json`](../py/metadata.json) | What the tool reports of itself: the keys, the default, bounds and words of an option, and the code, name, level, opposite and role of a rule. |
 | [`Rule-map.md`](../py/docs/Rule-map.md) | The pair table: the halves of each pair, the default half and the owner when both are enabled. |
 
@@ -234,17 +264,17 @@ A test keeps these tables and the `paths` of the [Pages workflow](../.github/wor
 The build ships the catalog as a JSON string that the page parses with `JSON.parse`, which V8 parses faster than an object literal.
 It keeps each link as its address and each highlighted token as `<t3>text</t>`, and [`src/util/compact.ts`](src/util/compact.ts) writes both back as the page shows them.
 
-The header and the tab of each page show its logo from `src/icons`, a copy of its SVG in `icon/` that a test keeps byte for byte.
+The header and the tab of each page show its logo from `src/icons`, a copy of its SVG in `assets/icons/` that a test keeps byte for byte.
 Copy it again when a logo changes.
 
 A code fence on a rule or option page opens with triple backticks in the first column, with at most a language after them,
 so an example never sits inside a list item.
 The build fails on any other fence, and a `Repository` guard fails on it in the C# pages.
 
-A link in a C# page must be an `https://` address.
-A link in a JS or Python page may also be a path of the repository, which the build rewrites to a GitHub address.
+A link in a page is an `https://` address or a path of the repository, which the build rewrites to a GitHub address.
 The build fails on any other target, on a link with a title or a parenthesis in its address, on an image,
 and on bold written with underscores.
+A link to another rule or option page selects that rule or option in place, and the page link of each rule opens its Markdown file on GitHub.
 
 The first column of an option's value table decides its input:
 literal values make a dropdown, `a number from 1 to 64` makes a bounded number, a comma separated list makes text,
@@ -276,7 +306,7 @@ This is the C# page; the Markup page writes the second block alone.
 - The second block is the `.editorconfig`.
   A rule that is what the level gives writes no line unless both halves of its pair are explicit.
   Keeping both lines keeps the owner the analyzer picks.
-  A rule the level leaves off is enabled by a `dotnet_diagnostic.<id>.severity` line, as [Terms](https://github.com/Nickelony/Stanza/wiki/Terms) says.
+  A rule the level leaves off is enabled by a `dotnet_diagnostic.<id>.severity` line, as [Terms](../docs/Terms.md) says.
 - A key writes a line only when its value differs from the default its page or the readme gives.
 - A page whose `Default:` line gives the tool another default, such as `stanza_markup_scope`, has no default in the markup section.
   Any value you pick for it goes there.

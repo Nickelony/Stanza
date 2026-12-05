@@ -1,7 +1,7 @@
 import { useAppState } from '../../hooks/use-app-state.ts';
 import { usePage } from '../../hooks/use-page.ts';
 import { pages } from '../../languages/pages.ts';
-import { isRuleChanged, withLevel } from '../../state/config.ts';
+import { rulesSetAgainstLevel, withLevel } from '../../state/config.ts';
 import { formatterHints, formatterLabels, levelLabels, severityNoneHint } from '../../state/labels.ts';
 import { formatters, levels, type Level } from '../../state/levels.ts';
 import { setConfig } from '../../state/store.ts';
@@ -15,18 +15,18 @@ export function Pickers() {
 	const { catalog, language, store } = usePage();
 	const { config } = useAppState();
 
-	// The none level enables no rule, so there is no severity for it to apply.
+	// The none level enables no rule that takes the picked severity, so there is none to apply.
 	const noSeverity = config.level === 'none';
 
 	const pickLevel = (level: Level): boolean => {
 		const current = store.get().config;
 
 		// The form is filled from the level, so the rules set against the old one go; the visitor confirms that, as for a reset.
-		const set = catalog.rules.filter((rule) => isRuleChanged(rule, current)).length;
+		const set = rulesSetAgainstLevel(catalog, current).length;
 		const sure = set === 0 || window.confirm(`Picking a level fills the rules again and drops the ${counted(set, 'rule')} you set.`);
 
 		if (sure) {
-			store.set({ config: withLevel(current, level) });
+			store.set({ config: withLevel(current, level, catalog) });
 		}
 
 		return sure;

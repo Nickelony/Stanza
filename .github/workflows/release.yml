@@ -68,7 +68,7 @@ jobs:
         run: |
           . ./.github/scripts/Get-TrackingHeadingPattern.ps1
 
-          $path = 'src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Shipped.md'
+          $path = 'dotnet/src/Nickelony.Stanza.Analyzers/AnalyzerReleases.Shipped.md'
           $section = Get-TrackingHeadingPattern -Version $env:VERSION
 
           if (-not (Select-String -LiteralPath $path -Pattern $section -Quiet)) {
@@ -128,7 +128,7 @@ jobs:
         with:
           sparse-checkout: |
             .github/scripts
-            /global.json
+            /dotnet/global.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -141,7 +141,7 @@ jobs:
 
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          global-json-file: global.json
+          global-json-file: dotnet/global.json
 
       # PackageLayoutGuardTests packs the IDs of the same file, so the push below sends the packages the tests checked.
       - name: The artifacts hold exactly the packages that ship

@@ -7,8 +7,8 @@ import configuration from '../index.mjs';
 
 import { check } from './helpers.mjs';
 
-const packageDirectory = fileURLToPath(new URL('../', import.meta.url));
-const pagesDirectory = `${packageDirectory}docs/rules/`;
+const repositoryDirectory = fileURLToPath(new URL('../../../', import.meta.url));
+const pagesDirectory = `${repositoryDirectory}docs/js/stylelint/rules/`;
 const fence = '```';
 
 /** The file name a fence is linted as, by the language the fence names. */
@@ -29,11 +29,15 @@ function splitExample(example) {
 }
 
 describe('the examples of the pages', () => {
-	const pages = [...readdirSync(pagesDirectory).map((name) => `docs/rules/${name}`), 'README.md', 'docs/Syntax.md'];
+	const pages = [
+		...readdirSync(pagesDirectory).map((name) => `docs/js/stylelint/rules/${name}`),
+		'js/stylelint-config/README.md',
+		'docs/js/stylelint/Syntax.md',
+	];
 
 	for (const page of pages) {
 		it(`shows the real fix in each example of ${page}`, async () => {
-			const fences = readFences(readFileSync(`${packageDirectory}${page}`, 'utf8'));
+			const fences = readFences(readFileSync(`${repositoryDirectory}${page}`, 'utf8'));
 
 			assert.ok(fences.length > 0, `${page} holds an example the test can read`);
 

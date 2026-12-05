@@ -1,0 +1,58 @@
+name: Prose
+
+# The pages and the comments follow STYLEGUIDE.md, which the Vale style in .vale/styles/Stanza checks.
+# Vale reads the comments of js/, py/ and site/ too, so the filter leaves out only what a dependency update changes,
+# a manifest and a lockfile, which Vale never reads.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/package.json'
+      - '**/package-lock.json'
+      - 'py/pyproject.toml'
+  pull_request:
+    paths-ignore:
+      - '**/package.json'
+      - '**/package-lock.json'
+      - 'py/pyproject.toml'
+  workflow_dispatch:
+
+# A new push to a pull request supersedes its running check.
+# Each push to main gets a group of its own, so no commit of main goes unchecked.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The token is read-only by default.
+permissions:
+  contents: read
+
+jobs:
+  prose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+
+    env:
+      VALE_VERSION: 3.25.1
+      VALE_SHA256: 4bf5c5176b682b1da0830f471584d3494f1c2e27ee3029e1ad6f6661d4962182
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A pinned release whose checksum matches, so a changed download cannot run.
+      - name: Install Vale
+        run: |
+          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/$archive"
+          echo "$VALE_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/vale"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/vale" vale
+          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+
+      - name: Check the prose
+        run: vale --glob='!**/{bin,obj,artifacts}/**' .

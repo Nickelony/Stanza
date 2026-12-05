@@ -36,4 +36,4 @@ CODEOWNERS text eol=crlf
 
 # The icon files are binary, so git neither converts their endings nor diffs them as text.
 *.png binary
-icon/*.af binary
+assets/icons/*.af binary

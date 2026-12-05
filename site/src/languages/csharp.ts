@@ -1,4 +1,4 @@
-import { wikiUrl } from '../address/links.ts';
+import { blobUrl } from '../address/links.ts';
 import type { Severity } from '../state/model.ts';
 import { generateEditorConfig, writtenOptionLines, writtenRuleLines } from '../writers/editorconfig.ts';
 import { generatePropertyGroup, noPropertiesNeeded } from '../writers/msbuild.ts';
@@ -33,8 +33,8 @@ export const csharp: Language = {
 	description:
 		'Pick a level, a formatter and a severity for the Stanza analyzers, tune each rule and option, see the code before and after, and copy the MSBuild properties and the matching .editorconfig.',
 
-	pageHost: 'on the wiki',
-	docs: { lead: 'The rule pages are on the', name: 'wiki', href: wikiUrl },
+	pageHost: 'on GitHub',
+	docs: { lead: 'The guides and the rule pages are listed in the', name: 'documentation index', href: `${blobUrl}/docs/README.md` },
 	ruleFilterPlaceholder: 'Filter rules by ID or title',
 	formatterPicker: true,
 	severities: ['suggestion', 'warning', 'error'],

@@ -1,8 +1,8 @@
 import type { Option, SourceSnippet } from '../../src/state/model.ts';
 
-import { buildGuideOption, parseDefault, repositoryFile, resolveLinks, tableOf, type GuideRule } from './guides.ts';
+import { buildGuideOption, parseDefault, tableOf, type GuideRule } from './guides.ts';
 import type { DeclaredWords, PythonMetadata } from './python-metadata.ts';
-import { byKey, ExtractionError, normalize, type SourceFile } from './source.ts';
+import { byKey, ExtractionError, normalize, repositoryFile, resolveLinks, type SourceFile } from './source.ts';
 
 /** The page that says what each key of `[tool.stanza]` does, and what Python Stanza reports about the keys it accepts and defaults. */
 export interface ConfigurationSources {
