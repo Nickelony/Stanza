@@ -215,7 +215,8 @@ try {
 			return "{ $ruleProperty`"level`": `"note`", `"message`": { `"text`": `"$Text`" } }"
 		}
 
-		$uri = if ($RawUri) { $RawUri } else { ([System.Uri] $File).AbsoluteUri }
+		# The constructor reads a rooted path as absolute on every platform, where the [System.Uri] cast reads it as relative on Linux.
+		$uri = if ($RawUri) { $RawUri } else { [System.Uri]::new($File).AbsoluteUri }
 
 		return "{ $ruleProperty`"level`": `"note`", `"message`": { `"text`": `"$Text`" }, `"locations`": [ { `"physicalLocation`": { `"artifactLocation`": { `"uri`": `"$uri`" }, `"region`": { `"startLine`": $Line, `"startColumn`": 1, `"endLine`": $Line, `"endColumn`": 2 } } } ] }"
 	}
@@ -297,7 +298,7 @@ try {
 
 	# Build B reports one place of the second half, and the same file's receiver count again under another spelling of its address,
 	# which must not add up twice.
-	$spelled = ([System.Uri] $fileX).AbsoluteUri -replace 'X\.cs$', '%58.cs'
+	$spelled = [System.Uri]::new($fileX).AbsoluteUri -replace 'X\.cs$', '%58.cs'
 
 	$resultsB = @(
 		(New-LogResult 'ZA0102' 'second half' $fileX 12)

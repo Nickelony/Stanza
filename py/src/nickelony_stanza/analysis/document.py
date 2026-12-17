@@ -34,9 +34,9 @@ def read_document(data: bytes) -> Document:
     def read_header() -> bytes:
         return stream.readline().decode("utf-8", "replace").encode("utf-8")
 
-    encoding, _ = tokenize.detect_encoding(read_header)
-
+    # Python 3.14 also decodes the declaration's line here, so a codec that is not a text encoding fails in this call.
     try:
+        encoding, _ = tokenize.detect_encoding(read_header)
         return Document(data.decode(encoding), encoding)
     except LookupError as error:
-        raise ValueError(f"Invalid source encoding: {encoding}") from error
+        raise ValueError(f"Invalid source encoding: {error}") from error

@@ -53,10 +53,9 @@ This page lists the syntax the packages do not inspect and the cases they leave 
   and [`ZA0912`](rules/ZA0912-Mark-the-language-keywords.md) skip that element and handle the elements beside it.
 - **A top-level element with Markdown whose lines carry meaning stays as written in the same way.**
   That is a code fence, a table, or two lines that open with the same list mark or with a number.
-  A table is a header over a row of hyphens with as many cells, or any two lines that open with a single pipe.
+- **A `<list>` element is laid out instead, and Markdown inside a block quote, `>`, is read as prose.**
+- **A table here is a header over a row of hyphens with as many cells, or any two lines that open with a single pipe.**
   The outer pipes are optional, the row of hyphens needs at least one pipe, and an escaped pipe, `\|`, splits no cell.
-  A `<list>` element is laid out instead.
-  Markdown inside a block quote, `>`, is read as prose.
 - **A comment with such Markdown outside every element gets no layout, padding or text clean-up at all.**
   Only [`ZA0904`](rules/ZA0904-Lay-out-the-items-of-a-documentation-list.md), [`ZA0913`](rules/ZA0913-Order-the-elements-of-a-documentation-comment.md)
   and [`ZA0914`](rules/ZA0914-Order-the-elements-of-a-documentation-list.md) still lay out its lists and order its elements.
