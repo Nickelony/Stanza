@@ -38,7 +38,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(3, result.Diagnostics);
@@ -74,7 +75,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -102,7 +104,8 @@ public sealed class SeparateMemberGroupsTests
 		// and the two methods of the second type are one run that fills its whole container,
 		// so neither boundary has a neighboring unit to separate.
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -146,7 +149,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -192,7 +196,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -213,13 +218,15 @@ public sealed class SeparateMemberGroupsTests
 
 		// The control: while the declaration run rule is on, it keeps the boundary.
 		AnalyzerRunResult kept = await RoslynTestHarness.ReportAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.IsEmpty(kept.Diagnostics);
 
 		var declarationRunsOff = new Dictionary<string, ReportDiagnostic>
 		{
+			[DiagnosticDescriptors.SeparateMemberGroups.Id] = ReportDiagnostic.Warn,
 			[DiagnosticDescriptors.SeparateDeclarationRuns.Id] = ReportDiagnostic.Suppress,
 		};
 
@@ -263,7 +270,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -298,15 +306,27 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult alone = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.IsEmpty(alone.Diagnostics, "The marker ends the run, so the rule reports nothing.");
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 
-		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(expected: fixedSource, source);
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
+			expected: fixedSource,
+			source,
+
+			new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = TestRuleSets.GroupingRules,
+			}
+		);
 	}
 
 	[TestMethod]
@@ -338,6 +358,7 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateMemberGroups,
 			DiagnosticDescriptors.SeparateConditionalBlock
 		);
 
@@ -371,7 +392,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -413,7 +435,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -443,7 +466,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -473,7 +497,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -503,7 +528,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -533,7 +559,8 @@ public sealed class SeparateMemberGroupsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);

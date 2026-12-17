@@ -81,6 +81,7 @@ internal static class BlankLineGuards
 				jumps: [boundary],
 				gapOwners,
 				standing,
+				returns: BlankLineReturns.Find(container),
 				cancellationToken: container.CancellationToken
 			)
 			.IsEmpty;
@@ -119,18 +120,9 @@ internal static class BlankLineGuards
 
 	private static bool IsFrameworkThrow(ExpressionSyntax callee)
 	{
-		return callee is MemberAccessExpressionSyntax access
-			&& access.Name.Identifier.ValueText.StartsWith("Throw", StringComparison.Ordinal)
-			&& ReadReceiverName(access.Expression)?.EndsWith("Exception", StringComparison.Ordinal) == true;
-	}
-
-	private static string? ReadReceiverName(ExpressionSyntax receiver)
-	{
-		return receiver switch
-		{
-			SimpleNameSyntax name => name.Identifier.ValueText,
-			MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-			_ => null,
-		};
+		return BlankLineExpressions.FindName(callee)?.StartsWith("Throw", StringComparison.Ordinal) == true
+			&& BlankLineExpressions.FindMemberReceiver(callee) is { } receiver
+			&& receiver is SimpleNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
+			&& BlankLineExpressions.FindName(receiver)?.EndsWith("Exception", StringComparison.Ordinal) == true;
 	}
 }

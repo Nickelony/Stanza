@@ -85,6 +85,9 @@ internal static partial class GeneratedDocBody
 		if (random.Next(2) == 0)
 			lines.AddRange(BulletList(random));
 
+		if (random.Next(6) == 0)
+			lines.AddRange([$"- {Text(random)}", $"- {Text(random)}"]);
+
 		lines.Add("</remarks>");
 
 		return lines;

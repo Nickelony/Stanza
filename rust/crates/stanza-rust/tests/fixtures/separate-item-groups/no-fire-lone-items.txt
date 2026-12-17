@@ -1,0 +1,4 @@
+=== before ===
+const MIN: u32 = 0;
+static NAME: &str = "a";
+type Count = u32;

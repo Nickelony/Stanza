@@ -472,7 +472,11 @@ public sealed class SeparateReceiverGroupsTests
 		AnalyzerRunResult reported = await RoslynTestHarness.ReportAllAsync(source, rules, options);
 
 		Assert.HasCount(1, reported.Diagnostics);
-		Assert.AreEqual(DiagnosticDescriptors.SeparateInvocationRuns.Id, reported.Diagnostics[0].Id);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.SeparateInvocationRuns.Id,
+			reported.Diagnostics[0].Id
+		);
 
 		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
 			fixedSource,

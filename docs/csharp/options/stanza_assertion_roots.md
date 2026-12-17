@@ -5,7 +5,8 @@ or a name in its receiver chain (`Verify` in `Verify.That(...)`).
 Default: `Assert`, `Expect`, `Should`.
 Read by [`ZA0005`](../rules/ZA0005-Separate-assertion-runs.md), which groups assertion runs by them,
 and by `ZA0004` and `ZA0006`, which leave an assertion to it.
-[`ZA0012`](../rules/ZA0012-Separate-a-checked-stanza.md) and [`ZA0060`](../rules/ZA0060-Keep-a-narrowing-assertion-with-its-binding.md) read it to tell an assertion phase, a run of assertions of a test, from a narrowing assertion.
+[`ZA0023`](../rules/ZA0023-Separate-a-checked-stanza.md), [`ZA0024`](../rules/ZA0024-Separate-a-narrowing-assertion-stanza.md) and [`ZA0060`](../rules/ZA0060-Keep-a-narrowing-assertion-with-its-binding.md) read it to distinguish the assert phase of a test from a narrowing assertion,
+and [`ZA0062`](../rules/ZA0062-Keep-an-initialization-with-its-calls.md) to keep an asserting call chain apart from its initialization.
 
 | Value                             | Effect                                                        |
 | --------------------------------- | ------------------------------------------------------------- |
@@ -31,8 +32,10 @@ internal void M(int value)
 
 - A name matches as one whole segment of the callee's dotted chain,
   so `NUnit.Framework.Assert.That(...)` matches a bare `Assert`.
+- A conditional access keeps the same root, as in `Assert?.True(value)`.
 - An entry with a dot matches nothing, so list the bare name instead.
 - Names are compared case-sensitively.
-- Only the lowercase `none` as the whole value lists no root, so `None` and a `none` beside other names are ordinary names.
+- The whole value `none` in any case lists no root.
+  Write `None,` to select the name `None` alone.
 - An empty value stands for the defaults here, so a stray empty line cannot switch assertion grouping off.
   The JS and Python tools read an explicit empty list as no roots, which C# spells `none`.

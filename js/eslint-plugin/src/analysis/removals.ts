@@ -1,6 +1,6 @@
 import type { RemovalContext } from './claimTypes.ts';
 import type { Family } from './classify.ts';
-import { isJudgedJump, readJumpAsks } from './jumps.ts';
+import { readJumpAsks } from './jumps.ts';
 import { memberKinds, statementKinds } from './kinds.ts';
 import { range } from './range.ts';
 import { isReceiverEdge } from './receivers.ts';
@@ -28,7 +28,7 @@ const runRules: Partial<Record<Family, AddRuleName>> = {
 
 /** Tells whether a unit is a statement or member that a single line holds and that no other rule owns the gaps of: not a shebang, a directive or an import. */
 function isLooseUnit(unit: Unit): boolean {
-	return !unit.isMultiLine && !unit.isShebang && !isDirective(unit.node) && !isImport(unit.node);
+	return !unit.isMultiLine && !unit.isShebang && !unit.isHeader && !isDirective(unit.node) && !isImport(unit.node);
 }
 
 /** Tells whether a gap holds a comment that ends a run: a disable or enable directive does not, so a run reads through one that silences only other rules. */
@@ -85,7 +85,7 @@ function isTightGap(container: Container, gapIndex: number, context: RemovalCont
 
 /**
  * Reads the gaps whose blank line goes, keeping the blank line above each jump that `separate-jump-statements` would write back.
- * That rule asks once the stanza above the jump spans two lines in the text the removal leaves, so a gap it holds blank ends the run it stood in.
+ * The jump reads the stanza the removal leaves, so a gap it holds blank ends the run it stood in.
  * `read` returns the groups of gaps to remove, given a test for the gaps that stay.
  */
 function settleJumpGaps(
@@ -104,9 +104,12 @@ function settleJumpGaps(
 
 		// A blank line a keep rule removes goes in the same pass, so it counts as gathered too.
 		const kept = container.gaps.flatMap((gap, index) => (gap.isBlank && context.isKept(index) ? [index] : []));
-		const gathered = new Set([...groups.flat(), ...kept]);
-		const asks = readJumpAsks(container, (index) => gathered.has(index), context.isClaimed);
-		const staying = [...gathered].filter((gapIndex) => isJudgedJump(container, gapIndex) && asks[gapIndex + 1] === true);
+		const candidates = groups.flat();
+		const gathered = new Set([...candidates, ...kept]);
+		const asks = readJumpAsks(container, context, (index) => gathered.has(index), context.isClaimed);
+
+		// Only gaps from the loose runs can be held. Each run already excludes the gaps held so far.
+		const staying = candidates.filter((gapIndex) => asks[gapIndex + 1] === true);
 
 		if (staying.length === 0) {
 			return groups;

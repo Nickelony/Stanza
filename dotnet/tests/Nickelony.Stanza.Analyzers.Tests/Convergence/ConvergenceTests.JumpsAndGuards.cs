@@ -1045,7 +1045,7 @@ public sealed partial class ConvergenceTests
 
 		Dictionary<string, string> options = new() { ["stanza_max_loose_run_size"] = $"{limit}" };
 
-		// The Fix All of ZA0052 runs before the one of ZA0011 in the first order and after it in the second.
+		// The Fix All of ZA0052 runs before the one of ZA0012 in the first order and after it in the second.
 		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
 			expected: fixedSource,
 			source,

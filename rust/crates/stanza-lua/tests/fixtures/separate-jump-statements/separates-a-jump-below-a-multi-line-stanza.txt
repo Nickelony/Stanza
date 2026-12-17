@@ -1,0 +1,17 @@
+=== before ===
+local function total(items)
+  local sum = 0
+  for _, item in ipairs(items) do
+    sum = sum + item
+  end
+  return sum
+end
+=== after ===
+local function total(items)
+  local sum = 0
+  for _, item in ipairs(items) do
+    sum = sum + item
+  end
+
+  return sum
+end

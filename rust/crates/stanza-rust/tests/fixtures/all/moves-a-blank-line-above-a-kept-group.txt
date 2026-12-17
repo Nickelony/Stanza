@@ -1,0 +1,41 @@
+=== before ===
+fn find_one(id: u32) -> u32 {
+    audit(id);
+    let customer = find(id);
+
+    if customer == 0 {
+        return 0;
+    }
+    show(customer)
+}
+
+fn sum(values: &[u32]) -> u32 {
+    prepare();
+    let mut total = 0;
+    for value in values {
+        total += value;
+    }
+    total
+}
+=== after ===
+fn find_one(id: u32) -> u32 {
+    audit(id);
+
+    let customer = find(id);
+    if customer == 0 {
+        return 0;
+    }
+
+    show(customer)
+}
+
+fn sum(values: &[u32]) -> u32 {
+    prepare();
+
+    let mut total = 0;
+    for value in values {
+        total += value;
+    }
+
+    total
+}

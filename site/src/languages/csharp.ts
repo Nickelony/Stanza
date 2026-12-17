@@ -47,15 +47,16 @@ export const csharp: Language = {
 	},
 
 	levelHints: {
-		minimal: 'Spacing hygiene that rarely fires, such as the blank-line cap and brace padding.',
-		moderate: 'The Stanza look: blank lines around multi-line code, consistent braces, is-null checks.',
-		strong: 'The full style: restructuring, documentation layout, argument names and limits.',
-		none: 'No rule is on; enable rules one by one below.',
+		minimal: 'Removes extra blank lines and brace padding and tidies spacing.',
+		recommended: 'Adds C# conventions such as trailing commas and consistent braces. The default.',
+		stanza: 'The full Stanza style includes restructuring, documentation layout, argument names and limits.',
+		none: 'Enable rules one by one. Configuration checks stay on.',
 	},
 
 	everySettingHint:
-		'Write each rule of the level and each key, so the file stands without the package properties and stanza-markup can read it. Its none lines and comments hold only for a project that sets the same level, or none.',
+		'Write each rule of the level and each key but an experimental one, so the file stands without the package properties and stanza-markup can read it. Its none lines and comments hold only for a project that sets the same level, or none.',
 
+	survey: { product: 'csharp', name: 'C#' },
 	elsewhere: { lead: 'The markup rules ZA2001 to ZA2010 and the keys of stanza-markup are on the', id: 'markup' },
 	ruleSettings: ['error', 'warning', 'suggestion', 'silent', 'none'],
 	severityLabels,

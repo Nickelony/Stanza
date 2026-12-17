@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import random
+
 from pathlib import Path
 
 import pytest
@@ -109,8 +110,8 @@ def test_the_none_level_changes_nothing() -> None:
         assert fix(text, config).text == text
 
 
-def test_the_strong_level_writes_blank_lines_into_every_corpus_file() -> None:
-    config = Config.create("strong")
+def test_the_stanza_level_writes_blank_lines_into_every_corpus_file() -> None:
+    config = Config.create("stanza")
 
     for path in corpus_files():
         text = drop_blank_lines(run_formatter("black", path.read_text(encoding="utf-8")) or "", 7)
@@ -153,7 +154,7 @@ SINGLE_LINE_UNITS = [
 
 @pytest.mark.parametrize(("first", "second"), list(itertools.product(SINGLE_LINE_UNITS, SINGLE_LINE_UNITS)))
 def test_a_container_of_two_single_line_units_gets_no_blank_line_from_any_rule(first: str, second: str) -> None:
-    config = Config.create("strong")
+    config = Config.create("stanza")
     tight = f"async def f():\n    {first}\n    {second}\n"
     padded = f"async def f():\n    {first}\n\n    {second}\n"
 
@@ -163,20 +164,20 @@ def test_a_container_of_two_single_line_units_gets_no_blank_line_from_any_rule(f
 
 @pytest.mark.parametrize(("first", "second"), list(itertools.product(SINGLE_LINE_UNITS, SINGLE_LINE_UNITS)))
 def test_a_docstring_above_two_single_line_units_is_no_unit_for_any_rule(first: str, second: str) -> None:
-    config = Config.create("strong")
+    config = Config.create("stanza")
     tight = f'async def f():\n    """Doc."""\n    {first}\n    {second}\n'
     padded = f'async def f():\n    """Doc."""\n    {first}\n\n    {second}\n'
     spaced = f'async def f():\n    """Doc."""\n\n    {first}\n\n    {second}\n'
 
     assert fix(tight, config).text == tight
     assert fix(padded, config).text == tight
-    assert fix(spaced, config).text == f'async def f():\n    """Doc."""\n\n    {first}\n    {second}\n'
+    assert fix(spaced, config).text == tight
 
 
 def test_a_fix_that_settles_on_the_last_pass_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(engine, "MAX_PASSES", 1)
 
-    result = fix("a = 1\nb = 2\nrun()\n", Config.create("moderate"))
+    result = fix("a = 1\nb = 2\nrun()\n", Config.create("stanza"))
 
     assert result.passes == 1
     assert result.text == "a = 1\nb = 2\n\nrun()\n"
@@ -186,6 +187,38 @@ def test_a_fix_that_is_left_with_findings_after_the_last_pass_is_an_error(monkey
     monkeypatch.setattr(engine, "MAX_PASSES", 0)
 
     with pytest.raises(FixError, match="did not settle in 0 passes"):
-        fix("a = 1\nb = 2\nrun()\n", Config.create("moderate"))
+        fix("a = 1\nb = 2\nrun()\n", Config.create("stanza"))
 
-    assert fix("a = 1\nb = 2\n\nrun()\n", Config.create("moderate")).passes == 0
+    assert fix("a = 1\nb = 2\n\nrun()\n", Config.create("stanza")).passes == 0
+
+
+FILE_HEADERS = [
+    "# Copyright\nimport os\nx = os\n",
+    "# Copyright\n# License\n\n\nimport os\nx = os\n",
+    '# Copyright\n"""Doc."""\nimport os\nx = os\n',
+    "#!/usr/bin/env python\n# Copyright\nimport os\nx = os\n",
+    "# Copyright\n# noqa\nimport os\nx = os\n",
+    "# Copyright\n# type: ignore\nimport os\nx = os\n",
+    "# Copyright\n# pylint: disable-next=unused-import\nimport os\nx = 1\n",
+    "# Copyright\n# fmt: off\n# pylint: disable-next=unused-import\nimport os\nx = 1\n",
+    "# Copyright\n# FMT: OFF\nimport os\nx = os\n",
+    "# Copyright\n# isort: off\nimport os\nimport sys\nx = os, sys\n",
+    "# Copyright\n# About x\nx = 1\ny = 2\n",
+    "# Copyright\n",
+]
+
+
+@pytest.mark.parametrize("name", SETTLING_CONFIGS)
+@pytest.mark.parametrize(
+    "text", FILE_HEADERS, ids=lambda text: text.splitlines()[0] + "-" + str(abs(hash(text)) % 1000)
+)
+def test_a_file_header_settles_in_one_pass_to_a_clean_text_with_the_same_tree(name: str, text: str) -> None:
+    config = SETTLING_CONFIGS[name]
+
+    for variant in (text, text.replace("\n", "\r\n")):
+        first = fix(variant, config)
+
+        assert first.passes <= 1, f"the fix took {first.passes} passes"
+        assert fix(first.text, config).passes == 0, "a second fix changes the text"
+        assert lint(first.text, config) == [], "the output does not lint clean"
+        assert same_tree_ignoring_keyword_names(variant, first.text, config), "the syntax tree changed"

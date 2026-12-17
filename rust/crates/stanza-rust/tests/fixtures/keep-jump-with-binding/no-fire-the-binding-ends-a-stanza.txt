@@ -1,0 +1,7 @@
+=== before ===
+fn total(order: &Order) -> u32 {
+    validate(order);
+    let sum = order.lines.iter().sum();
+
+    return sum;
+}

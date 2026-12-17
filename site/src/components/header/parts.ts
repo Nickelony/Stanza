@@ -50,7 +50,7 @@ export const Actions = styled.div`
 	}
 `;
 
-/** The theme button and the marks button in the tab order and on screen alike; below 620 px they stack at the width of the wider. */
+/** The theme button and the marks button in the tab order and on screen alike; when the header stacks they stack at the width of the wider. */
 export const Controls = styled.div`
 	display: flex;
 	align-items: center;

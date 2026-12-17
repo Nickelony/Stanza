@@ -1,26 +1,17 @@
 /** The values several rules share, so every rule reads a statement the same way. */
-export interface Environment {
-	readonly assertionRoots: ReadonlySet<string>;
-	readonly testRoots: ReadonlySet<string>;
-	readonly receiverRoots: ReadonlySet<string>;
-	readonly receiverComparison: 'root' | 'path';
+export interface Environment extends SharedSettings {
 	readonly receiverEnabled: boolean;
 	readonly receiverSeparationEnabled: boolean;
-	readonly declarationShapes: 'merge' | 'split';
 
-	/** The names whose bare call is a guard, which `separate-guard-clauses` and `separate-base-call` both read. */
-	readonly guardRoots: ReadonlySet<string>;
-
-	/** The number of units a loose run may hold before `gather-loose-statements` and `gather-loose-members` gather it; 0 turns both off. */
-	readonly maxLooseRunSize: number;
-
-	/** True when `separate-await-runs` is enabled, which makes an awaited call an await statement whatever it calls. */
+	/** With `separate-await-runs` enabled, test, assertion and configured receiver groups still take precedence over await runs. */
 	readonly awaitEnabled: boolean;
 }
 
 export const defaultReceiverRoots: readonly string[] = [];
 export const defaultReceiverComparison = 'root';
-export const defaultDeclarationShapes = 'merge';
+export const defaultReturnGaps = 'multiline';
+export const defaultDeclarationShapes = 'split';
+export const defaultSuppressionBlockPadding = 'tight';
 
 export const defaultGuardRoots: readonly string[] = ['assert', 'invariant'];
 export const defaultAssertionRoots: readonly string[] = ['assert', 'expect', 'expectTypeOf', 't'];
@@ -45,10 +36,9 @@ export const leastMaxLooseRunSize = 0;
 export const greatestMaxLooseRunSize = 1000;
 
 /** The settings that `settings.stanza` holds, which `readSharedSettings` returns once they are read. */
-export type SharedSettings = Pick<
-	Environment,
-	'assertionRoots' | 'testRoots' | 'guardRoots' | 'maxLooseRunSize' | 'receiverRoots' | 'receiverComparison' | 'declarationShapes'
->;
+export type SharedSettings = {
+	readonly [Key in keyof typeof settingTable]: ReturnType<(typeof settingTable)[Key]['read']>;
+};
 
 /** Reads one setting from its configured value, which is never `undefined`, and throws when the value is invalid. */
 type SettingReader<Value> = (key: string, value: unknown) => Value;
@@ -112,36 +102,39 @@ const readLooseRunSize: SettingReader<number> = (key, value) => {
 	);
 };
 
-const readDeclarationShapes: SettingReader<SharedSettings['declarationShapes']> = (key, value) => {
-	if (value === 'merge' || value === 'split') {
-		return value;
-	}
+/** The choices of a setting drive both validation and the dropdown of the configurator. */
+function wordSetting<const Choices extends readonly string[]>(defaultValue: NoInfer<Choices[number]>, choices: Choices) {
+	const read: SettingReader<Choices[number]> = (key, value) => {
+		const match = choices.find((word) => word === value);
 
-	throw new Error(`Stanza: setting "${key}" must be "merge" or "split", but is ${describeValue(value)}.`);
-};
+		if (match !== undefined) {
+			return match;
+		}
 
-const readReceiverComparison: SettingReader<SharedSettings['receiverComparison']> = (key, value) => {
-	if (value === 'root' || value === 'path') {
-		return value;
-	}
+		const words = choices.map((word) => JSON.stringify(word));
+		const last = words.pop();
+		const allowed = words.join(', ') + (words.length > 1 ? ',' : '') + ' or ' + last;
 
-	throw new Error(`Stanza: setting "${key}" must be "root" or "path", but is ${describeValue(value)}.`);
-};
+		throw new Error(`Stanza: setting "${key}" must be ${allowed}, but is ${describeValue(value)}.`);
+	};
+
+	return { defaultValue, choices, read };
+}
 
 /** The one table of the settings: each key `settings.stanza` accepts, with the default of an absent key and how a present value is read. */
-const settingTable = {
-	declarationShapes: { defaultValue: defaultDeclarationShapes, read: readDeclarationShapes },
-	receiverComparison: { defaultValue: defaultReceiverComparison, read: readReceiverComparison },
+export const settingTable = {
+	returnGaps: wordSetting(defaultReturnGaps, ['multiline', 'multiline-or-unrelated', 'unrelated']),
+	declarationShapes: wordSetting(defaultDeclarationShapes, ['merge', 'split']),
+	receiverComparison: wordSetting(defaultReceiverComparison, ['root', 'path']),
 	receiverRoots: { defaultValue: new Set(defaultReceiverRoots), read: readNames() },
 	assertionRoots: { defaultValue: new Set(defaultAssertionRoots), read: readNames() },
 	guardRoots: { defaultValue: new Set(defaultGuardRoots), read: readNames() },
-	maxLooseRunSize: { defaultValue: defaultMaxLooseRunSize, read: readLooseRunSize },
+	maxLooseRunSize: { defaultValue: defaultMaxLooseRunSize, read: readLooseRunSize, min: leastMaxLooseRunSize, max: greatestMaxLooseRunSize },
 	testRoots: { defaultValue: new Set(defaultTestRoots), read: readNames() },
-} satisfies {
-	readonly [Key in keyof SharedSettings]: { readonly defaultValue: SharedSettings[Key]; readonly read: SettingReader<SharedSettings[Key]> };
+	suppressionBlockPadding: wordSetting(defaultSuppressionBlockPadding, ['padded', 'tight']),
 };
 
-const settingKeys = Object.keys(settingTable) as (keyof SharedSettings)[];
+const settingKeys = Object.keys(settingTable) as (keyof typeof settingTable)[];
 const sortedSettingKeys = [...settingKeys].sort();
 
 /** Validates `settings.stanza` and reads each key, with the default for a key it leaves out; an invalid setting throws an error that says what to change. */

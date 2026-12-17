@@ -1,11 +1,9 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -202,7 +200,8 @@ public sealed partial class RuleRegistryTests
 			Type type = analyzer.GetType();
 
 			// A configuration check judges the whole compilation, so it derives from StanzaAnalyzer itself.
-			bool isConfigurationCheck = type.Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace;
+			bool isConfigurationCheck =
+				type.Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace;
 
 			if (
 				!bases.Any(baseType => baseType.IsAssignableFrom(type))
@@ -241,19 +240,30 @@ public sealed partial class RuleRegistryTests
 
 			string message = descriptor.MessageFormat.ToString(CultureInfo.InvariantCulture);
 
-			bool isConfigurationCheck =
-				analyzer.GetType().Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace;
+			Assert.IsTrue(
+				descriptor.Category
+					is "Stanza.Layout"
+						or "Stanza.Style"
+						or "Stanza.Limits"
+						or "Stanza.Configuration",
+
+				$"{descriptor.Id} has an unknown category '{descriptor.Category}'."
+			);
 
 			Assert.AreEqual(
-				isConfigurationCheck ? "Configuration" : "Formatting",
-				descriptor.Category,
-				$"{descriptor.Id} is not in the category of its kind of rule."
+				analyzer.GetType().Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace,
+				descriptor.Category == "Stanza.Configuration",
+				$"{descriptor.Id} disagrees with the configuration checks."
 			);
 
 			Assert.IsTrue(
 				descriptor.DefaultSeverity is DiagnosticSeverity.Warning or DiagnosticSeverity.Info,
 				$"{descriptor.Id} has a default severity no tier of the readme names."
 			);
+
+			// The survey report is no rule: its message is the line a survey reads, so it keeps the contract's wording.
+			if (descriptor.Id == DiagnosticDescriptors.ReportSurveyCounts.Id)
+				continue;
 
 			Assert.IsFalse(
 				message.EndsWith('.'),
@@ -391,12 +401,6 @@ public sealed partial class RuleRegistryTests
 				pair.DefaultHalf.Id,
 				halves,
 				$"{rule.Descriptor.Id} names a default half outside its pair."
-			);
-
-			Assert.Contains(
-				pair.OwnerWhenBothEnabled.Id,
-				halves,
-				$"{rule.Descriptor.Id} names a tie half outside its pair."
 			);
 		}
 	}
@@ -587,7 +591,10 @@ public sealed partial class RuleRegistryTests
 				.Select(static rule => rule.Descriptor.Id),
 		];
 
-		Assert.IsNotEmpty(separators, "No rule writes blank lines at the top level of a file, so the check reads nothing.");
+		Assert.IsNotEmpty(
+			separators,
+			"No rule writes blank lines at the top level of a file, so the check reads nothing."
+		);
 
 		Assert.IsEmpty(
 			claimants,
@@ -604,8 +611,7 @@ public sealed partial class RuleRegistryTests
 			.. StanzaRules
 				.All.Where(static rule => !rule.DefersTo.IsDefault)
 				.SelectMany(static rule =>
-					rule
-						.DefersTo.Where(target => IsMutual(rule, target))
+					rule.DefersTo.Where(target => IsMutual(rule, target))
 						.Select(target => JoinPair(rule.Descriptor.Id, target.Id))
 				)
 				.Distinct()
@@ -621,17 +627,18 @@ public sealed partial class RuleRegistryTests
 	[TestMethod]
 	public void AnEntryThatNamesARunRuleNamesEachOrLeavesItOutByName()
 	{
-		// The lists are written by hand and encode real decisions, so a new run rule is added to each list or left out here.
+		// A missing read matters even when the owner order allows it.
 		DiagnosticDescriptor[] runRules =
 		[
-			.. Enum.GetValues<Nickelony.Stanza.Analyzers.BlankLines.BlankLineGrouping.RunFamily>()
-				.Select(Nickelony.Stanza.Analyzers.BlankLines.BlankLineOwnership.GetRunRule),
+			.. Enum.GetValues<RunFamily>().Select(StanzaRules.GetRunRule),
 		];
 
 		string[] missing =
 		[
 			.. from rule in StanzaRules.All
-			let named = (rule.DefersTo.IsDefault ? [] : rule.DefersTo).Concat(rule.Reads.IsDefault ? [] : rule.Reads).ToArray()
+			let named = (rule.DefersTo.IsDefault ? [] : rule.DefersTo)
+				.Concat(rule.Reads.IsDefault ? [] : rule.Reads)
+				.ToArray()
 			where named.Any(runRules.Contains)
 			from runRule in runRules
 			where runRule != rule.Descriptor && !named.Contains(runRule)
@@ -646,26 +653,39 @@ public sealed partial class RuleRegistryTests
 		);
 	}
 
+	[TestMethod]
+	public void EachRunRuleDefersToEveryEarlierFamilyAndNoLaterOne()
+	{
+		DiagnosticDescriptor[] order = [.. StanzaRules.RunRules.Select(static entry => entry.Rule)];
+		Assert.HasCount(order.Length, order.Distinct());
+
+		for (int index = 0; index < order.Length; index++)
+		{
+			StanzaRule rule = StanzaRules.Get(order[index]);
+
+			Assert.AreSequenceEqual(
+				order[..index],
+				[.. rule.DefersTo.Where(order.Contains)],
+				$"{rule.Descriptor.Id} must yield to the run rules before it."
+			);
+		}
+	}
+
 	// The deferral loops of BlankLineOwnership walk the run rules up to the asking rule,
 	// so a read of an earlier run rule, or a read of one from outside the run order, would be missed there.
 	[TestMethod]
 	public void OnlyARunRuleReadsARunRuleAndOnlyOneThatComesAfterIt()
 	{
-		// The order is the private list the loops walk, read by reflection so that no accessor exists for the test alone.
-		FieldInfo? order = typeof(Nickelony.Stanza.Analyzers.BlankLines.BlankLineOwnership).GetField(
-			"s_runRules",
-			BindingFlags.NonPublic | BindingFlags.Static
-		);
-
-		Assert.IsNotNull(order, "BlankLineOwnership.s_runRules was renamed; point this guard at the run order.");
-
 		ImmutableArray<DiagnosticDescriptor> runRules =
 		[
-			.. ((IEnumerable)order.GetValue(null)!).Cast<ITuple>().Select(static pair => (DiagnosticDescriptor)pair[1]!),
+			.. StanzaRules.RunRules.Select(static entry => entry.Rule),
 		];
 
-		// A read that yields no rules would let every entry pass, so the order must hold a rule of each run family.
-		Assert.HasCount(Enum.GetValues<Nickelony.Stanza.Analyzers.BlankLines.BlankLineGrouping.RunFamily>().Length, runRules);
+		Assert.AreSequenceEqual(
+			Enum.GetValues<RunFamily>(),
+			[.. StanzaRules.RunRules.Select(static entry => entry.Family)],
+			SequenceOrder.InAnyOrder
+		);
 
 		string[] misplaced =
 		[
@@ -692,8 +712,10 @@ public sealed partial class RuleRegistryTests
 			.. StanzaRules
 				.All.Where(static rule => !rule.Reads.IsDefault)
 				.SelectMany(static rule =>
-					rule
-						.Reads.Where(target => target == rule.Descriptor || (!rule.DefersTo.IsDefault && rule.DefersTo.Contains(target)))
+					rule.Reads.Where(target =>
+							target == rule.Descriptor
+							|| (!rule.DefersTo.IsDefault && rule.DefersTo.Contains(target))
+						)
 						.Select(target => $"{rule.Descriptor.Id} {target.Id}")
 				),
 		];
@@ -707,7 +729,8 @@ public sealed partial class RuleRegistryTests
 		StanzaRule imports = StanzaRules.SeparateImportSection;
 
 		bool judgesFiles =
-			!rule.Kinds.IsDefault && rule.Kinds.Contains(Microsoft.CodeAnalysis.CSharp.SyntaxKind.CompilationUnit);
+			!rule.Kinds.IsDefault
+			&& rule.Kinds.Contains(Microsoft.CodeAnalysis.CSharp.SyntaxKind.CompilationUnit);
 
 		bool isImportRule =
 			rule == imports || rule.Descriptor == DiagnosticDescriptors.SeparateImportGroups;
@@ -721,7 +744,10 @@ public sealed partial class RuleRegistryTests
 	private static bool IsMutual(StanzaRule rule, DiagnosticDescriptor target)
 	{
 		ImmutableArray<DiagnosticDescriptor> deferrals = StanzaRules.Get(target).DefersTo;
-		return target != rule.Descriptor && !deferrals.IsDefault && deferrals.Contains(rule.Descriptor);
+
+		return target != rule.Descriptor
+			&& !deferrals.IsDefault
+			&& deferrals.Contains(rule.Descriptor);
 	}
 
 	private static string JoinPair(string first, string second) =>

@@ -71,7 +71,7 @@ function readRuleRow(file: string, cells: string[], at: number, group: string, r
 	const link = /^\[(.+)\]\((\S+)\)$/.exec(cells[1] ?? '');
 
 	if (!group) {
-		throw new ExtractionError(file, `line ${at + 1}: the row of ${id} is under no ### heading`);
+		throw new ExtractionError(file, `line ${at + 1}: the row of ${id} is missing its ### category or #### family`);
 	}
 
 	if (!link) {
@@ -134,23 +134,29 @@ function readReadme(file: string, lines: string[]): Readme {
 	const options: ReadmeOption[] = [];
 
 	let section = '';
+	let category = '';
 	let group = '';
 
 	for (let index = 0; index < lines.length; index++) {
-		const heading = /^(#{2,3}) (.+)$/.exec(lines[index]!);
+		const heading = /^(#{2,4}) (.+)$/.exec(lines[index]!);
 
 		if (heading) {
 			if (heading[1] === '##') {
 				section = heading[2]!;
+				category = '';
+				group = '';
+			} else if (section === 'Rules' && heading[1] === '###') {
+				category = heading[2]!.trim();
 				group = '';
 			} else if (section === 'Rules') {
-				group = heading[2]!;
+				const family = heading[2]!.trim();
+				group = category && family ? `${category} - ${family}` : '';
 			}
 
 			continue;
 		}
 
-		const table = section === 'Rules' || section === 'Configuration' ? readTable(lines, index) : null;
+		const table = section === 'Rules' || section === 'Configuration keys' ? readTable(lines, index) : null;
 
 		if (!table) {
 			continue;
@@ -172,7 +178,7 @@ function readReadme(file: string, lines: string[]): Readme {
 	}
 
 	if (options.length === 0) {
-		throw new ExtractionError(file, 'no option table was found under "## Configuration"');
+		throw new ExtractionError(file, 'no option table was found under "## Configuration keys"');
 	}
 
 	return { rules, groups: [...new Set(rules.map((rule) => rule.group))], options };

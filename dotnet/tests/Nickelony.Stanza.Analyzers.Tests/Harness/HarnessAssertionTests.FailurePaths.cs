@@ -177,15 +177,10 @@ public sealed partial class HarnessAssertionTests
 		const string source = """
 			class C
 			{
-				void A()
-				{
-					A();
-				}
+				void A() { A(); }
 
-				void B()
-				{
-					B();
-				}
+				/// <summary>Calls B.</summary>
+				void B() { B(); }
 			}
 			""";
 
@@ -209,8 +204,8 @@ public sealed partial class HarnessAssertionTests
 				)
 		);
 
-		Assert.Contains(DiagnosticDescriptors.SeparateMultiLineConstructs.Id, once.Message);
-		Assert.Contains(DiagnosticDescriptors.SeparateMultiLineConstructs.Id, iterative.Message);
+		Assert.Contains(DiagnosticDescriptors.SeparateDocumentedSibling.Id, once.Message);
+		Assert.Contains(DiagnosticDescriptors.SeparateDocumentedSibling.Id, iterative.Message);
 	}
 
 	[TestMethod]
@@ -844,7 +839,7 @@ public sealed partial class HarnessAssertionTests
 			return Task.CompletedTask;
 		}
 
-		[GeneratedRegex(@"\}(\r?\n)\r?\n(\s+void B)", RegexOptions.CultureInvariant)]
+		[GeneratedRegex(@"\}(\r?\n)\r?\n(\s+///)", RegexOptions.CultureInvariant)]
 		private static partial Regex GapBeforeB();
 	}
 

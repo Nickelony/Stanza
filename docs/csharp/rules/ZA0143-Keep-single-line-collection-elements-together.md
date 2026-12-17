@@ -1,6 +1,6 @@
 # ZA0143 - Keep single-line collection elements together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line when both elements span one line.
 
 ```csharp

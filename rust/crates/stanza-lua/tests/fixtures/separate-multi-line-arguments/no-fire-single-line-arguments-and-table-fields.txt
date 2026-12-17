@@ -1,0 +1,11 @@
+=== before ===
+call(
+  first,
+  last
+)
+local config = {
+  name = "x",
+  options = {
+    debug = true,
+  },
+}

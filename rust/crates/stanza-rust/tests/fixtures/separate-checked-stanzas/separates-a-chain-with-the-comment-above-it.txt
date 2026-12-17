@@ -1,0 +1,23 @@
+=== before ===
+fn ship(id: u32) -> bool {
+    send(id);
+    // The order is sent.
+    let done = check(id);
+    if !done { return false; }
+    // A closed order stops here.
+    if closed(id) { return false; }
+    true
+}
+=== after ===
+fn ship(id: u32) -> bool {
+    send(id);
+
+    // The order is sent.
+    let done = check(id);
+    if !done { return false; }
+
+    // A closed order stops here.
+    if closed(id) { return false; }
+
+    true
+}

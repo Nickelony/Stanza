@@ -1,0 +1,37 @@
+=== before ===
+fn f() {
+    // #region A
+
+    run();
+    // #endregion A // stanza: ignore separate-region-markers
+
+    go();
+}
+
+fn g() {
+    // #region B
+
+    run();
+    // #endregion B // stanza: ignore-file separate-region-markers
+
+    go();
+}
+=== after ===
+fn f() {
+    // #region A
+
+    run();
+    // #endregion A // stanza: ignore separate-region-markers
+
+    go();
+}
+
+fn g() {
+    // #region B
+
+    run();
+
+    // #endregion B // stanza: ignore-file separate-region-markers
+
+    go();
+}

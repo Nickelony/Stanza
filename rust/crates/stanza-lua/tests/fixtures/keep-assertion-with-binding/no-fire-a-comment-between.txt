@@ -1,0 +1,5 @@
+=== before ===
+local order = load(id)
+
+-- The order exists.
+assert(order)

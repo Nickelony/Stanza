@@ -25,8 +25,9 @@ string leadingTrivia = string.Empty;
 ```
 
 - Whitespace inside a type does not matter, so `Dictionary<string, int>` and `Dictionary<string,int>` match.
-- Two neighboring `var` declarations always match, a `using var` among them, because the rule compares the type as written,
-  not the type the compiler infers.
+- The rule compares the written type, so `var` and `using var` match even when the compiler infers different types.
+- A deconstruction joins a `var` run only when every name uses `var` and
+  [`stanza_declaration_shapes`](../options/stanza_declaration_shapes.md) is `merge`.
 - A `const` declaration runs only with other `const` declarations of its type, never with a non-`const` one.
 - A declaration with no neighbor of its type forms no run of its own,
   so it gets a blank line only where a neighboring run begins or ends.

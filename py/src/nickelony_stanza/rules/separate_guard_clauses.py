@@ -1,4 +1,4 @@
-"""ZA3011: separates the guard clauses that open a block from the statements below them."""
+"""ZA3012: separates the guard clauses that open a block from the statements below them."""
 
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 
 
 RULE = Rule(
-    code="ZA3011",
+    code="ZA3012",
     name="separate-guard-clauses",
-    level="strong",
+    level="stanza",
     message="Add a blank line below the guard clauses.",
     description="Separate the guard clauses that open a block from the statements below them.",
     claim=_claim,

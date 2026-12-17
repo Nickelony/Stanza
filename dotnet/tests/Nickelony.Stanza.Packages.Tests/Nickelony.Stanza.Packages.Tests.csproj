@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+
+		<!-- A solution run precedes the pack. Test-Packages.ps1 runs this project directly against the resulting files. -->
+		<IsTestProject Condition="'$(BuildingSolutionFile)' == 'true'">false</IsTestProject>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="MSTest" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Compile Include="..\Shared\ChildBuild.cs" Link="ChildBuild.cs" />
+		<Compile Include="..\Shared\ChildProcess.cs" Link="ChildProcess.cs" />
+		<Compile Include="..\Shared\DotnetHost.cs" Link="DotnetHost.cs" />
+		<Compile Include="..\Shared\PresetFiles.cs" Link="PresetFiles.cs" />
+		<Compile Include="..\Shared\RepositoryPaths.cs" Link="RepositoryPaths.cs" />
+		<Compile Include="..\Shared\TempDirectory.cs" Link="TempDirectory.cs" />
+	</ItemGroup>
+</Project>

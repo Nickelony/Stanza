@@ -1,0 +1,31 @@
+=== before ===
+/// Adds two numbers.
+
+#[inline]
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+struct Point {
+    /// The distance from the left.
+
+    x: u32,
+}
+
+/** The block form. */
+
+fn origin() {}
+=== after ===
+/// Adds two numbers.
+#[inline]
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+struct Point {
+    /// The distance from the left.
+    x: u32,
+}
+
+/** The block form. */
+fn origin() {}

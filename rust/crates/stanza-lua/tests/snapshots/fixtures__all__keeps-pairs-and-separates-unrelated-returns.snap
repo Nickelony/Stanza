@@ -1,0 +1,9 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 10: separate-jump-statements (InsertBlankLine { before: 9 })
+line 15: gather-loose-statements (DeleteLines { lines: 14..15 })
+line 17: gather-loose-statements (DeleteLines { lines: 16..17 })
+line 19: gather-loose-statements (DeleteLines { lines: 18..19 })
+line 21: separate-jump-statements (InsertBlankLine { before: 20 })

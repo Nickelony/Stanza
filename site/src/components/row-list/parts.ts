@@ -18,6 +18,11 @@ export const GroupTitle = styled.h2`
 	color: var(--muted);
 	font-size: 12px;
 	font-weight: 600;
+
+	/* On the wide layout the pane scrolls, so a title pins under the bar that stays at its top. */
+	${sideBySide} {
+		top: var(--sticky-height, 0px);
+	}
 `;
 
 export const Rows = styled.ul`
@@ -42,10 +47,11 @@ export const Panel = styled.div`
 	max-height: 58dvh;
 	overflow: auto;
 
+	/* The pane of the page scrolls on the wide layout, so a list takes the height of its rows. */
 	${sideBySide} {
-		flex: 1;
-		min-height: 0;
+		flex: none;
 		max-height: none;
+		overflow: visible;
 	}
 `;
 
@@ -60,12 +66,13 @@ export const RowName = styled.span`
 	}
 `;
 
-export const RowId = styled.span<{ $key?: boolean }>`
-	flex: ${(props) => (props.$key ? '0 1 auto' : 'none')};
-	min-width: ${(props) => (props.$key ? '0' : 'auto')};
+export const RowId = styled.span<{ $wrap?: boolean }>`
+	flex: ${(props) => (props.$wrap ? '0 1 auto' : 'none')};
+	min-width: ${(props) => (props.$wrap ? '0' : 'auto')};
 	color: var(--muted);
 	font-family: var(--mono);
 	font-size: 12px;
+	overflow-wrap: anywhere;
 `;
 
 export const RowTitle = styled.span`

@@ -1,0 +1,20 @@
+=== before ===
+// #region Fields (mutable)
+static mut COUNT: u32 = 0;
+// #endregion
+
+fn total() {
+    //region Loop
+    run();
+    //endregion Other
+}
+=== after ===
+// #region Fields (mutable)
+static mut COUNT: u32 = 0;
+// #endregion Fields (mutable)
+
+fn total() {
+    //region Loop
+    run();
+    // #endregion Loop
+}

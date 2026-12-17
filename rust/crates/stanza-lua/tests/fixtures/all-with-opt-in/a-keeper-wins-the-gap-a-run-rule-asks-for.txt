@@ -1,0 +1,40 @@
+=== before ===
+local M = {}
+local floor = math.floor
+local ceil = math.ceil
+function M.round(value)
+
+  local low = floor(value)
+  local high = ceil(value)
+  if value - low < high - value then
+    return low
+  end
+  return high
+
+end
+M.limits = {
+  low = 0,
+  high = 10,
+}
+return M
+=== after ===
+local M = {}
+local floor = math.floor
+local ceil = math.ceil
+
+function M.round(value)
+  local low = floor(value)
+  local high = ceil(value)
+  if value - low < high - value then
+    return low
+  end
+
+  return high
+end
+
+M.limits = {
+  low = 0,
+  high = 10,
+}
+
+return M

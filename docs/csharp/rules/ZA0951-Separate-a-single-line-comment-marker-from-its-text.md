@@ -1,6 +1,6 @@
 # ZA0951 - Separate a single-line comment marker from its text
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Puts one space between the marker that opens a single-line comment and the text after it.
 
 ```csharp

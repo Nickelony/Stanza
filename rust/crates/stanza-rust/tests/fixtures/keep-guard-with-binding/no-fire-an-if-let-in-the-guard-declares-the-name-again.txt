@@ -1,0 +1,9 @@
+=== before ===
+fn check(k: Option<u8>) -> u8 {
+    let x = compute();
+
+    if let Some(x) = k && x > 0 {
+        return 0;
+    }
+    x
+}

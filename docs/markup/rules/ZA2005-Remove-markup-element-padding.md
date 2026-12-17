@@ -34,7 +34,8 @@ const string Project = """
 - An element with text of its own stays as written, because the whitespace is part of its content.
   That covers text, a CDATA section and a reference such as `&#10;`, beside the child elements or instead of them.
   An element inside such text is judged by its own content.
-- A subtree under `xml:space="preserve"` stays as written until `xml:space="default"` reopens it.
+- A subtree under `xml:space="preserve"` keeps its padding.
+  `xml:space="default"` reopens it except inside an [XHTML `<pre>`](../Markup-behavior.md#what-it-leaves-alone).
 - Under a [profile](../Markup-behavior.md#profiles) that skips property elements, the tool leaves everything inside one alone;
   the analyzer never skips property elements, so it still reports there.
 - The analyzer reads only the raw string literals that [`stanza_markup_literals`](../../csharp/options/stanza_markup_literals.md) picks, by default those marked as XML.

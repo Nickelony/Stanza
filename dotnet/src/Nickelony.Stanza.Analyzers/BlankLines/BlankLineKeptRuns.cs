@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
-/// <summary>Reads the runs of single-line siblings that the enabled grouping rules read as one run.</summary>
+/// <summary>Reads the single-line siblings that the grouping rules that are on place in one run.</summary>
 internal static class BlankLineKeptRuns
 {
 	/// <summary>The runs to keep together, and the boundaries that must then hold a blank line.</summary>
@@ -182,10 +182,10 @@ internal static class BlankLineKeptRuns
 			if (
 				reading.Rule.Descriptor == DiagnosticDescriptors.KeepReceiverGroupTogether
 				|| reading.Rule.Descriptor == DiagnosticDescriptors.KeepDependentBindingsTogether
-				|| BlankLineGrouping.IsReceiverPair(
-					reading.Container.Siblings[run.Start],
-					reading.Container.Siblings[run.Start + 1],
-					reading.Container.Options
+				|| (
+					reading.GapOwners.FindReceiverCall is { } findReceiver
+					&& findReceiver(reading.Container.Siblings[run.Start]) is { } receiver
+					&& findReceiver(reading.Container.Siblings[run.Start + 1]) == receiver
 				)
 			)
 			{
@@ -264,6 +264,7 @@ internal static class BlankLineKeptRuns
 	{
 		ContainerContext container = reading.Container;
 		ImmutableArray<SyntaxNode> siblings = container.Siblings;
+
 		(int start, int end) = window ?? (0, siblings.Length);
 		ImmutableHashSet<int> written = [];
 
@@ -414,7 +415,7 @@ internal static class BlankLineKeptRuns
 
 			// The fields of a type are declarations too, so the declaration and same-type rules read them as they read locals.
 			if (IsOn(DiagnosticDescriptors.SeparateSameTypeDeclarationRuns, position))
-				yield return BlankLineGrouping.ReadSameTypeGap(siblings, boundary, gapOwners, cancellationToken).Reading;
+				yield return BlankLineGrouping.ReadSameTypeGap(siblings, boundary, options: container.Options, gapOwners, cancellationToken).Reading;
 
 			// A subscription belongs to its own rule where that rule is on, so the assignment rule has no say beside one.
 			bool subscribes = IsOn(DiagnosticDescriptors.SeparateEventSubscriptionRuns, position);
@@ -453,7 +454,7 @@ internal static class BlankLineKeptRuns
 				cancellationToken: container.CancellationToken
 			);
 
-			bool bothSubscribe = read.Previous == BlankLineGrouping.RunFamily.Subscription && read.Next == BlankLineGrouping.RunFamily.Subscription;
+			bool bothSubscribe = read.Previous == RunFamily.Subscription && read.Next == RunFamily.Subscription;
 
 			if (read.Reading == BlankLineGrouping.GapReading.Unnamed)
 				return read.Reading;
@@ -461,8 +462,7 @@ internal static class BlankLineKeptRuns
 			return bothSubscribe ? read.Reading : BlankLineGrouping.GapReading.Apart;
 		}
 
-		private bool IsFamilyOn(BlankLineGrouping.RunFamily? family, int position) =>
-			family is { } runFamily && IsOn(BlankLineOwnership.GetRunRule(runFamily), position);
+		private bool IsFamilyOn(RunFamily? family, int position) => family is { } runFamily && IsOn(StanzaRules.GetRunRule(runFamily), position);
 
 		private bool IsOn(DiagnosticDescriptor target, int position) =>
 			StanzaRuleState.IsReadRuleOnAt(scope: container, options: container.Options, rule, target, position);

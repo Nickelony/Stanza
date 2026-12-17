@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -136,9 +135,6 @@ public sealed class RemoveEmptyRegionsTests
 			{
 			}
 			""";
-
-		// The regions go and leave an empty body, which the default rule ZA0205 collapses in its own fix.
-		using IDisposable skipped = RoslynTestHarness.SkippingDefaultRules();
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveEmptyRegionsAnalyzer>(
 			source,
@@ -339,6 +335,50 @@ public sealed class RemoveEmptyRegionsTests
 					private int _total;
 				}
 				""" + "\r\n";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveEmptyRegionsAnalyzer>(
+			source,
+			EmptyRuleOnly
+		);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("")]
+	[DataRow("#define A\n")]
+	public async Task OnlyTheEmptyRegionOutsideTheStringIsRemoved(string view)
+	{
+		string source =
+			view
+			+ """
+				class C
+				{
+				#if A
+					string Read() => @"start
+				#region Info
+				#endregion
+				end";
+				#region Empty
+				#endregion
+				#endif
+				}
+				""";
+
+		string fixedSource =
+			view
+			+ """
+				class C
+				{
+				#if A
+					string Read() => @"start
+				#region Info
+				#endregion
+				end";
+				#endif
+				}
+				""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveEmptyRegionsAnalyzer>(
 			source,

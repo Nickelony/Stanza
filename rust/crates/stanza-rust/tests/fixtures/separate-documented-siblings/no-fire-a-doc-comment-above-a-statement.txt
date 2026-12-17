@@ -1,0 +1,10 @@
+=== before ===
+fn report() {
+    open();
+    /// Counts the lines.
+    let count = lines();
+    /// Logs the count.
+    log(count);
+    /// The count is the value.
+    count
+}

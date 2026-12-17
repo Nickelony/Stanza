@@ -1,0 +1,17 @@
+=== before ===
+fn reset(state: &mut State) {
+    state.total = 0;
+
+    state.count = 1;
+
+    // The size starts small.
+    state.size = 2;
+
+    state.limit = 3;
+
+    state.rows = vec![
+        1, 2,
+    ];
+
+    state.width = 4;
+}

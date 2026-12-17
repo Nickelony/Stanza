@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 5: keep-initialization-with-calls (DeleteLines { lines: 4..5 })
+line 13: keep-initialization-with-calls (DeleteLines { lines: 12..13 })

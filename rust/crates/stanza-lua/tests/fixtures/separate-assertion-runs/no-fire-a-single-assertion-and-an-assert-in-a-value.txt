@@ -1,0 +1,6 @@
+=== before ===
+local value = compute()
+assert(value)
+print(value)
+local checked = assert(load())
+local other = assert(load())

@@ -1,6 +1,6 @@
 # separate-assertion-runs
 
-**Level: moderate.**
+**Level: stanza.**
 Separates a run of two or more neighboring assertions from the statements beside it,
 so the arrange, act and assert steps of a test read as three stanzas.
 
@@ -41,3 +41,11 @@ A call whose first name is a test root is a test block, even when the name is al
 
 [ZA0005 - Separate assertion runs](../../csharp/rules/ZA0005-Separate-assertion-runs.md),
 whose option is [`stanza_assertion_roots`](../../csharp/options/stanza_assertion_roots.md).
+
+## Rust counterpart
+
+[`separate-assertion-runs`](../../rust/rules/separate-assertion-runs.md).
+
+## Lua counterpart
+
+[`separate-assertion-runs`](../../lua/rules/separate-assertion-runs.md).

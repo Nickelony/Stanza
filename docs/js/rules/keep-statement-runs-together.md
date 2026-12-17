@@ -47,3 +47,11 @@ log('fourth');
 ## C# counterpart
 
 [ZA0055 - Keep a run of statements together](../../csharp/rules/ZA0055-Keep-a-run-of-statements-together.md).
+
+## Rust counterpart
+
+[`keep-statement-runs-together`](../../rust/rules/keep-statement-runs-together.md).
+
+## Lua counterpart
+
+[`keep-statement-runs-together`](../../lua/rules/keep-statement-runs-together.md).

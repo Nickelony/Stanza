@@ -1,0 +1,6 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: name-closing-region-marker (ReplaceLine { line: 2, text: "--#endregion Helpers" })
+line 6: name-closing-region-marker (ReplaceLine { line: 5, text: "-- #endregion Data" })

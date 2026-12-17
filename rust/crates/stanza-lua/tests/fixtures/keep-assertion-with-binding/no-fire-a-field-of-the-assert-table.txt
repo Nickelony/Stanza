@@ -1,0 +1,4 @@
+=== before ===
+local order = load(1)
+
+assert.is_true(order)

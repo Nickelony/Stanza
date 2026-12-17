@@ -20,13 +20,14 @@ internal static class MarkupLiteralAnalysis
 	/// <summary>Parses a literal once for the markup rules, however many of them read its text.</summary>
 	private static readonly WeakCache<string, ParsedLiteral> s_parses = new();
 
-	private static readonly ImmutableArray<DiagnosticDescriptor> s_removalOwners =
+	private static readonly ImmutableArray<DiagnosticDescriptor> s_gapOwners =
 	[
 		DiagnosticDescriptors.KeepMultiLineMarkupElementsTogether,
 		DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether,
+		DiagnosticDescriptors.SeparateCommentedMarkupElement,
 	];
 
-	private static MarkupFindings Measure(string text, MarkupOptions markup, CancellationToken cancellationToken)
+	private static MarkupFindings Measure(string text, MarkupOptions markup, MarkupJudged judged, CancellationToken cancellationToken)
 	{
 		ParsedLiteral parsed = s_parses.GetOrCompute(
 			text,
@@ -39,7 +40,14 @@ internal static class MarkupLiteralAnalysis
 			}
 		);
 
-		return MarkupAnalysis.Measure(sourceText: parsed.SourceText, parse: parsed.Parse, options: markup, skipsMembers: false, cancellationToken);
+		return MarkupAnalysis.Measure(
+			sourceText: parsed.SourceText,
+			parse: parsed.Parse,
+			options: markup,
+			judged,
+			skipsMembers: false,
+			cancellationToken
+		);
 	}
 
 	/// <summary>Reads the literal and its file's options, or <see langword="null"/> when the rules skip it.</summary>
@@ -59,31 +67,20 @@ internal static class MarkupLiteralAnalysis
 		return Location.Create(syntaxTree, textLine.Span);
 	}
 
-	public static void ReportSeparations(SyntaxNodeAnalysisContext context, StanzaRule rule) => ReportSeparations(context, rule, ReadGaps);
+	public static void ReportSeparations(SyntaxNodeAnalysisContext context, StanzaRule rule) => ReportSeparations(context, rule, commented: false);
 
 	public static void ReportCommentedSeparations(SyntaxNodeAnalysisContext context, StanzaRule rule) =>
-		ReportSeparations(context, rule, ReadCommentedGaps);
+		ReportSeparations(context, rule, commented: true);
 
-	private static void ReportSeparations(
-		SyntaxNodeAnalysisContext context,
-		StanzaRule rule,
-		Func<string, MarkupOptions, CancellationToken, ImmutableArray<MarkupGap>> read
-	)
+	private static void ReportSeparations(SyntaxNodeAnalysisContext context, StanzaRule rule, bool commented)
 	{
 		if (ReadLiteral(context) is not (MarkupLiteral literal, StanzaOptions options))
 			return;
 
-		// A rule that reads a tight rule is told which of them stand, so the layout leaves that rule the gap.
-		MarkupOptions markup = rule.DefersTo.IsDefault && rule.Reads.IsDefault
-			? options.Markup
-			: options.Markup with
-			{
-				Rules = GetEnabledRemovalOwners(context, options, rule, position: literal.Token.SpanStart),
-			};
+		MarkupFindings findings = Measure(text: literal.Value, markup: options.Markup, judged: default, cancellationToken: context.CancellationToken);
+		IReadOnlyList<MarkupGap> gaps = commented ? findings.CommentedGaps : findings.Gaps;
 
-		ImmutableArray<MarkupGap> gaps = read(literal.Value, markup, context.CancellationToken);
-
-		if (!gaps.IsEmpty)
+		if (gaps.Count > 0)
 			ReportGaps(context, rule, literal, options, gaps: gaps.Select(static gap => (gap, (FixOptions?)null)));
 	}
 
@@ -93,7 +90,7 @@ internal static class MarkupLiteralAnalysis
 		ReportRemovalGaps(
 			context,
 			rule,
-			rulesFor: (literal, options) => GetEnabledRemovalOwners(context, options, rule, position: literal.Token.SpanStart)
+			judgedFor: (literal, options) => MarkupJudged.WithOwners(GetEnabledGapOwners(context, options, rule, position: literal.Token.SpanStart))
 		);
 	}
 
@@ -106,6 +103,7 @@ internal static class MarkupLiteralAnalysis
 		ImmutableArray<MarkupCommentMarker> markers = ReadCommentMarkers(
 			text: literal.Value,
 			markup: options.Markup,
+			judged: default,
 			cancellationToken: context.CancellationToken
 		);
 
@@ -117,7 +115,9 @@ internal static class MarkupLiteralAnalysis
 		);
 	}
 
-	/// <summary>Reports each slash whose gap the shape does not accept, at the slash alone.</summary>
+	/// <summary>
+	/// Reports each slash whose gap the shape does not accept, at the two characters of its <c>/&gt;</c>.
+	/// </summary>
 	public static void ReportSlashGaps(SyntaxNodeAnalysisContext context, StanzaRule rule, bool spaced)
 	{
 		if (ReadLiteral(context) is not (MarkupLiteral literal, StanzaOptions options))
@@ -127,11 +127,15 @@ internal static class MarkupLiteralAnalysis
 		if (!StanzaRuleState.IsTheOwningHalf(scope: context, options, rule, position: literal.Token.SpanStart))
 			return;
 
-		MarkupOptions markup = options.Markup with { Rules = MarkupRuleSet.From([rule.Descriptor.Id]) };
-
 		ImmutableArray<MarkupSlashGap> slashGaps =
 		[
-			.. Measure(literal.Value, markup, context.CancellationToken).SlashGaps.Where(gap => gap.NeedsChange(spaced)),
+			.. Measure(
+				text: literal.Value,
+				markup: options.Markup,
+				judged: MarkupJudged.ForRule(rule.Descriptor.Id),
+				cancellationToken: context.CancellationToken
+			)
+				.SlashGaps.Where(gap => gap.NeedsChange(spaced)),
 		];
 
 		ReportAtLineOffsets(
@@ -148,9 +152,15 @@ internal static class MarkupLiteralAnalysis
 		if (ReadLiteral(context) is not (MarkupLiteral literal, StanzaOptions options))
 			return;
 
-		MarkupOptions markup = options.Markup with { Rules = MarkupRuleSet.From([rule.Descriptor.Id]) };
-
-		ImmutableArray<MarkupEmptyElement> elements = [.. Measure(literal.Value, markup, context.CancellationToken).EmptyElements];
+		ImmutableArray<MarkupEmptyElement> elements =
+		[
+			.. Measure(
+				text: literal.Value,
+				markup: options.Markup,
+				judged: MarkupJudged.ForRule(rule.Descriptor.Id),
+				cancellationToken: context.CancellationToken
+			).EmptyElements,
+		];
 
 		if (elements.IsEmpty)
 			return;
@@ -174,23 +184,22 @@ internal static class MarkupLiteralAnalysis
 
 	/// <summary>Reports the blank lines inside an element, on the line after them.</summary>
 	public static void ReportPadding(SyntaxNodeAnalysisContext context, StanzaRule rule) =>
-		ReportRemovalGaps(context, rule, rulesFor: (_, _) => MarkupRuleSet.From([rule.Descriptor.Id]));
+		ReportRemovalGaps(context, rule, judgedFor: (_, _) => MarkupJudged.ForRule(rule.Descriptor.Id));
 
-	/// <summary>Reports the rule's removals, read with the rules <paramref name="rulesFor"/> picks.</summary>
+	/// <summary>Reports the rule's removals, judged as <paramref name="judgedFor"/> says.</summary>
 	private static void ReportRemovalGaps(
 		SyntaxNodeAnalysisContext context,
 		StanzaRule rule,
-		Func<MarkupLiteral, StanzaOptions, MarkupRuleSet> rulesFor
+		Func<MarkupLiteral, StanzaOptions, MarkupJudged> judgedFor
 	)
 	{
 		if (ReadLiteral(context) is not (MarkupLiteral literal, StanzaOptions options))
 			return;
 
-		MarkupOptions markup = options.Markup with { Rules = rulesFor(literal, options) };
-
 		ImmutableArray<MarkupRemoval> removals = ReadRemovals(
 			text: literal.Value,
-			markup,
+			markup: options.Markup,
+			judged: judgedFor(literal, options),
 			id: rule.Descriptor.Id,
 			cancellationToken: context.CancellationToken
 		);
@@ -300,15 +309,14 @@ internal static class MarkupLiteralAnalysis
 	}
 
 	/// <summary>
-	/// Leaves out a rule that is off over the literal, which owns nothing there, so the cap keeps the gaps.
+	/// Leaves out a rule that is off over the literal or whose pair the other half owns, so the cap keeps those gaps.
 	/// </summary>
-	private static MarkupRuleSet GetEnabledRemovalOwners(SyntaxNodeAnalysisContext context, StanzaOptions options, StanzaRule rule, int position)
+	private static MarkupRuleSet GetEnabledGapOwners(SyntaxNodeAnalysisContext context, StanzaOptions options, StanzaRule rule, int position)
 	{
-		// Each rule reads the others through its own entry, and skips one it does not read:
-		// the multi-line tight rule owns no gap that the commented rule shares. The cap reads every one through its own.
+		// The cap and the single-line tight rule both need to know when ZA2004 keeps a gap open.
 		StanzaRule[] owners =
 		[
-			.. s_removalOwners
+			.. s_gapOwners
 				.Where(owner => owner == rule.Descriptor || rule.ReadsStateOf(owner))
 				.Select(owner => owner == rule.Descriptor ? rule : rule.GetReadRule(owner)),
 		];
@@ -318,22 +326,26 @@ internal static class MarkupLiteralAnalysis
 				.Where(owner =>
 					StanzaRuleState.IsEnabledByConfig(scope: context, owner)
 					&& !StanzaRuleState.IsOffAt(scope: context, options, rule: owner, position)
+					&& StanzaRuleState.IsTheOwningHalf(scope: context, options, rule: owner, position)
 				)
 				.Select(static owner => owner.Descriptor.Id)
 		);
 	}
 
-	public static ImmutableArray<MarkupGap> ReadGaps(string text, MarkupOptions markup, CancellationToken cancellationToken) =>
-		[.. Measure(text, markup, cancellationToken).Gaps];
+	public static ImmutableArray<MarkupRemoval> ReadRemovals(
+		string text,
+		MarkupOptions markup,
+		MarkupJudged judged,
+		string id,
+		CancellationToken cancellationToken
+	) => [.. Measure(text, markup, judged, cancellationToken).Removals.Where(removal => string.Equals(removal.Id, id, StringComparison.Ordinal))];
 
-	public static ImmutableArray<MarkupGap> ReadCommentedGaps(string text, MarkupOptions markup, CancellationToken cancellationToken) =>
-		[.. Measure(text, markup, cancellationToken).CommentedGaps];
-
-	public static ImmutableArray<MarkupRemoval> ReadRemovals(string text, MarkupOptions markup, string id, CancellationToken cancellationToken) =>
-		[.. Measure(text, markup, cancellationToken).Removals.Where(removal => string.Equals(removal.Id, id, StringComparison.Ordinal))];
-
-	public static ImmutableArray<MarkupCommentMarker> ReadCommentMarkers(string text, MarkupOptions markup, CancellationToken cancellationToken) =>
-		[.. Measure(text, markup, cancellationToken).CommentMarkers];
+	public static ImmutableArray<MarkupCommentMarker> ReadCommentMarkers(
+		string text,
+		MarkupOptions markup,
+		MarkupJudged judged,
+		CancellationToken cancellationToken
+	) => [.. Measure(text, markup, judged, cancellationToken).CommentMarkers];
 
 	private sealed record ParsedLiteral(MarkupSourceText SourceText, MarkupParse Parse);
 

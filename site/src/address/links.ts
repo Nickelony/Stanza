@@ -1,6 +1,6 @@
 export const repoUrl = 'https://github.com/Nickelony/Stanza';
 
-/** The address the Pages workflow publishes the site at, which a diagnostic's help link opens. */
+/** The address the Pages workflow publishes the site at. */
 export const siteUrl = 'https://nickelony.github.io/Stanza/';
 
 /** The address of a file of the repository on GitHub, where every page lives. */
@@ -23,7 +23,7 @@ function selectedId(url: string): string | undefined {
 		/^docs\/csharp\/rules\/(ZA\d{4})-[^/#]+\.md(?:#.*)?$/.exec(path)?.[1] ??
 		/^docs\/markup\/rules\/(ZA\d{4})-[^/#]+\.md(?:#.*)?$/.exec(path)?.[1] ??
 		/^docs\/csharp\/options\/(stanza_[a-z0-9_]+)\.md(?:#.*)?$/.exec(path)?.[1] ??
-		/^docs\/js\/rules\/([a-z-]+)\.md(?:#.*)?$/.exec(path)?.[1] ??
+		/^docs\/(?:js|rust|lua)\/rules\/([a-z-]+)\.md(?:#.*)?$/.exec(path)?.[1] ??
 		/^docs\/js\/stylelint\/rules\/([a-z-]+)\.md(?:#.*)?$/.exec(path)?.[1] ??
 		/^docs\/python\/rules\/(ZA3\d{3})-[a-z-]+\.md(?:#.*)?$/.exec(path)?.[1]
 	);

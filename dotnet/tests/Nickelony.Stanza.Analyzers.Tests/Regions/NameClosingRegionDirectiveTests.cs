@@ -407,4 +407,55 @@ public sealed class NameClosingRegionDirectiveTests
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
+
+	[TestMethod]
+	public async Task ALabelDoesNotCrossAnUnverifiedMarker()
+	{
+		const string source = """
+			class C
+			{
+			#region Outer
+			#if A
+				string Read() => @"start
+			#else
+			#region Info
+			#endregion
+			//";
+			#region After
+			#endregion
+			#endif
+			#endregion
+			#region More
+			#endregion
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+			#region Outer
+			#if A
+				string Read() => @"start
+			#else
+			#region Info
+			#endregion
+			//";
+			#region After
+			#endregion
+			#endif
+			#endregion
+			#region More
+			#endregion More
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<NameClosingRegionDirectiveAnalyzer>(
+				source,
+				NameRuleOnly
+			);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
 }

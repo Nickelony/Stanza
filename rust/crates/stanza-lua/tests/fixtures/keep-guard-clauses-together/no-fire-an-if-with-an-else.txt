@@ -1,0 +1,12 @@
+=== before ===
+local function load(path)
+  if not path then
+    return nil
+  end
+
+  if path == "" then
+    return nil
+  else
+    log(path)
+  end
+end

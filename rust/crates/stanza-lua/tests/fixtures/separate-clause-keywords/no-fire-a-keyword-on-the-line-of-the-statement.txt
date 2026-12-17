@@ -1,0 +1,7 @@
+=== before ===
+if ready then go() else wait() end
+if ready then
+  -- Nothing to do yet.
+else
+  wait()
+end

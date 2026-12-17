@@ -1,0 +1,6 @@
+=== before ===
+local x = compute()
+
+if not run(function() for _, x in each(function() end) do print(x) end end) then
+  return
+end

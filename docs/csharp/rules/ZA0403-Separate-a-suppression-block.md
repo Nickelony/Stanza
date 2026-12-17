@@ -1,6 +1,6 @@
 # ZA0403 - Separate a suppression block
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Writes a blank line above a `#pragma warning disable` directive and below the `#pragma warning restore` directive that closes it,
 except beside a brace of the block that holds it, or another directive.
 

@@ -11,6 +11,9 @@ internal sealed class MarkupNameSet(params string[] names) : IEquatable<MarkupNa
 
 	public bool Contains(string name) => _names.Contains(name);
 
+	/// <summary>Joins the names of both sets, or returns this set when the other is <see langword="null"/>.</summary>
+	public MarkupNameSet Merge(MarkupNameSet? other) => other is null ? this : new MarkupNameSet([.. _names, .. other._names]);
+
 	/// <summary>Reads the names a comma joins, or returns <see langword="null"/> when it joins none.</summary>
 	public static MarkupNameSet? Parse(string joined) => joined.Length == 0 ? null : new MarkupNameSet(joined.Split(','));
 

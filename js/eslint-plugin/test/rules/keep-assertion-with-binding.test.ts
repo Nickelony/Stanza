@@ -134,13 +134,48 @@ describe('keep-assertion-with-binding beside the rules that add a blank line', (
 		'}',
 	);
 
+	it('keeps narrowing assertions with their bindings before a guard but separates a result check', () => {
+		const rules = { 'separate-declaration-runs': 'error', 'keep-assertion-with-binding': 'error' } as const;
+
+		const source = lines(
+			'function f() {',
+			'const x = load();',
+			'const y = get();',
+			'assert(x);',
+			'assert(y);',
+			'if (!x.ready || !y.ready) return;',
+			'save(x, y);',
+			'}',
+		);
+
+		const split = source.replace('assert(x);', '\nassert(x);');
+
+		assert.equal(stable(source, rules), source);
+		assert.equal(stable(split, rules), source);
+		assert.equal(stable(split.replace('assert(y);\n', ''), rules), source.replace('assert(y);\n', ''));
+		assert.equal(stable(source.replace('assert(y);', 'assert.equal(y, 42);'), rules), split.replace('assert(y);', 'assert.equal(y, 42);'));
+	});
+
+	it('distinguishes a helper call from an if after the leading narrowing assertions', () => {
+		const rules = { 'keep-assertion-with-binding': 'error' } as const;
+
+		for (const count of [1, 2, 3]) {
+			const checks = ['assert(x);', 'assert.ok(x != null);', 'assert(x instanceof Order);'].slice(0, count);
+			const source = lines('function f() {', 'const x = load();', '', ...checks, 'invariant(x.ready);', '}');
+			const guard = source.replace('invariant(x.ready);', 'if (!x.ready) return;');
+
+			assert.equal(stable(source, rules), source);
+			assert.equal(stable(guard, rules), guard.replace('\n\n', '\n'));
+		}
+	});
+
 	it('wins the gap below a multi-line binding over separate-multi-line-constructs, and settles', () => {
 		const rules = { 'separate-multi-line-constructs': 'error', 'keep-assertion-with-binding': 'error' } as const;
 		assert.equal(stable(code, rules), tight);
 	});
 
-	it('settles at the strong level with every opt-in rule enabled', () => {
-		const fixed = stable(code, readPresetRules('strong', true));
+	it('settles at the Stanza level with every opt-in rule enabled', () => {
+		const fixed = stable(code, readPresetRules('stanza', true));
 		assert.ok(fixed.includes('  });\n  assert(order);'), fixed);
 	});
 });

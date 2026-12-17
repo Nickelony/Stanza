@@ -175,9 +175,16 @@ public sealed partial class DocumentationGuardTests
 
 		string[] problems =
 		[
-			.. FindFenceProblems(
-				["```csharp", "code", "```", "  ```", "text", "``` csharp", "```csharp", "unclosed"]
-			),
+			.. FindFenceProblems([
+				"```csharp",
+				"code",
+				"```",
+				"  ```",
+				"text",
+				"``` csharp",
+				"```csharp",
+				"unclosed",
+			]),
 		];
 
 		Assert.HasCount(3, problems);
@@ -217,9 +224,7 @@ public sealed partial class DocumentationGuardTests
 	{
 		(string File, (int First, int Length) Run)[] runs =
 		[
-			.. from file in files
-			from run in LineRuns(CommentLines(file, kind))
-			select (file, run),
+			.. from file in files from run in LineRuns(CommentLines(file, kind)) select (file, run),
 		];
 
 		Assert.IsNotEmpty(runs, $"No {marker} run was read, so no ceiling was checked.");

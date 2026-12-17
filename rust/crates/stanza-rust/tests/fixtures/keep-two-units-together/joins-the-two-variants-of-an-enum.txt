@@ -1,0 +1,11 @@
+=== before ===
+enum Side {
+    Left,
+
+    Right,
+}
+=== after ===
+enum Side {
+    Left,
+    Right,
+}

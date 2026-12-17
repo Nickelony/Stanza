@@ -1,6 +1,6 @@
 # separate-yield-runs
 
-**Level: strong.**
+**Level: stanza.**
 Separates a run of two or more neighboring yield statements from the statements beside it.
 
 ```ts

@@ -1,0 +1,12 @@
+=== before ===
+local order = load()
+order.total = 0
+order.count = 0
+save(order)
+=== after ===
+local order = load()
+
+order.total = 0
+order.count = 0
+
+save(order)

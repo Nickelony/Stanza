@@ -24,7 +24,13 @@ internal static class StanzaEmptyBlocks
 	/// <remarks>
 	/// A rule that writes a block body waits, or its block would outlive the line breaks that asked for it.
 	/// </remarks>
-	public static bool IsSingleLineAfterCollapse(SyntaxNodeAnalysisContext context, StanzaRule rule, StanzaOptions options, SourceText sourceText, ExpressionSyntax expression)
+	public static bool IsSingleLineAfterCollapse(
+		SyntaxNodeAnalysisContext context,
+		StanzaRule rule,
+		StanzaOptions options,
+		SourceText sourceText,
+		ExpressionSyntax expression
+	)
 	{
 		return ReadCollapsedText(context, rule, options, sourceText, root: expression, nodes: expression.DescendantNodesAndSelf()) is { } text
 			&& SourceText.From(text).Lines.Count == 1;

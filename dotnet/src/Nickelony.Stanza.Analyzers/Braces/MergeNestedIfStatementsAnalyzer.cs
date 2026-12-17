@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
@@ -54,12 +55,12 @@ internal sealed class MergeNestedIfStatementsAnalyzer() : StanzaRuleAnalyzer(Sta
 	{
 		ImmutableArray<IfStatementSyntax> merged = NestedIfs.FindMerges(outer, options.MaxLogicalOperators);
 
-		if (merged.IsEmpty || IsOfAnotherType(context, outer.Condition))
+		if (merged.IsEmpty || !HasBooleanType(context, outer.Condition))
 			return [];
 
 		int count = 0;
 
-		while (count < merged.Length && !IsOfAnotherType(context, merged[count].Condition))
+		while (count < merged.Length && HasBooleanType(context, merged[count].Condition))
 			count++;
 
 		return [.. merged.Take(count)];
@@ -80,10 +81,29 @@ internal sealed class MergeNestedIfStatementsAnalyzer() : StanzaRuleAnalyzer(Sta
 		return false;
 	}
 
-	private static bool IsOfAnotherType(SyntaxNodeAnalysisContext context, ExpressionSyntax condition)
+	/// <summary>
+	/// An <c>if</c> supplies a target type to its condition, but <c>&amp;&amp;</c> supplies none to its operands.
+	/// </summary>
+	private static bool HasBooleanType(SyntaxNodeAnalysisContext context, ExpressionSyntax condition)
 	{
-		return context.SemanticModel.GetTypeInfo(condition, context.CancellationToken).Type
-			is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Boolean };
+		// Roslyn gives a default literal the target's type and an identity conversion.
+		while (
+			condition is ParenthesizedExpressionSyntax or CheckedExpressionSyntax || condition.IsKind(SyntaxKind.SuppressNullableWarningExpression)
+		)
+		{
+			condition = condition switch
+			{
+				ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
+				CheckedExpressionSyntax wrapper => wrapper.Expression,
+				_ => ((PostfixUnaryExpressionSyntax)condition).Operand,
+			};
+		}
+
+		return !condition.IsKind(SyntaxKind.DefaultLiteralExpression)
+			&& condition is not ImplicitObjectCreationExpressionSyntax
+			&& context.SemanticModel.GetTypeInfo(condition, context.CancellationToken).Type?.SpecialType == SpecialType.System_Boolean
+			&& context.SemanticModel.GetConversion(condition, context.CancellationToken).IsIdentity
+			&& !ConditionalTypes.HasConditionalSource(context.SemanticModel, condition, context.CancellationToken);
 	}
 
 	private static bool IsWaitingForBraces(

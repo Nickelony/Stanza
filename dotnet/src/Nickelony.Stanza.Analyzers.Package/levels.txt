@@ -1,37 +1,40 @@
 # The level of each rule of Nickelony.Stanza.Analyzers, which the files under build/presets are written from.
-# The levels run minimal, moderate, strong, and each holds the rules of the level before it.
+# The levels run minimal, recommended, stanza, and each holds the rules of the level before it.
 # An opt-in rule is in no level, so it reports only where its own line enables it.
 # A markup rule has no row, because only its own severity line enables it, the line stanza-markup reads too.
-# A configuration check, a rule of ZA11xx, has no row either: it is outside the levels, so each level leaves it at its own warning.
-# A third column says what the csharpier formatter does to the rule at the strong level: csharpier-off or csharpier-on.
+# A configuration check, a rule of ZA11xx, has no row either: it is outside the levels, so each level leaves its severity alone.
+# A third column says what the csharpier formatter does to the rule at the Stanza level: csharpier-off or csharpier-on.
 # PresetGuardTests fails when a file under build/presets differs from what this table writes;
 # run it with STANZA_WRITE_PRESETS=1 to write them.
 
-ZA0001 moderate
-ZA0002 moderate
-ZA0003 strong
-ZA0004 moderate
-ZA0005 moderate
-ZA0006 strong
-ZA0007 strong
-ZA0008 strong
-ZA0009 strong
+ZA0001 stanza
+ZA0002 stanza
+ZA0003 stanza
+ZA0004 stanza
+ZA0005 stanza
+ZA0006 stanza
+ZA0007 stanza
+ZA0008 stanza
+ZA0009 stanza
 ZA0010 opt-in
-ZA0011 strong
-ZA0012 opt-in
-ZA0013 strong
-ZA0014 strong
-ZA0015 strong
-ZA0016 strong   csharpier-off
-ZA0017 moderate
-ZA0018 strong
-ZA0019 minimal
-ZA0020 strong
-ZA0021 minimal
+ZA0011 stanza
+ZA0012 stanza
+ZA0013 stanza
+ZA0014 stanza
+ZA0015 recommended
+ZA0016 stanza   csharpier-off
+ZA0017 stanza
+ZA0018 stanza
+ZA0019 recommended
+ZA0020 stanza   csharpier-off
+ZA0021 recommended
+ZA0022 stanza
+ZA0023 opt-in
+ZA0024 opt-in
 ZA0051 minimal
-ZA0052 strong
-ZA0053 strong
-ZA0054 strong
+ZA0052 stanza
+ZA0053 stanza
+ZA0054 stanza
 ZA0055 opt-in
 ZA0056 opt-in
 ZA0057 opt-in
@@ -42,81 +45,87 @@ ZA0061 opt-in
 ZA0062 opt-in
 ZA0063 opt-in
 ZA0064 opt-in
+ZA0065 opt-in
 ZA0101 opt-in
-ZA0102 minimal
-ZA0103 minimal
-ZA0111 moderate
+ZA0102 stanza
+ZA0103 stanza
+ZA0111 stanza
 ZA0112 opt-in
-ZA0113 minimal
-ZA0121 moderate
+ZA0113 stanza
+ZA0121 stanza
 ZA0122 opt-in
-ZA0123 minimal
-ZA0131 strong
+ZA0123 stanza
+ZA0131 stanza
 ZA0132 opt-in
-ZA0133 minimal
-ZA0141 strong   csharpier-off
+ZA0133 stanza
+ZA0141 stanza   csharpier-off
 ZA0142 opt-in   csharpier-on
-ZA0143 minimal
-ZA0151 strong   csharpier-off
+ZA0143 stanza
+ZA0151 stanza   csharpier-off
 ZA0152 opt-in   csharpier-on
-ZA0153 minimal
-ZA0161 strong   csharpier-off
+ZA0153 stanza
+ZA0161 stanza   csharpier-off
 ZA0162 opt-in   csharpier-on
-ZA0163 minimal
-ZA0171 strong   csharpier-off
+ZA0163 stanza
+ZA0171 stanza   csharpier-off
 ZA0172 opt-in   csharpier-on
-ZA0173 minimal
-ZA0198 strong
+ZA0173 stanza
+ZA0196 opt-in
+ZA0197 opt-in
+ZA0198 recommended
 ZA0199 opt-in
 ZA0201 opt-in
 ZA0202 minimal
 ZA0203 minimal
 ZA0204 minimal
-ZA0205 minimal
-ZA0206 moderate
-ZA0207 strong
-ZA0301 moderate
-ZA0302 strong
-ZA0303 strong
-ZA0304 strong
-ZA0305 moderate
-ZA0306 strong
+ZA0205 stanza
+ZA0206 recommended
+ZA0207 stanza
+ZA0301 stanza
+ZA0302 stanza
+ZA0303 stanza
+ZA0304 stanza
+ZA0305 stanza
+ZA0306 stanza
 ZA0307 opt-in
-ZA0401 minimal
-ZA0402 moderate
-ZA0403 moderate
-ZA0404 moderate
-ZA0405 strong
-ZA0406 strong
-ZA0407 moderate
-ZA0501 strong
-ZA0502 strong
-ZA0503 strong
-ZA0601 strong
-ZA0602 strong
-ZA0651 moderate
+ZA0401 stanza
+ZA0402 stanza
+ZA0403 stanza
+ZA0404 stanza
+ZA0405 stanza
+ZA0406 stanza
+ZA0407 stanza
+ZA0501 stanza
+ZA0502 stanza
+ZA0503 stanza
+ZA0601 stanza
+ZA0602 stanza
+ZA0651 recommended
 ZA0652 opt-in
-ZA0901 strong
-ZA0902 strong
-ZA0903 strong
-ZA0904 strong
+ZA0701 minimal
+ZA0702 opt-in
+ZA0703 opt-in
+ZA0901 stanza
+ZA0902 stanza
+ZA0903 stanza
+ZA0904 stanza
 ZA0905 minimal
 ZA0906 minimal
 ZA0907 opt-in
-ZA0908 strong
-ZA0909 moderate
-ZA0910 strong
-ZA0911 strong
-ZA0912 strong
-ZA0913 strong
-ZA0914 strong
-ZA0951 moderate
-ZA0952 moderate
-ZA0953 moderate
+ZA0908 stanza
+ZA0909 stanza
+ZA0910 stanza
+ZA0911 stanza
+ZA0912 stanza
+ZA0913 stanza
+ZA0914 stanza
+ZA0951 stanza
+ZA0952 stanza
+ZA0953 minimal
 ZA1001 opt-in
-ZA1002 strong
-ZA1003 strong
-ZA1004 strong
-ZA1005 strong
-ZA1006 strong
-ZA1007 strong
+ZA1002 stanza
+ZA1003 stanza
+ZA1004 stanza
+ZA1005 stanza
+ZA1006 stanza
+ZA1007 stanza

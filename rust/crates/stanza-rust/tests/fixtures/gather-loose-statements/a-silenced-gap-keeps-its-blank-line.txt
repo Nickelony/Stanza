@@ -1,0 +1,21 @@
+=== before ===
+fn reset(state: &mut State) {
+    state.total = 0;
+
+    state.count = 1;
+
+    state.size = 2;
+
+    state.limit = 3;
+
+    state.width = 4; // stanza: ignore gather-loose-statements
+}
+=== after ===
+fn reset(state: &mut State) {
+    state.total = 0;
+    state.count = 1;
+    state.size = 2;
+    state.limit = 3;
+
+    state.width = 4; // stanza: ignore gather-loose-statements
+}

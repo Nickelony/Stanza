@@ -11,6 +11,7 @@ import {
 	isRuleChanged,
 	levelState,
 	replacedBy,
+	resetsAnalyzer,
 	settingOf,
 	withRowSetting,
 	type EffectiveState,
@@ -26,6 +27,7 @@ import { panelId, tabId } from '../tabs/ids.ts';
 /** The panel of the rules, listed under the group each belongs to. */
 export function RuleList() {
 	const { catalog, language, store } = usePage();
+
 	const state = useAppState();
 	const panel = useRef<HTMLDivElement>(null);
 
@@ -36,7 +38,7 @@ export function RuleList() {
 
 	const rows = catalog.rules.map((rule) => {
 		const changed = isRuleChanged(rule, state.config);
-		const haystack = `${rule.id} ${rule.title}`.toLowerCase();
+		const haystack = `${rule.id} ${rule.title}`;
 
 		return { rule, changed, facts: { id: rule.id, haystack, changed, allowed: !hiddenByCSharpier(rule, state.config) } };
 	});
@@ -69,6 +71,7 @@ export function RuleList() {
 								const selected = isSelected(state, selection);
 								const effective = effectiveState(rule, state.config);
 								const label = ruleDefaultLabel(rule, state.config, language);
+								const reset = resetsAnalyzer(state.config, rule.id) ? `Default (${language.stateLabels[effective]})` : null;
 								const opposite = replacedBy(rule, state.config);
 								const anchored = list.anchor === rule.id;
 
@@ -78,7 +81,7 @@ export function RuleList() {
 											<Dot aria-hidden="true" title={language.stateLabels[effective]} $state={dotState(effective)} />
 
 											<RowName>
-												<RowId>{rule.id}</RowId>
+												<RowId $wrap={rule.title === ''}>{rule.id}</RowId>
 												<RowTitle>{rule.title}</RowTitle>
 											</RowName>
 
@@ -91,12 +94,18 @@ export function RuleList() {
 
 										<RowSelect
 											aria-label={`Severity of ${rule.id}`}
-											title={label}
+											title={reset ?? label}
 											tabIndex={anchored ? 0 : -1}
-											value={settingOf(state.config, rule)}
+											value={reset ? 'imported' : settingOf(state.config, rule)}
 											$changed={changed}
 											onChange={(event) => setSeverity(rule, event.currentTarget.value)}
 										>
+											{reset && (
+												<option value="imported" disabled>
+													{reset}
+												</option>
+											)}
+
 											<option value="default">{label}</option>
 
 											{ruleSettingsOf(language, rule).map((setting) => (

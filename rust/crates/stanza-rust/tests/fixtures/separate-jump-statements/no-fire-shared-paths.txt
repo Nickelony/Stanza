@@ -1,0 +1,94 @@
+=== return-gaps ===
+unrelated
+=== before ===
+fn root() {
+    check(order);
+    return order.total;
+}
+
+fn returned_root() {
+    check(order.total);
+    return order;
+}
+
+fn shared_parent() {
+    check(order.customer);
+    return (order.customer).total;
+}
+
+fn method_argument() {
+    order.refresh(order.total);
+    return order.total;
+}
+
+fn index_read() {
+    check(items[order.index]);
+    return order.index;
+}
+
+fn field_write() {
+    order.customer.id = id;
+    return order.customer;
+}
+
+fn capture() {
+    visit(|| order.id);
+    return order.id;
+}
+
+fn method_path() {
+    check(order.refresh());
+    return order.refresh;
+}
+
+fn macro_argument() {
+    dbg!(r#order.r#id);
+    return order.id;
+}
+
+fn format_capture() {
+    println!("{order}");
+    return order.total;
+}
+
+fn raw_name() {
+    check(r#order.r#id);
+    return order.id;
+}
+
+fn self_field() {
+    check(self.id);
+    return self.id;
+}
+
+fn qualified_call() {
+    init();
+
+    helpers::next();
+    return helpers::next();
+}
+
+fn qualified_field() {
+    check(crate::data::ORDER.total);
+    return crate::data::ORDER;
+}
+
+fn qualified_raw_name() {
+    r#helpers /* module */ ::r#next::<u32>();
+    return helpers::next();
+}
+
+fn qualified_constant() {
+    check(self::ANSWER);
+    return self::ANSWER;
+}
+
+fn shared_callee() {
+    helpers::next::<{ cfg::N }>();
+    return helpers::next::<{ cfg::M }>();
+}
+
+fn shared_argument() {
+    check(cfg::N);
+    return helpers::next::<{ cfg::M }>(cfg::N);
+}

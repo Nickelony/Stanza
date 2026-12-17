@@ -23,11 +23,20 @@ public sealed partial class ConvergenceTests
 		string source
 	)
 	{
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
 			expected: result.FixedText,
 			source,
+
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = TestRuleSets.GroupingRules,
+			},
+
 			message: $"{name}:"
 		);
 	}
@@ -38,7 +47,12 @@ public sealed partial class ConvergenceTests
 	[
 		[
 			"a declaration run above a multi-line statement keeps its blank line before ZA0001 writes the one below it",
-			TestRuleSets.Only(DiagnosticDescriptors.GatherRunOfLooseStatements),
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.GatherRunOfLooseStatements,
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+				DiagnosticDescriptors.SeparateMultiLineConstructs
+			),
 
 			"""
 				class C
@@ -94,7 +108,12 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a gathered run beside the declaration run above a multi-line statement is gathered whichever rule fixes first",
-			TestRuleSets.Only(DiagnosticDescriptors.GatherRunOfLooseStatements),
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.GatherRunOfLooseStatements,
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+				DiagnosticDescriptors.SeparateMultiLineConstructs
+			),
 
 			"""
 				class C
@@ -154,6 +173,7 @@ public sealed partial class ConvergenceTests
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.GatherRunOfLooseStatements,
+				DiagnosticDescriptors.SeparateInvocationRuns,
 				DiagnosticDescriptors.SeparateRegionMarker
 			),
 
@@ -217,7 +237,11 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a declaration run beside a conditional block keeps its gaps before ZA0402 writes the ones around the block",
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateConditionalBlock),
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+				DiagnosticDescriptors.SeparateConditionalBlock
+			),
 
 			"""
 				#define TRACE
@@ -1071,7 +1095,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"base calls beside guards and jumps settle whichever of ZA0013, ZA0014 and ZA0011 fixes first",
+			"base calls beside guards and jumps settle whichever of ZA0013, ZA0014 and ZA0012 fixes first",
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.SeparateJumpStatement,
@@ -1335,7 +1359,8 @@ public sealed partial class ConvergenceTests
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.CollapseEmptyBlocks,
-				DiagnosticDescriptors.SeparateMultiLineInitializerMembers
+				DiagnosticDescriptors.SeparateMultiLineInitializerMembers,
+				DiagnosticDescriptors.KeepSingleLineInitializerMembersTogether
 			),
 
 			"""
@@ -1528,12 +1553,12 @@ public sealed partial class ConvergenceTests
 		DiagnosticDescriptors.SeparateModifierGroups,
 	];
 
-	// A gather rule reads a border held for the gap above it as tight, a border another fix writes as written,
+	// A gather rule reads a border waiting for the gap above it as tight, a border another fix writes as written,
 	// and a same-type run as ending where an earlier grouping rule writes its blank line.
 	public static IEnumerable<object[]> GatherBesideGroupingRows { get; } =
 	[
 		[
-			"statements, where a type splits the run above a held border",
+			"statements, where a type splits the run above a waiting border",
 			TestRuleSets.OnSuppressingAllOthers(s_gatherBesideGrouping),
 
 			"""
@@ -1569,7 +1594,7 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"members, where a type splits the run above a held border",
+			"members, where a type splits the run above a waiting border",
 			TestRuleSets.OnSuppressingAllOthers(s_gatherBesideGrouping),
 
 			"""
@@ -1719,7 +1744,11 @@ public sealed partial class ConvergenceTests
 			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
 			{
 				DiagnosticOptions = rules,
-				AnalyzerConfigOptions = new Dictionary<string, string> { ["stanza_max_loose_run_size"] = "1" },
+
+				AnalyzerConfigOptions = new Dictionary<string, string>
+				{
+					["stanza_max_loose_run_size"] = "1",
+				},
 			},
 
 			name

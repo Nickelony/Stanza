@@ -1,0 +1,18 @@
+=== before ===
+fn f() {
+    audit();
+    let v = id + 1;
+    // note
+    log(v);
+    log(id);
+}
+=== after ===
+fn f() {
+    audit();
+
+    let v = id + 1;
+
+    // note
+    log(v);
+    log(id);
+}

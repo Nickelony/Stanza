@@ -4,8 +4,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Nickelony.Stanza.Analyzers.Documentation;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-internal sealed class LayOutDocumentationCommentAnalyzer() : StanzaTreeAnalyzer(DiagnosticDescriptors.LayOutDocumentationComment)
+internal sealed class LayOutDocumentationCommentAnalyzer() : StanzaCompilationTreeAnalyzer(DiagnosticDescriptors.LayOutDocumentationComment)
 {
-	protected override void Analyze(SyntaxTreeAnalysisContext context) =>
-		DocCommentAnalysis.ReportCommentLayout(context, descriptor: Descriptor, markParagraphs: false);
+	protected override void Analyze(SyntaxTreeAnalysisContext context, CompilationOptions compilationOptions) =>
+		DocCommentAnalysis.ReportCommentLayout(context, compilationOptions, descriptor: Descriptor, markParagraphs: false);
 }

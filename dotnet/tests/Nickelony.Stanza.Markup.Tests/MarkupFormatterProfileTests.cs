@@ -2,12 +2,12 @@ using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Configuration;
 using Nickelony.Stanza.Markup.Core;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Core.Options;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Tests.Shared;
 
 using static Nickelony.Stanza.Markup.Tests.MarkupFixtures;
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
+using static Nickelony.Stanza.Markup.Tests.MarkupFormatFixtures;
 
 namespace Nickelony.Stanza.Markup.Tests;
 
@@ -72,7 +72,7 @@ public sealed class MarkupFormatterProfileTests
 	}
 
 	[TestMethod]
-	public void TheEngineFixturesFormatWithThePolicyOfTheXmlProfile() =>
+	public void TheFormatterFixturesUseThePolicyOfTheXmlProfile() =>
 		Assert.AreEqual(MarkupProfiles.Xml.Policy, XmlPolicy);
 
 	// A project, solution or XAML file holds no HTML, so an empty element named like one takes the tag there.

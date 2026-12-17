@@ -9,7 +9,8 @@ using Nickelony.Stanza.Analyzers.Bodies;
 
 namespace Nickelony.Stanza.Analyzers.CodeFixes;
 
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BodyCodeFixProvider)), Shared]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BodyCodeFixProvider))]
+[Shared]
 internal sealed class BodyCodeFixProvider : StanzaCodeFixProvider
 {
 	private const string BlockBody = "Use the block body";

@@ -208,79 +208,6 @@ public sealed class SeparateCheckedStanzaTests
 	}
 
 	[TestMethod]
-	public async Task ANarrowingAssertionNeedsOnlyItsUpperBoundary()
-	{
-		const string source = """
-			class C
-			{
-				void M(int x)
-				{
-					System.GC.KeepAlive(x);
-					string text = x.ToString();
-					System.Diagnostics.Debug.Assert(text != null);
-					System.GC.KeepAlive(text);
-				}
-			}
-			""";
-
-		const string fixedSource = """
-			class C
-			{
-				void M(int x)
-				{
-					System.GC.KeepAlive(x);
-
-					string text = x.ToString();
-					System.Diagnostics.Debug.Assert(text != null);
-					System.GC.KeepAlive(text);
-				}
-			}
-			""";
-
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateCheckedStanzaAnalyzer>(
-			source,
-			s_on
-		);
-
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
-	}
-
-	[TestMethod]
-	public async Task APlainAssertionIsNoCheckedStanza()
-	{
-		const string source = """
-			class C
-			{
-				void M(int x)
-				{
-					System.GC.KeepAlive(x);
-					System.Diagnostics.Debug.Assert(x == 12);
-					System.GC.KeepAlive(x);
-				}
-			}
-			""";
-
-		const string fixedSource = """
-			class C
-			{
-				void M(int x)
-				{
-					System.GC.KeepAlive(x);
-					System.Diagnostics.Debug.Assert(x == 12);
-					System.GC.KeepAlive(x);
-				}
-			}
-			""";
-
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateCheckedStanzaAnalyzer>(
-			source,
-			s_on
-		);
-
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
-	}
-
-	[TestMethod]
 	public async Task ACommentAboveTheChainTravelsWithIt()
 	{
 		const string source = """
@@ -510,50 +437,6 @@ public sealed class SeparateCheckedStanzaTests
 	}
 
 	[TestMethod]
-	public async Task AMixedAssertionPhaseIsNotAValidationStanza()
-	{
-		const string source = """
-			class C
-			{
-				void M(int x)
-				{
-					System.GC.KeepAlive(x);
-					string text = x.ToString();
-					System.Diagnostics.Debug.Assert(text != null);
-					System.Diagnostics.Debug.Assert(text.Length == 12);
-					System.GC.KeepAlive(text);
-				}
-			}
-			""";
-
-		const string fixedSource = """
-			class C
-			{
-				void M(int x)
-				{
-					System.GC.KeepAlive(x);
-					string text = x.ToString();
-					System.Diagnostics.Debug.Assert(text != null);
-					System.Diagnostics.Debug.Assert(text.Length == 12);
-					System.GC.KeepAlive(text);
-				}
-			}
-			""";
-
-		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
-			DiagnosticDescriptors.SeparateCheckedStanza,
-		]);
-
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source, rules);
-
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
-
-		AnalyzerRunResult settled = await RoslynTestHarness.ReportAllAsync(fixedSource, rules);
-
-		Assert.IsEmpty(settled.Diagnostics);
-	}
-
-	[TestMethod]
 	public async Task AThrowHelperRemainsAGuardWhenItsParameterNarrows()
 	{
 		const string source = """
@@ -662,8 +545,8 @@ public sealed class SeparateCheckedStanzaTests
 
 	[TestMethod]
 	[DataRow(true, "ZA0001")]
-	[DataRow(false, "ZA0012")]
-	public async Task ATransferredMultiLineBoundaryHasOneOwner(bool multiLine, string owner)
+	[DataRow(false, "ZA0023")]
+	public async Task ADisplacedMultiLineBoundaryHasOneOwner(bool multiLine, string owner)
 	{
 		const string source = """
 			class C
@@ -704,7 +587,7 @@ public sealed class SeparateCheckedStanzaTests
 
 	[TestMethod]
 	[DataRow(true, "ZA0001")]
-	[DataRow(false, "ZA0012")]
+	[DataRow(false, "ZA0023")]
 	public async Task ACheckedBorderEndsAnOtherwiseRepeatedDeclarationRun(
 		bool multiLine,
 		string owner
@@ -923,13 +806,13 @@ public sealed class SeparateCheckedStanzaTests
 			{
 				void M(int x)
 				{
-			#pragma warning disable ZA0012
+			#pragma warning disable ZA0023
 					System.GC.KeepAlive(x);
 					int w = x;
 					int y = x + 1;
 					if (y == 0) return;
 					System.GC.KeepAlive(y + w);
-			#pragma warning restore ZA0012
+			#pragma warning restore ZA0023
 				}
 			}
 			""";
@@ -939,7 +822,7 @@ public sealed class SeparateCheckedStanzaTests
 			{
 				void M(int x)
 				{
-			#pragma warning disable ZA0012
+			#pragma warning disable ZA0023
 					System.GC.KeepAlive(x);
 
 					int w = x;
@@ -947,7 +830,7 @@ public sealed class SeparateCheckedStanzaTests
 
 					if (y == 0) return;
 					System.GC.KeepAlive(y + w);
-			#pragma warning restore ZA0012
+			#pragma warning restore ZA0023
 				}
 			}
 			""";

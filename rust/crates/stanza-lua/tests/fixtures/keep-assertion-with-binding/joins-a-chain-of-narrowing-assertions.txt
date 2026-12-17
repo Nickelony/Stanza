@@ -1,0 +1,9 @@
+=== before ===
+local order = load(1)
+
+assert(order)
+assert(seen ~= nil)
+=== after ===
+local order = load(1)
+assert(order)
+assert(seen ~= nil)

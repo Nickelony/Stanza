@@ -9,7 +9,7 @@
 		StanzaRoslynVersion is the oldest Roslyn host the analyzers load in,
 		which the installation section of src/Nickelony.Stanza.Analyzers/README.md states as the floor.
 		With StanzaNewestRoslyn set to true, the analyzer tests run them on the newest Roslyn instead, as a current host does.
-		The release gate passes the newest versions on nuget.org, because no update moves StanzaNewestRoslynVersion or StanzaNewestCompositionVersion.
+		verify.ps1 passes the newest listed stable versions on nuget.org unless -PinnedRoslyn selects the defaults below.
 	-->
 	<PropertyGroup>
 		<StanzaRoslynVersion>4.11.0</StanzaRoslynVersion>
@@ -29,5 +29,7 @@
 		<PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="$(StanzaRoslynVersion)" />
 		<PackageVersion Include="MSTest" Version="4.4.1" />
 		<PackageVersion Include="System.Composition" Version="$(StanzaCompositionVersion)" />
+		<!-- MSTest brings in System.Text.Json transitively. Keep its patch level local to the test projects. -->
+		<PackageVersion Include="System.Text.Json" Version="10.0.16" Condition="$(MSBuildProjectName.EndsWith('.Tests'))" />
 	</ItemGroup>
 </Project>

@@ -1,0 +1,23 @@
+=== before ===
+local function load(path)
+  if not path then
+    return nil
+  end
+
+  if path == "" then
+    error("empty path")
+  end
+
+  return read(path)
+end
+=== after ===
+local function load(path)
+  if not path then
+    return nil
+  end
+  if path == "" then
+    error("empty path")
+  end
+
+  return read(path)
+end

@@ -6,26 +6,23 @@ import {
 	buildGuideOption,
 	checkDefaultHalf,
 	joinRules,
-	listOfStrings,
 	parseGuideReadme,
 	parseGuideRule,
 	tableOf,
-	type DeclaredNumber,
 	type GuideFlavor,
 	type GuideRule,
+	type NumberBounds,
 } from './guides.ts';
 import type { GuideLevel } from './levels.ts';
 import { markOpposites, parseTightPairs } from './references.ts';
-import { byKey, ExtractionError, jsSourcePaths, normalize, readFiles, readOne, type SourceFile } from './source.ts';
+import { byKey, ExtractionError, jsSourcePaths, readFiles, readOne, withFile, type SourceFile } from './source.ts';
 import { extractStylelint } from './stylelint.ts';
 
 export interface JsSources {
 	rules: SourceFile[];
-	ruleCode: SourceFile[];
+	metadata: SourceFile;
 	readme: SourceFile;
-	presets: SourceFile;
 	ruleMap: SourceFile;
-	environment: SourceFile;
 
 	/** The pages of the core rules of Stylelint that `stylelint-config-stanza` sets, and the config that sets them. */
 	stylelintRules: SourceFile[];
@@ -43,148 +40,67 @@ interface Presets {
 	/** The first level whose preset holds the rule. */
 	levelOf: Map<string, GuideLevel>;
 
-	/** The rules that no preset holds, which only an entry of a project's own enables. */
+	/** The rules that no level holds, which an entry of a project's own or the `prettier` config enables. */
 	optIn: Set<string>;
 }
 
-/** Reads the object of a default: `{ switchCases: true, tags: ['a'] }` as the text of each value. */
-function readObject(file: string, body: string): Record<string, string> {
-	const values: Record<string, string> = {};
-	const value = /(\w+): (true|false|\[[^\]]*\])/g;
-
-	for (const match of body.matchAll(value)) {
-		values[match[1]!] = match[2]!.startsWith('[') ? listOfStrings(file, match[2]!).join(', ') : match[2]!;
-	}
-
-	const rest = body.replace(value, '').replace(/[\s,{}]/g, '');
-
-	if (rest !== '') {
-		throw new ExtractionError(file, `the options ${body} hold a value this build does not read; it reads true, false and lists of strings`);
-	}
-
-	return values;
+interface RuleMetadata {
+	schema: { type: string; properties: Record<string, { type: string; enum?: string[] }>; additionalProperties: boolean }[];
+	defaults: Record<string, string | boolean>[];
+	opposite?: string;
 }
 
-/** Reads the preset table: the rules each level adds, and the rules that no level holds. */
-function parsePresets(file: string, text: string): Presets {
-	const presets: Presets = { levelOf: new Map(), optIn: new Set() };
-
-	let level: GuideLevel | null = null;
-
-	for (const [index, line] of text.replace(/\r\n?/g, '\n').split('\n').entries()) {
-		const opened = /^\t(minimal|moderate|strong): \{$/.exec(line)?.[1];
-
-		if (opened !== undefined) {
-			level = opened as GuideLevel;
-			continue;
-		}
-
-		if (/^\t\},?$/.test(line)) {
-			level = null;
-			continue;
-		}
-
-		const entry = /^\t\t'([a-z-]+)': (.+),$/.exec(line);
-
-		if (level === null || !entry) {
-			continue;
-		}
-
-		const [, rule, value] = entry;
-
-		if (value !== "'error'") {
-			throw new ExtractionError(
-				file,
-				`line ${index + 1}: the entry ${value} of ${rule} is not 'error', the one entry the writer of the config knows`,
-			);
-		}
-
-		if (!presets.levelOf.has(rule!)) {
-			presets.levelOf.set(rule!, level);
-		}
-	}
-
-	if (presets.levelOf.size === 0) {
-		throw new ExtractionError(file, 'no rule was found in the presets');
-	}
-
-	const optIn = /^export const optInRules = \[([^\]]*)\] as const;$/m.exec(normalize(text))?.[1];
-
-	if (optIn === undefined) {
-		throw new ExtractionError(file, 'there is no "export const optInRules = [...] as const;" that lists the rules no level holds');
-	}
-
-	for (const rule of listOfStrings(file, `[${optIn}]`)) {
-		if (presets.levelOf.has(rule)) {
-			throw new ExtractionError(file, `${rule} is an opt-in rule, but the ${presets.levelOf.get(rule)} preset holds it`);
-		}
-
-		presets.optIn.add(rule);
-	}
-
-	return presets;
+interface Setting {
+	defaultValue: string | string[] | number;
+	choices?: string[];
+	min?: number;
+	max?: number;
 }
 
-/** Reads the options a rule declares as defaults: the `defaultOptions` of its source, which a rule with no option leaves out. */
-function parseRuleDefaults(file: string, text: string): Record<string, string> {
-	const body = /^\t+defaultOptions: \[(.*)\],$/m.exec(text)?.[1];
-	return body === undefined || body === '' ? {} : readObject(file, body);
+interface Metadata {
+	presets: Record<GuideLevel | 'none', Record<string, unknown>>;
+	optIn: string[];
+	rules: Record<string, RuleMetadata>;
+	settings: Record<string, Setting>;
 }
 
-/** Reads the lists of strings that `environment.ts` exports as the defaults of the shared settings, by setting. */
-function parseSettingDefaults(file: string, text: string): Map<string, string[]> {
-	const defaults = new Map<string, string[]>();
+/** The writer assumes each level keeps all entries of the previous one at error without options. */
+function readPresets(file: string, { presets, optIn }: Metadata): Presets {
+	const levelOf = new Map<string, GuideLevel>();
 
-	for (const match of text.matchAll(/export const default(\w+): readonly string\[\] = \[([\s\S]*?)\];/g)) {
-		defaults.set(`${match[1]![0]!.toLowerCase()}${match[1]!.slice(1)}`, listOfStrings(file, `[${match[2]}]`));
+	if (!Array.isArray(optIn) || Object.keys(presets.none).length !== 0) {
+		throw new ExtractionError(file, 'expected an opt-in list and an empty none preset');
 	}
 
-	return defaults;
-}
+	for (const level of ['minimal', 'recommended', 'stanza'] as const) {
+		const entries = presets[level];
 
-/**
- * Reads the whole numbers that `environment.ts` exports as `default<Name>`, `least<Name>` and `greatest<Name>`, by setting.
- * A default with no `least` or no `greatest` fails the build.
- */
-function parseSettingNumbers(file: string, text: string): Map<string, DeclaredNumber> {
-	const numbers = new Map<string, DeclaredNumber>();
-
-	for (const [, name, value] of text.matchAll(/^export const default(\w+) = (\d+);$/gm)) {
-		const read = (prefix: string): number | undefined => {
-			const bound = new RegExp(`^export const ${prefix}${name} = (\\d+);$`, 'm').exec(text)?.[1];
-			return bound === undefined ? undefined : Number(bound);
-		};
-
-		const min = read('least');
-		const max = read('greatest');
-
-		if (min === undefined || max === undefined) {
-			throw new ExtractionError(file, `default${name} has no "export const least${name} = <number>;" and "export const greatest${name} = <number>;"`);
+		for (const rule of levelOf.keys()) {
+			if (!Object.hasOwn(entries, `stanza/${rule}`)) {
+				throw new ExtractionError(file, `${level} drops ${rule} from the previous preset`);
+			}
 		}
 
-		numbers.set(`${name![0]!.toLowerCase()}${name!.slice(1)}`, { value: Number(value), min, max });
-	}
+		for (const [key, value] of Object.entries(entries)) {
+			if (!key.startsWith('stanza/') || value !== 'error') {
+				throw new ExtractionError(file, `expected a stanza rule at 'error' in ${level}, found ${key} at ${JSON.stringify(value)}`);
+			}
 
-	return numbers;
-}
+			const rule = key.slice('stanza/'.length);
 
-/** Reads quoted shared defaults with the literal union their Environment property accepts. */
-function parseSettingWords(file: string, text: string): Map<string, { value: string; choices: string[] }> {
-	const words = new Map<string, { value: string; choices: string[] }>();
-
-	for (const [, name, value] of text.matchAll(/^export const default(\w+) = '([a-z-]+)';$/gm)) {
-		const key = `${name![0]!.toLowerCase()}${name!.slice(1)}`;
-		const type = new RegExp(`readonly ${key}: ([^;]+);`).exec(text)?.[1] ?? '';
-		const choices = [...type.matchAll(/'([^']+)'/g)].map((match) => match[1]!);
-
-		if (!choices.includes(value!)) {
-			throw new ExtractionError(file, `default${name} has no matching literal union on Environment.${key}`);
+			if (!levelOf.has(rule)) {
+				levelOf.set(rule, level);
+			}
 		}
-
-		words.set(key, { value: value!, choices });
 	}
 
-	return words;
+	for (const rule of optIn) {
+		if (levelOf.has(rule)) {
+			throw new ExtractionError(file, `${rule} is an opt-in rule, but the ${levelOf.get(rule)} preset holds it`);
+		}
+	}
+
+	return { levelOf, optIn: new Set(optIn) };
 }
 
 const proseOf = (section: string | undefined): string =>
@@ -193,7 +109,44 @@ const proseOf = (section: string | undefined): string =>
 		.join(' ');
 
 /** The options of one rule page: the rows of its Options table, checked against the defaults its source declares. */
-function readRuleOptions(page: GuideRule, defaults: Record<string, string>, file: string): Option<SourceSnippet>[] {
+function readRuleOptions(page: GuideRule, { schema, defaults }: RuleMetadata, file: string): Option<SourceSnippet>[] {
+	const shape = schema?.[0];
+
+	if (
+		!Array.isArray(schema) ||
+		!Array.isArray(defaults) ||
+		schema.length !== defaults.length ||
+		schema.length > 1 ||
+		(shape !== undefined && (shape.type !== 'object' || shape.additionalProperties !== false || !shape.properties))
+	) {
+		throw new ExtractionError(file, `expected at most one options object with defaults for ${page.id}`);
+	}
+
+	const properties = shape?.properties ?? {};
+	const values = defaults[0] ?? {};
+
+	for (const [name, property] of Object.entries(properties)) {
+		const value = values[name];
+
+		if (
+			property.type === 'boolean'
+				? typeof value !== 'boolean'
+				: property.type !== 'string' ||
+					typeof value !== 'string' ||
+					!Array.isArray(property.enum) ||
+					!property.enum.every((word) => typeof word === 'string') ||
+					!property.enum.includes(value)
+		) {
+			throw new ExtractionError(file, `unsupported schema or default for ${page.id}.${name}`);
+		}
+	}
+
+	for (const name of Object.keys(values)) {
+		if (!Object.hasOwn(properties, name)) {
+			throw new ExtractionError(file, `no schema for ${page.id}.${name}`);
+		}
+	}
+
 	const options: Option<SourceSnippet>[] = [];
 	const seen = new Set<string>();
 
@@ -204,6 +157,20 @@ function readRuleOptions(page: GuideRule, defaults: Record<string, string>, file
 			throw new ExtractionError(page.file, `the option "${key}" is not one name between backticks`);
 		}
 
+		if (seen.has(name)) {
+			throw new ExtractionError(page.file, `duplicate option ${name}`);
+		}
+
+		const choices = properties[name]?.enum;
+
+		if (choices !== undefined) {
+			const listed = new Set([...(effect ?? '').matchAll(/`"([^"]+)"`/g)].map((match) => match[1]!));
+
+			if (listed.size !== choices.length || !choices.every((word) => listed.has(word))) {
+				throw new ExtractionError(page.file, `the choices of ${name} disagree with its schema in ${file}`);
+			}
+		}
+
 		const option = buildGuideOption({
 			key: name,
 			file: page.file,
@@ -212,19 +179,17 @@ function readRuleOptions(page: GuideRule, defaults: Record<string, string>, file
 			readBy: `Option of [\`${page.id}\`](${page.pageUrl}).`,
 			pageUrl: `${page.pageUrl}#options`,
 			global: false,
+			choices,
 		});
 
-		const declared = defaults[name];
+		const declared = values[name];
 
 		if (declared === undefined) {
 			throw new ExtractionError(file, `the page of ${page.id} documents ${name}, but its source declares no such option`);
 		}
 
-		if ((option.defaultValue ?? '') !== declared) {
-			throw new ExtractionError(
-				page.file,
-				`the page gives ${name} the default ${option.defaultText}, but the source declares ${declared || 'an empty list'}`,
-			);
+		if (option.defaultValue !== String(declared) || option.kind !== 'enum') {
+			throw new ExtractionError(page.file, `the page gives ${name} the default ${option.defaultText}, but the source declares ${declared}`);
 		}
 
 		option.rules = [page.id];
@@ -234,7 +199,7 @@ function readRuleOptions(page: GuideRule, defaults: Record<string, string>, file
 		options.push(option);
 	}
 
-	for (const key of Object.keys(defaults)) {
+	for (const key of Object.keys(values)) {
 		if (!seen.has(key)) {
 			throw new ExtractionError(page.file, `the source of ${page.id} declares the option ${key}, which the page does not document`);
 		}
@@ -247,15 +212,7 @@ function readRuleOptions(page: GuideRule, defaults: Record<string, string>, file
 const byKeyThenScope = (a: Option<SourceSnippet>, b: Option<SourceSnippet>): number =>
 	byKey(a, b) || byKey({ key: a.scope ?? '' }, { key: b.scope ?? '' });
 
-/**
- * The options of `settings.stanza`: the keys the Settings sections show, with the defaults and the bounds `environment.ts` exports.
- * An example that shows a list names the key as `key: [`, and one that shows a whole number as `key: 3`.
- */
-function readSettingOptions(pages: GuideRule[], sources: JsSources): Option<SourceSnippet>[] {
-	const { file, text } = sources.environment;
-	const lists = parseSettingDefaults(file, text);
-	const numbers = parseSettingNumbers(file, text);
-	const words = parseSettingWords(file, text);
+function readSettingOptions(pages: GuideRule[], settings: Metadata['settings'], file: string): Option<SourceSnippet>[] {
 	const options: Option<SourceSnippet>[] = [];
 
 	for (const page of pages) {
@@ -266,19 +223,22 @@ function readSettingOptions(pages: GuideRule[], sources: JsSources): Option<Sour
 		);
 
 		for (const [key, example] of shown) {
-			const items = lists.get(key);
-			const number = numbers.get(key);
-			const word = words.get(key);
+			const setting = settings[key];
+			const value = setting?.defaultValue;
+			const expected = example === '[' ? Array.isArray(value) : /^\d+$/.test(example) ? typeof value === 'number' : typeof value === 'string';
 
-			if (example === '[' ? items === undefined : /^\d+$/.test(example) ? number === undefined : word === undefined) {
-				throw new ExtractionError(
-					page.file,
-					`the setting ${key} has no default exported as default${key[0]!.toUpperCase()}${key.slice(1)} by environment.ts`,
-				);
+			if (!setting || !expected || value === undefined) {
+				throw new ExtractionError(page.file, `the setting ${key} has no matching default in ${file}`);
 			}
 
-			if (word !== undefined && !word.choices.includes(example.slice(1, -1))) {
-				throw new ExtractionError(page.file, `the example of ${key} names a value outside its literal union`);
+			if (typeof value === 'string') {
+				if (!Array.isArray(setting.choices) || !setting.choices.every((word) => typeof word === 'string') || !setting.choices.includes(value)) {
+					throw new ExtractionError(file, `the default of ${key} is outside its choices`);
+				}
+
+				if (!setting.choices.includes(example.slice(1, -1))) {
+					throw new ExtractionError(page.file, `the example of ${key} names a value outside its choices`);
+				}
 			}
 
 			const effect = proseOf(page.sections.get('Settings'));
@@ -287,41 +247,54 @@ function readSettingOptions(pages: GuideRule[], sources: JsSources): Option<Sour
 				throw new ExtractionError(page.file, 'the Settings section has no sentence under its example');
 			}
 
-			if (number !== undefined && Number(example) !== number.value) {
-				throw new ExtractionError(page.file, `the example of ${key} shows ${example}, but environment.ts gives it the default ${number.value}`);
-			}
+			let bounds: NumberBounds | undefined;
 
-			if (number !== undefined && !effect.includes(`from ${number.min} to ${number.max}`)) {
-				throw new ExtractionError(page.file, `the Settings section does not say that ${key} is a whole number from ${number.min} to ${number.max}`);
+			if (typeof value === 'number') {
+				const { min, max } = setting;
+
+				if (min === undefined || max === undefined || ![min, value, max].every(Number.isInteger) || min > value || max < value) {
+					throw new ExtractionError(file, `invalid default or bounds for ${key}`);
+				}
+
+				if (Number(example) !== value) {
+					throw new ExtractionError(page.file, `the example of ${key} shows ${example}, but ${file} gives it the default ${value}`);
+				}
+
+				if (!effect.includes(`from ${min} to ${max}`)) {
+					throw new ExtractionError(page.file, `the Settings section does not say that ${key} is a whole number from ${min} to ${max}`);
+				}
+
+				bounds = { min, max };
 			}
 
 			options.push(
 				buildGuideOption({
 					key,
 					file: page.file,
-					defaultCell: `\`${word === undefined ? (number === undefined ? JSON.stringify(items) : number.value) : JSON.stringify(word.value)}\``,
+					defaultCell: `\`${JSON.stringify(value)}\``,
 					effect,
 					readBy: 'Set in `settings.stanza`, which the rules share.',
 					pageUrl: `${page.pageUrl}#settings`,
 					global: true,
 					examples: fences,
-					...(number === undefined ? {} : { bounds: number }),
-					...(word === undefined ? {} : { choices: word.choices }),
+					bounds,
+					choices: setting.choices,
 				}),
 			);
+		}
+	}
+
+	for (const key of Object.keys(settings)) {
+		if (!options.some((option) => option.key === key)) {
+			throw new ExtractionError(file, `the setting ${key} has no example under ${jsSourcePaths.rules}`);
 		}
 	}
 
 	return options;
 }
 
-/** Reads the opposite declared by a separating rule; ownership queries alone never declare a pair. */
-function declaredOpposite(text: string): string | null {
-	return /^\t+opposite: '([a-z]+(?:-[a-z]+)*)',$/m.exec(normalize(text))?.[1] ?? null;
-}
-
 /** Fails when the pair table of the rule map and the rule sources do not describe the same pairs, or a pair does not split the levels as the table says. */
-function checkPairs(file: string, pairs: RulePair[], rules: Rule<SourceSnippet>[], code: Map<string, SourceFile>): void {
+function checkPairs(file: string, pairs: RulePair[], rules: Rule<SourceSnippet>[], code: Metadata['rules']): void {
 	const levelOf = new Map(rules.map((rule) => [rule.id, rule.level]));
 
 	for (const pair of pairs) {
@@ -333,17 +306,15 @@ function checkPairs(file: string, pairs: RulePair[], rules: Rule<SourceSnippet>[
 
 		checkDefaultHalf(file, pair, (id) => levelOf.get(id) !== 'opt-in');
 
-		const opposite = declaredOpposite(code.get(pair.first)!.text);
+		const opposite = code[pair.first]!.opposite;
 
 		if (opposite !== pair.second) {
 			throw new ExtractionError(file, `the pair table pairs ${pair.first} with ${pair.second}, but its source declares ${opposite ?? 'no opposite'}`);
 		}
 	}
 
-	for (const [id, source] of code) {
-		const opposite = declaredOpposite(source.text);
-
-		if (opposite !== null && !pairs.some((pair) => pair.first === id)) {
+	for (const [id, { opposite }] of Object.entries(code)) {
+		if (opposite !== undefined && !pairs.some((pair) => pair.first === id)) {
 			throw new ExtractionError(file, `${id} declares ${opposite} as its opposite, but the pair table has no row that separates with it`);
 		}
 	}
@@ -353,47 +324,56 @@ function checkPairs(file: string, pairs: RulePair[], rules: Rule<SourceSnippet>[
 export function extractJavascript(sources: JsSources): SourceCatalog {
 	const pages = sources.rules.map((source) => parseGuideRule(source.file, source.text, flavor));
 	const rules = joinRules(sources.readme.file, parseGuideReadme(sources.readme.file, sources.readme.text, flavor.rules), pages, flavor);
-	const presets = parsePresets(sources.presets.file, sources.presets.text);
-	const code = new Map(sources.ruleCode.map((source) => [(source.file.split('/').pop() ?? '').replace(/\.ts$/, ''), source]));
+
+	const { file, text } = sources.metadata;
+	const metadata = withFile(file, () => JSON.parse(text) as Metadata);
+
+	if (!metadata?.rules || !metadata.settings || !metadata.presets) {
+		throw new ExtractionError(file, 'expected rules, settings and presets');
+	}
+
+	const presets = withFile(file, () => readPresets(file, metadata));
 	const options: Option<SourceSnippet>[] = [];
 
 	for (const rule of rules) {
 		const level = presets.levelOf.get(rule.id) ?? (presets.optIn.has(rule.id) ? 'opt-in' : undefined);
 
 		if (level !== rule.level) {
-			throw new ExtractionError(sources.presets.file, `${rule.id} is ${level ?? 'in no preset'} there, but its page says ${rule.level}`);
+			throw new ExtractionError(file, `${rule.id} is ${level ?? 'in no preset'} there, but its page says ${rule.level}`);
 		}
 
-		const source = code.get(rule.id);
+		const source = metadata.rules[rule.id];
 
 		if (!source) {
-			throw new ExtractionError(sources.readme.file, `${rule.id} has a page but no source under ${jsSourcePaths.ruleCode}`);
+			throw new ExtractionError(file, `${rule.id} has a page but no registered rule`);
 		}
 
-		options.push(
-			...readRuleOptions(
-				pages.find((page) => page.id === rule.id)!,
-				parseRuleDefaults(source.file, source.text),
-				source.file,
-			),
-		);
+		const page = pages.find((candidate) => candidate.id === rule.id)!;
+
+		options.push(...withFile(file, () => readRuleOptions(page, source, file)));
+	}
+
+	for (const id of Object.keys(metadata.rules)) {
+		if (!presets.levelOf.has(id) && !presets.optIn.has(id)) {
+			throw new ExtractionError(file, `${id} is registered but belongs to no preset or opt-in list`);
+		}
 	}
 
 	for (const rule of [...presets.levelOf.keys(), ...presets.optIn]) {
 		if (!rules.some((candidate) => candidate.id === rule)) {
 			const holder = presets.optIn.has(rule) ? 'the opt-in list' : `the ${presets.levelOf.get(rule)} preset`;
-			throw new ExtractionError(sources.presets.file, `${rule} is in ${holder} but has no page under ${jsSourcePaths.rules}`);
+			throw new ExtractionError(file, `${rule} is in ${holder} but has no page under ${jsSourcePaths.rules}`);
 		}
 	}
 
-	options.push(...readSettingOptions(pages, sources));
+	options.push(...readSettingOptions(pages, metadata.settings, file));
 
 	const pairs = parseTightPairs(sources.ruleMap.file, sources.ruleMap.text);
 
-	checkPairs(sources.ruleMap.file, pairs, rules, code);
+	checkPairs(sources.ruleMap.file, pairs, rules, metadata.rules);
 	markOpposites(rules, pairs);
 
-	// The rules of the Stylelint config follow the levels of JS Stanza, and a name of both would select two rules.
+	// The rules of the Stylelint config follow the rule families of JS Stanza, and a name of both would select two rules.
 	const css = extractStylelint(sources.stylelintRules, sources.stylelintConfig);
 	const shared = css.find((rule) => rules.some((candidate) => candidate.id === rule.id));
 
@@ -408,11 +388,9 @@ export function extractJavascript(sources: JsSources): SourceCatalog {
 export function readJavascript(root: string): JsSources {
 	return {
 		rules: readFiles(root, jsSourcePaths.rules, /^[a-z-]+\.md$/, 'rule'),
-		ruleCode: readFiles(root, jsSourcePaths.ruleCode, /^[a-z-]+\.ts$/, 'rule source'),
+		metadata: readOne(root, jsSourcePaths.metadata),
 		readme: readOne(root, jsSourcePaths.readme),
-		presets: readOne(root, jsSourcePaths.presets),
 		ruleMap: readOne(root, jsSourcePaths.ruleMap),
-		environment: readOne(root, jsSourcePaths.environment),
 		stylelintRules: readFiles(root, jsSourcePaths.stylelintRules, /^[a-z-]+\.md$/, 'Stylelint rule'),
 		stylelintConfig: readOne(root, jsSourcePaths.stylelintConfig),
 	};

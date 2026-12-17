@@ -1,0 +1,26 @@
+=== region-padding ===
+padded
+=== before ===
+local function total(items)
+  local sum = 0
+  --#region Loop
+  for _, item in ipairs(items) do
+    sum = sum + item
+  end
+  --#endregion
+  return sum
+end
+=== after ===
+local function total(items)
+  local sum = 0
+
+  --#region Loop
+
+  for _, item in ipairs(items) do
+    sum = sum + item
+  end
+
+  --#endregion
+
+  return sum
+end

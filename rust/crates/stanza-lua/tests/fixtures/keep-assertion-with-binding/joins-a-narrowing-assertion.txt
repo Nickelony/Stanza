@@ -1,0 +1,15 @@
+=== before ===
+local function ship(id)
+  audit(id)
+  local order = orders[id]
+
+  assert(order)
+  order:ship()
+end
+=== after ===
+local function ship(id)
+  audit(id)
+  local order = orders[id]
+  assert(order)
+  order:ship()
+end

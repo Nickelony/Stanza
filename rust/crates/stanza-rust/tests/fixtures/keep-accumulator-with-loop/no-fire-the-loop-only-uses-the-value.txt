@@ -1,0 +1,9 @@
+=== before ===
+fn send_all(messages: &[Message]) {
+    check(messages);
+    let client = Client::new();
+
+    for message in messages {
+        client.send(message);
+    }
+}

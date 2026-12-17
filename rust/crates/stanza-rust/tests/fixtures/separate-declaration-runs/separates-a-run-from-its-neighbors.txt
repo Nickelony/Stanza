@@ -1,0 +1,16 @@
+=== before ===
+fn main() {
+    start();
+    let a = 1;
+    let b = 2;
+    finish(a, b);
+}
+=== after ===
+fn main() {
+    start();
+
+    let a = 1;
+    let b = 2;
+
+    finish(a, b);
+}

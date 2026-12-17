@@ -1,0 +1,9 @@
+=== before ===
+fn ship(id: u32) -> bool {
+    let label = name(id);
+
+    let order = find(id);
+    if order.is_none() { return false; }
+
+    send(order, label)
+}

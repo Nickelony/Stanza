@@ -42,7 +42,7 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 		{
 			fullPath = Path.GetFullPath(argument, context.Paths.WorkingDirectory);
 		}
-		catch (Exception exception) when (MarkupPaths.IsUnresolvable(exception))
+		catch (Exception exception) when (FileFailures.IsUnresolvable(exception))
 		{
 			// A bad path is an argument problem, not a reason to stop the run.
 			context.Notices.AddError($"'{argument}' could not be resolved to a path: {exception.Message}");
@@ -73,7 +73,7 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 		string displayPath = context.Paths.GetDisplayPath(fullPath);
 
 		// A file named and excluded at once is a skip the user asked for, so it gets a note rather than silence.
-		if (context.Excludes.IsExcluded(fullPath, context.Paths))
+		if (context.Excludes.IsExcluded(fullPath))
 		{
 			context.Notices.AddNote("is excluded by --exclude, so it was skipped.", displayPath);
 			return [];
@@ -81,7 +81,9 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 
 		// A disabled file and a file of another type get a note, and the link check is never read for them,
 		// so neither is a link warning that --strict escalates; a hook names every changed file, links included.
-		if (FindInput(new FileInfo(fullPath), out MarkupSkipReason? skipped) is { } input)
+		string settingsPath = _realPaths.GetListedPath(fullPath);
+
+		if (FindInput(new FileInfo(fullPath), settingsPath, out MarkupSkipReason? skipped) is { } input)
 			return TryAddCollected(input) ? [input] : [];
 
 		if (skipped is MarkupSkipReason.Disabled)
@@ -128,23 +130,25 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 
 		List<MarkupInput> inputs = [];
 		MarkupGlobTally tally = new();
+		List<(string Directory, int? MaxDepth)> excluded = [];
+		string listedRoot = _realPaths.GetListedPath(searchRoot);
 		int found = 0;
 
 		// The target and the path are both resolved, so any spelling of the glob selects the same files.
-		foreach (FileSystemInfo file in MarkupDirectoryWalker.EnumerateFiles(directory: searchRoot, context, target.MaxDepth))
+		foreach (FileSystemInfo file in MarkupDirectoryWalker.EnumerateFiles(directory: searchRoot, context, maxDepth: target.MaxDepth, excluded))
 		{
 			if (!target.IsMatch(file.FullName))
 				continue;
 
 			tally.Matched++;
 
-			if (context.Excludes.IsExcluded(file.FullName, context.Paths))
+			if (context.Excludes.IsExcluded(file.FullName))
 			{
 				tally.Excluded++;
 				continue;
 			}
 
-			if (FindInput(file, out MarkupSkipReason? skipped) is { } input)
+			if (FindInput(file, GetSettingsPath(file, searchRoot, listedRoot), out MarkupSkipReason? skipped) is { } input)
 			{
 				found++;
 
@@ -161,9 +165,39 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 			}
 		}
 
+		if (tally.Matched == tally.Excluded && excluded.Count > 0)
+			CountExcluded(target, excluded, tally);
+
 		tally.Report(argument, collected: found, context.Notices);
 
 		return inputs;
+	}
+
+	/// <summary>
+	/// A glob with no match outside the exclusions needs the full count to report a miss or an exclusion.
+	/// </summary>
+	private void CountExcluded(GlobTarget target, List<(string Directory, int? MaxDepth)> excluded, MarkupGlobTally tally)
+	{
+		// Listing these names must never open a file, read its settings or report an unreadable excluded directory.
+		MarkupCollectionContext probe = new(
+			paths: context.Paths,
+			forced: context.Forced,
+			configuration: context.Configuration,
+			excludes: ExcludeSet.Empty,
+			notices: new(strict: false),
+			cancellationToken: context.CancellationToken
+		);
+
+		foreach ((string directory, int? maxDepth) in excluded)
+		{
+			foreach (FileSystemInfo file in MarkupDirectoryWalker.EnumerateFiles(directory, probe, maxDepth))
+			{
+				if (target.IsMatch(file.FullName))
+					tally.Excluded++;
+			}
+		}
+
+		tally.Matched = tally.Excluded;
 	}
 
 	private List<MarkupInput> CollectScan(string directory)
@@ -171,17 +205,19 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 		List<MarkupInput> inputs = [];
 		int found = 0;
 
+		string listedRoot = _realPaths.GetListedPath(Path.TrimEndingDirectorySeparator(directory));
+
 		foreach (FileSystemInfo file in MarkupDirectoryWalker.EnumerateFiles(directory, context))
 		{
 			// An excluded file is left out before the no-file check, so a scan that excludes everything reports it.
-			if (context.Excludes.IsExcluded(file.FullName, context.Paths))
+			if (context.Excludes.IsExcluded(file.FullName))
 				continue;
 
 			// A forced profile narrows a scan to the extensions it claims.
 			if (context.Forced is not null && !context.Forced.ClaimsExtension(file.Extension))
 				continue;
 
-			if (FindInput(file, out _) is { } input)
+			if (FindInput(file, GetSettingsPath(file, directory, listedRoot), out _) is { } input)
 			{
 				found++;
 
@@ -195,6 +231,10 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 
 		return inputs;
 	}
+
+	/// <summary>The walk supplies the case below its root, so only the argument needs a lookup.</summary>
+	private static string GetSettingsPath(FileSystemInfo file, string root, string listedRoot) =>
+		root == listedRoot ? file.FullName : Path.Join(listedRoot, Path.GetRelativePath(root, file.FullName));
 
 	/// <summary>Adds the file by its real path, and says whether no earlier argument reached it.</summary>
 	private bool TryAddCollected(MarkupInput input) => _collected.Add(_realPaths.GetRealPath(input.Path));
@@ -217,21 +257,19 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 	/// <remarks>
 	/// A link is reported after the other checks, so a disabled or unclaimed file is never inspected.
 	/// </remarks>
-	private MarkupInput? FindInput(FileSystemInfo entry, out MarkupSkipReason? skipped)
+	private MarkupInput? FindInput(FileSystemInfo entry, string settingsPath, out MarkupSkipReason? skipped)
 	{
-		MarkupProfile? forced = context.Forced;
 		MarkupConfiguration configuration = context.Configuration;
-		string path = entry.FullName;
 
 		skipped = null;
 
-		if (!configuration.IsEnabled(path))
+		if (!configuration.IsEnabled(settingsPath))
 		{
 			skipped = MarkupSkipReason.Disabled;
 			return null;
 		}
 
-		MarkupProfile? profile = configuration.FindProfile(path, forced);
+		MarkupProfile? profile = configuration.FindProfile(settingsPath, context.Forced);
 
 		if (profile is null)
 		{
@@ -243,9 +281,11 @@ internal sealed class MarkupFileCollector(MarkupCollectionContext context)
 			return null;
 
 		return new(
-			Path: path,
-			Options: configuration.GetOptions(path, profile, forced is not null),
-			ReprintLayout: configuration.ResolveReprintLayout(path),
+			Path: entry.FullName,
+			ListedPath: settingsPath,
+			Options: configuration.GetOptions(settingsPath, profile),
+			Values: configuration.GetValues(settingsPath),
+			ReprintLayout: configuration.ResolveReprintLayout(settingsPath),
 			Length: FindListedLength(entry)
 		);
 	}

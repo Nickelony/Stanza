@@ -1,0 +1,6 @@
+=== before ===
+if ready then
+  go()
+else -- stanza: ignore separate-clause-keywords
+  wait()
+end

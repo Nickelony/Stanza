@@ -68,7 +68,6 @@ public sealed partial class ConvergenceTests
 		// A spent budget stops the soak at its seed, and the failures so far are reported below.
 		for (int seed = first; seed < first + count && !outlasted; seed++)
 		{
-			// Each seed gets the budget of a whole test, so the soak's grows with its seed count.
 			HarnessBudget.Restart();
 
 			foreach (Func<int, Task<int>> run in runs)

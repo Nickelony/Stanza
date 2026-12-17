@@ -6,6 +6,7 @@ import { extractJavascript, readJavascript } from './readers/javascript.ts';
 import { splitMarkup } from './readers/markup.ts';
 import { extractPython, readPython } from './readers/python.ts';
 import { jsSourcePaths, pythonSourcePaths, sourcePaths } from './readers/source.ts';
+import { stanzaReader } from './readers/stanza.ts';
 
 /** What the build needs to turn the pages of one language into its catalog. */
 export interface CatalogReader {
@@ -21,4 +22,6 @@ export const catalogReaders: Record<LanguageId, CatalogReader> = {
 	markup: { read: (root) => splitMarkup(extractCatalog(root)).markup, paths: Object.values(sourcePaths) },
 	js: { read: (root) => extractJavascript(readJavascript(root)), paths: Object.values(jsSourcePaths) },
 	python: { read: (root) => extractPython(readPython(root)), paths: Object.values(pythonSourcePaths) },
+	rust: stanzaReader('rust'),
+	lua: stanzaReader('lua'),
 };

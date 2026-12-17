@@ -1,0 +1,25 @@
+=== before ===
+local options: {
+  width: number,
+  height: number,
+}
+print(options)
+export type Callback = (
+  name: string,
+  count: number
+) -> ()
+return nil
+=== after ===
+local options: {
+  width: number,
+  height: number,
+}
+
+print(options)
+
+export type Callback = (
+  name: string,
+  count: number
+) -> ()
+
+return nil

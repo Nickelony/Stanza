@@ -40,10 +40,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -72,10 +70,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -102,10 +98,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -127,10 +121,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -150,10 +142,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -182,10 +172,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -207,10 +195,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -243,7 +229,12 @@ public sealed class RemoveSwitchLabelPaddingTests
 		AnalyzerRunResult reported = await RoslynTestHarness.ReportAsync(source, options);
 
 		Assert.IsEmpty(reported.Diagnostics);
-		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(expected: source, source, options);
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: source,
+			source,
+			options
+		);
 	}
 
 	[TestMethod]
@@ -276,10 +267,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.HasCount(3, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -309,21 +298,20 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult owned = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult owned =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.IsEmpty(owned.Diagnostics);
 
-		AnalyzerRunResult handedOver = await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
+		AnalyzerRunResult handedOver =
+			await RoslynTestHarness.RunAsync<RemoveSwitchLabelPaddingAnalyzer>(
+				source,
 
-			TestRuleSets.WithOneOff(
-				on: [DiagnosticDescriptors.RemoveSwitchLabelPadding],
-				off: DiagnosticDescriptors.RemoveBracePadding
-			)
-		);
+				TestRuleSets.WithOneOff(
+					on: [DiagnosticDescriptors.RemoveSwitchLabelPadding],
+					off: DiagnosticDescriptors.RemoveBracePadding
+				)
+			);
 
 		Assert.HasCount(1, handedOver.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, handedOver);
@@ -352,10 +340,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.HasCount(1, result.Diagnostics);
 	}
@@ -374,10 +360,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -394,7 +378,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source);
 
 		Assert.HasCount(1, result.Diagnostics);
 		Assert.AreEqual(DiagnosticSeverity.Info, result.Diagnostics[0].Severity);
@@ -418,10 +403,8 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<RemoveSwitchLabelPaddingAnalyzer>(source, s_on);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -431,8 +414,25 @@ public sealed class RemoveSwitchLabelPaddingTests
 		Assert.AreEqual("case 2:", location.SourceTree!.GetText().Lines[line].ToString().Trim());
 	}
 
+	private static readonly DiagnosticDescriptor[] s_gapRules =
+	[
+		DiagnosticDescriptors.RemoveSwitchLabelPadding,
+		DiagnosticDescriptors.RemoveBracePadding,
+		DiagnosticDescriptors.SeparateMultiLineSwitchSections,
+		DiagnosticDescriptors.KeepSingleLineSwitchSectionsTogether,
+		DiagnosticDescriptors.SeparateCommentedSibling,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf)> GapStates =>
+		RuleStates.BuildRows(s_gapRules);
+
 	[TestMethod]
-	public async Task EveryStateOfTheRulesBesideTheLabelsSettlesOnOneTextInEveryFixOrder()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GapStates))]
+	public async Task TheRulesBesideTheLabelsSettleOnOneTextInEveryFixOrder(
+		string enabled,
+		bool crlf
+	)
 	{
 		string source = Switch(
 			"""
@@ -461,17 +461,10 @@ public sealed class RemoveSwitchLabelPaddingTests
 			"""
 		);
 
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
-
-			toggled:
-			[
-				DiagnosticDescriptors.RemoveSwitchLabelPadding,
-				DiagnosticDescriptors.RemoveBracePadding,
-				DiagnosticDescriptors.SeparateMultiLineSwitchSections,
-				DiagnosticDescriptors.KeepSingleLineSwitchSectionsTogether,
-				DiagnosticDescriptors.SeparateCommentedSibling,
-			]
+			(enabled, crlf),
+			toggled: s_gapRules
 		);
 	}
 

@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: keep-statement-runs-together (DeleteLines { lines: 2..3 })
+line 5: keep-statement-runs-together (DeleteLines { lines: 4..5 })

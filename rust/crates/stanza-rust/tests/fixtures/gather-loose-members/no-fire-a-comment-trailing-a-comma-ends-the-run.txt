@@ -1,0 +1,10 @@
+=== before ===
+enum Step {
+    Read,
+
+    Parse, // The slow one.
+
+    Check,
+
+    Write,
+}

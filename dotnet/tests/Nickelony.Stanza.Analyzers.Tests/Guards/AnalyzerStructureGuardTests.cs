@@ -241,10 +241,12 @@ public sealed partial class AnalyzerStructureGuardTests
 			[
 				"BlankLineAccumulators.cs",
 				"BlankLineAssignmentTargets.cs",
+				"BlankLineBackingFields.cs",
 				"BlankLineCheckedStanzas.cs",
 				"BlankLineDependentBindings.cs",
 				"BlankLineKeptPairs.cs",
-				"BlankLineReceiverGroups.cs",
+				"BlankLineReceiverCalls.cs",
+				"BlankLineReturns.cs",
 				"BlankLineSubscriptions.cs",
 				"StatementReads.cs",
 			],

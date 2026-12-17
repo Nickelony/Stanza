@@ -3,7 +3,12 @@
 Controls which parts of a member make it multi-line for the body-shape rules,
 and whether the arrow counts toward width.
 Default: `either`.
-Read by the body-shape rules, such as [`ZA0301`](../rules/ZA0301-Use-a-block-body-for-a-multi-line-member.md).
+Read by the body-shape rules
+[`ZA0301`](../rules/ZA0301-Use-a-block-body-for-a-multi-line-member.md),
+[`ZA0302`](../rules/ZA0302-Use-an-expression-body-for-a-single-line-member.md),
+[`ZA0303`](../rules/ZA0303-Use-a-block-body-for-a-multi-line-value-member.md),
+[`ZA0304`](../rules/ZA0304-Use-an-expression-body-for-a-single-line-value-member.md) and
+[`ZA0305`](../rules/ZA0305-Break-the-expression-off-the-signature-line.md).
 
 | Value         | Effect                                                                                                | Counts the arrow |
 | ------------- | ----------------------------------------------------------------------------------------------------- | ---------------- |

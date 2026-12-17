@@ -2,7 +2,7 @@
 
 Controls whether a markup file takes part in a run of [`stanza-markup`](../../../dotnet/src/Nickelony.Stanza.Markup/README.md).
 Default: `true`.
-Read by stanza-markup alone; the analyzer ignores it.
+Read by stanza-markup alone.
 
 | Value         | Effect                                                        |
 | ------------- | ------------------------------------------------------------- |
@@ -11,10 +11,14 @@ Read by stanza-markup alone; the analyzer ignores it.
 | anything else | the file stays in the run, and the tool reports a warning     |
 
 A section glob that ends in `/**` takes every file under that directory out of the run.
-This example skips a third-party directory and every directory named `Generated`:
+A `**/` needs a directory before the name, so `[**/Generated/**]` misses a `Generated` directory beside the `.editorconfig`.
+This example skips a third-party directory and every directory named `Generated`, the one beside the file included:
 
 ```ini
 [3rdParty/**]
+stanza_markup_enabled = false
+
+[Generated/**]
 stanza_markup_enabled = false
 
 [**/Generated/**]

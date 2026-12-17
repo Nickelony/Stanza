@@ -25,7 +25,11 @@ public sealed class StanzaTextTests
 	[TestMethod]
 	public void ATabInsideTheSpanAfterItsFirstCharacterCountsOneColumn()
 	{
-		Assert.AreEqual(3 + 1 + 2, ColumnsOf("\tint\tx;", "int\tx;"), "The span starts at column 4, so its tab is past `int`.");
+		Assert.AreEqual(
+			3 + 1 + 2,
+			ColumnsOf("\tint\tx;", "int\tx;"),
+			"The span starts at column 4, so its tab is past `int`."
+		);
 	}
 
 	[TestMethod]
@@ -67,7 +71,12 @@ public sealed class StanzaTextTests
 		for (int split = 0; split <= line.Length; split++)
 		{
 			int first = StanzaText.GetColumns(sourceText, new TextSpan(0, split), tabColumns: 4);
-			int second = StanzaText.GetColumns(sourceText, TextSpan.FromBounds(split, line.Length), tabColumns: 4);
+
+			int second = StanzaText.GetColumns(
+				sourceText,
+				TextSpan.FromBounds(split, line.Length),
+				tabColumns: 4
+			);
 
 			Assert.AreEqual(whole, first + second, $"The split at {split} changed the sum.");
 		}

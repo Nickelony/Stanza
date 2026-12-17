@@ -93,8 +93,8 @@ describe('the split of the catalog into the C# page and the Markup page', () => 
 
 		expect(realCatalog.pairs.length + realMarkup.pairs.length).toBe(realCombined.pairs.length);
 		expect(realCatalog.pairs.some((pair) => isMarkupRule(pair.first) || isMarkupRule(pair.second))).toBe(false);
-		expect(realMarkup.groups).toEqual(['Markup rules']);
-		expect(realCatalog.groups).not.toContain('Markup rules');
+		expect(realMarkup.groups).toEqual(['Layout - Markup rules']);
+		expect(realCatalog.groups).not.toContain('Layout - Markup rules');
 		expect(realCatalog.rules.every((rule) => realCatalog.groups.includes(rule.group))).toBe(true);
 	});
 

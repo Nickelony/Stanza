@@ -9,11 +9,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Configuration;
 using Nickelony.Stanza.Markup.Core;
 using Nickelony.Stanza.Markup.Core.DocComments;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Core.Options;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Tests.Shared;
-
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
 
 namespace Nickelony.Stanza.Markup.Tests;
 
@@ -88,7 +86,7 @@ public sealed class MarkupConvergenceTests
 		MarkupDiagnostics.EndDocumentationTextWithPeriodId,
 		MarkupDiagnostics.SeparateSlashOfSelfClosingTagId,
 		MarkupDiagnostics.WriteEmptyElementAsSelfClosingTagId,
-		MarkupDiagnostics.OrderItemsOfDocumentationListId,
+		MarkupDiagnostics.OrderElementsOfDocumentationListId,
 		MarkupDiagnostics.OrderElementsOfDocumentationCommentId,
 	];
 
@@ -227,7 +225,12 @@ public sealed class MarkupConvergenceTests
 
 		MarkupOptions options = new(MarkupProfiles.Xml.Policy, Rules: MarkupRuleSet.From(rules));
 
-		(_, int edits) = Settle(source, options, seed: width, reprintLayout: ReprintLayout(width));
+		(_, int edits) = Settle(
+			source,
+			options,
+			seed: width,
+			reprintLayout: DocLayoutFixtures.ReprintLayout(width)
+		);
 
 		Assert.IsGreaterThan(0, edits, $"width {width}: the body needed no reprint.");
 	}
@@ -381,7 +384,7 @@ public sealed class MarkupConvergenceTests
 			source: source.ToString(),
 			options,
 			seed,
-			reprintLayout: ReprintLayout(widths[seed % widths.Length])
+			reprintLayout: DocLayoutFixtures.ReprintLayout(widths[seed % widths.Length])
 		);
 
 		Assert.AreSequenceEqual(

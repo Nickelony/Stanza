@@ -3,10 +3,10 @@ using System.Threading;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Harness;
 
-/// <summary>The time budget of the running test, which cancels a run that hangs.</summary>
+/// <summary>Links harness calls to the runner's cancellation token.</summary>
 internal static class HarnessBudget
 {
-	// A test whose runs hang is canceled after this long, so it fails on its own instead of holding the CI job.
+	// A seed or batch can hang within a loop that has a longer limit.
 	private static readonly TimeSpan s_limit = TimeSpan.FromMinutes(2);
 
 	private static readonly AsyncLocal<CancellationTokenSource?> s_source = new();
@@ -15,15 +15,12 @@ internal static class HarnessBudget
 	public static CancellationToken Token => s_source.Value?.Token ?? CancellationToken.None;
 
 	/// <summary>Starts a test's budget, which its own token can also end.</summary>
-	public static void Begin(CancellationToken cancellationToken)
-	{
+	public static void Begin(CancellationToken cancellationToken) =>
 		s_source.Value = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-		s_source.Value.CancelAfter(s_limit);
-	}
 
-	/// <summary>Gives the test a whole budget again, per soak seed or matrix state.</summary>
+	/// <summary>Starts the budget of one seed or batch.</summary>
 	/// <remarks>
-	/// A hung state still fails, and the timeout the test runs under bounds the whole test.
+	/// The runner bounds ordinary tests, including individual matrix rows.
 	/// </remarks>
 	public static void Restart() => s_source.Value?.CancelAfter(s_limit);
 

@@ -110,16 +110,31 @@ export function plainText(markdown: string): string {
 		.trim();
 }
 
-/** Splits the cells of a table row, leaving the pipes inside backticks alone. */
-export function splitRow(line: string): string[] {
+/** Splits the cells of a table row, leaving escaped pipes and pipes inside backticks alone. */
+export function splitRow(line: string): string[] | null {
+	if (!line.includes('|') || line.startsWith('- ') || unsupportedLine.test(line)) {
+		return null;
+	}
+
 	const cells: string[] = [];
 
 	let current = '';
 	let inCode = false;
+	let escaped = false;
 
-	const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+	const trimmed = line.trim();
+	const leadingPipe = trimmed.startsWith('|');
 
-	for (const char of trimmed) {
+	for (const char of leadingPipe ? trimmed.slice(1) : trimmed) {
+		if (char === '|' && escaped) {
+			current = current.slice(0, -1) + '|';
+			escaped = false;
+
+			continue;
+		}
+
+		escaped = char === '\\' && !escaped;
+
 		if (char === '`') {
 			inCode = !inCode;
 		}
@@ -132,7 +147,13 @@ export function splitRow(line: string): string[] {
 		}
 	}
 
-	cells.push(current.trim());
+	if (!leadingPipe && cells.length === 0) {
+		return null;
+	}
+
+	if (current !== '' || cells.length === 0) {
+		cells.push(current.trim());
+	}
 
 	return cells;
 }
@@ -150,19 +171,36 @@ interface RawTable {
  * The table spans the header, the separator and the rows, so row `k` is on line `index + 2 + k`.
  */
 export function readTable(lines: readonly string[], index: number): RawTable | null {
-	if (!lines[index]!.startsWith('|') || !separatorRow.test((lines[index + 1] ?? '').trim())) {
+	const separator = (lines[index + 1] ?? '').trim();
+
+	if (!separatorRow.test(separator)) {
 		return null;
 	}
 
 	const head = splitRow(lines[index]!);
-	const rows: string[][] = [];
 
-	for (let at = index + 2; at < lines.length && lines[at]!.startsWith('|'); at++) {
-		rows.push(splitRow(lines[at]!));
+	if (!head) {
+		return null;
 	}
 
-	if (rows.some((row) => row.length !== head.length)) {
-		throw new MarkdownError(`the table headed "${head.join(' | ')}" has a row with another number of cells than its ${head.length} columns`);
+	if (separator.replace(/^\||\|$/g, '').split('|').length !== head.length) {
+		throw new MarkdownError(`the table headed "${head.join(' | ')}" has a separator with another number of cells than its ${head.length} columns`);
+	}
+
+	const rows: string[][] = [];
+
+	for (let at = index + 2; at < lines.length; at++) {
+		const row = splitRow(lines[at]!);
+
+		if (!row) {
+			break;
+		}
+
+		if (row.length !== head.length) {
+			throw new MarkdownError(`the table headed "${head.join(' | ')}" has a row with another number of cells than its ${head.length} columns`);
+		}
+
+		rows.push(row);
 	}
 
 	return { head, rows };

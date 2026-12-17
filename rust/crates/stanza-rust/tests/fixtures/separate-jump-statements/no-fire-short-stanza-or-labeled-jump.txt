@@ -1,0 +1,17 @@
+=== before ===
+fn find(items: &[u32]) -> Option<u32> {
+    let first = items.first()?;
+    return Some(*first);
+}
+
+fn scan(items: &[u32]) {
+    'outer: for item in items {
+        one(item);
+        two(item);
+        continue 'outer;
+    }
+}
+
+fn leave() {
+    return;
+}

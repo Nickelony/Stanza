@@ -1,0 +1,28 @@
+=== before ===
+struct S {
+    a: u8,
+    // #region R
+    d: Vec<
+        u8,
+    >,
+    // #endregion
+    e: u8,
+    // #region Empty
+    // #endregion
+    g: u8,
+}
+=== after ===
+struct S {
+    a: u8,
+
+    // #region R
+    d: Vec<
+        u8,
+    >,
+    // #endregion
+
+    e: u8,
+    // #region Empty
+    // #endregion
+    g: u8,
+}

@@ -29,3 +29,5 @@ class Widget
 - The rule leaves an existing blank line before the first member alone.
 - A directive in the gap, such as `#region`, keeps the gap as written.
 - The rule leaves a brace-bodied namespace alone.
+- [StyleCop SA1516](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1516.md) calls for a blank line after a file-scoped namespace.
+  CSharpier inserts it before the type in the example above.

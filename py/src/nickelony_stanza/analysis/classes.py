@@ -22,12 +22,18 @@ import abc
 import ast
 import builtins
 import typing
+import unicodedata
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
+from typing import TYPE_CHECKING
 
-from nickelony_stanza.analysis.module_index import ModuleInfo
 from nickelony_stanza.analysis.scopes import Namespace, Scope, collect_namespace, evaluated_at_definition, mangle
 from nickelony_stanza.analysis.shapes import Parameter, ParameterKind, Reason, Skipped
+
+if TYPE_CHECKING:
+    from nickelony_stanza.analysis.module_index import ModuleInfo
 
 Origin = tuple[str, str]
 
@@ -103,7 +109,7 @@ NAMEDTUPLE_MEMBERS = frozenset(
 
 def is_safe_runtime_base(cls: type) -> bool:
     """Tells whether a builtin base lets a subclass's `__init__` alone decide how a call binds."""
-    return cls in _SAFE_RUNTIME_BASES or issubclass(cls, BaseException)
+    return cls in _SAFE_RUNTIME_BASES
 
 
 @dataclass(frozen=True)
@@ -117,10 +123,11 @@ class Opaque:
 
 @dataclass(frozen=True)
 class DataclassParams:
-    """The `dataclass(...)` arguments that shape `__init__`."""
+    """The `dataclass(...)` arguments that shape the initializer and the attributes visible through a class."""
 
     init: bool
     kw_only: bool
+    slots: bool
 
 
 @dataclass
@@ -154,6 +161,29 @@ class ClassInfo:
     namedtuple_fields: tuple[Parameter, ...] | None = None
     facts: ClassFacts | None = None
     _namespace: Namespace | None = field(default=None, repr=False)
+
+    @cached_property
+    def _annotations(self) -> dict[str, list[ast.expr]]:
+        """Indexes possible fields once for all the methods a dataclass instance can hide."""
+        assert self.node is not None
+
+        annotations: dict[str, list[ast.expr]] = {}
+
+        for statement in self.node.body:
+            for item in (statement, *_block(statement)):
+                if isinstance(item, ast.AnnAssign) and item.simple and isinstance(item.target, ast.Name):
+                    annotations.setdefault(mangle(item.target.id, self.name), []).append(item.annotation)
+
+        return annotations
+
+    def may_set_field(self, name: str, origin_of: OriginOf) -> bool:
+        """A dataclass can assign an instance attribute even when the class only annotates it."""
+        for annotation in self._annotations.get(name, ()):
+            marker = _field_marker(annotation, origin_of, self.module.namespace)
+            if marker not in CLASS_VARS and marker != KW_ONLY:
+                return True
+
+        return False
 
     @property
     def namespace(self) -> Namespace:
@@ -211,7 +241,6 @@ def merge_orders(sequences: list[list[Entry]]) -> list[Entry] | None:
     while pending:
         tails = {entry_key(entry) for sequence in pending for entry in sequence[1:]}
         head = next((sequence[0] for sequence in pending if entry_key(sequence[0]) not in tails), None)
-
         if head is None:
             return None
 
@@ -238,6 +267,7 @@ class _Field:
     init: bool
 
 
+DataclassFields = dict[str, _Field]
 OriginOf = Callable[[ast.expr], Origin | None]
 
 
@@ -246,38 +276,79 @@ def _literal_bool(node: ast.expr) -> bool | None:
 
 
 def read_dataclass_params(decorator: ast.expr) -> DataclassParams | None:
-    """Reads the `init` and `kw_only` arguments of `@dataclass(...)`, or None when one is not a literal."""
+    """An unknown `slots` can hide a method without changing the constructor's parameters."""
     if not isinstance(decorator, ast.Call):
-        return DataclassParams(init=True, kw_only=False)
+        return DataclassParams(init=True, kw_only=False, slots=False)
 
     if decorator.args:
         return None
 
     values = {"init": True, "kw_only": False}
+    slots = False
 
     for keyword in decorator.keywords:
         if keyword.arg is None:
             return None
 
-        if keyword.arg in values:
+        if keyword.arg == "slots":
+            slots = _literal_bool(keyword.value) is not False
+        elif keyword.arg in values:
             literal = _literal_bool(keyword.value)
-
             if literal is None:
                 return None
 
             values[keyword.arg] = literal
 
-    return DataclassParams(init=values["init"], kw_only=values["kw_only"])
+    return DataclassParams(init=values["init"], kw_only=values["kw_only"], slots=slots)
 
 
-def _annotation_head(annotation: ast.expr) -> ast.expr | None:
-    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+def _field_marker(annotation: ast.expr, origin_of: OriginOf, namespace: Namespace) -> Origin | Skipped | None:
+    """Checks the leading name of a string annotation, which dataclasses reads without evaluating the expression."""
+    textual = namespace.postponed_annotations
+
+    if not textual and isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        textual = True
+        text = annotation.value.strip()
+
+        # Parsing strips parentheses and normalizes names, while dataclasses reads the original spelling.
+        if not text or not text[0].isidentifier() or not unicodedata.is_normalized("NFKC", text):
+            return Skipped(Reason.CLASS_SHAPE)
+
         try:
-            annotation = ast.parse(annotation.value.strip(), mode="eval").body
+            annotation = ast.parse(text, mode="eval").body
         except SyntaxError:
-            return None
+            return Skipped(Reason.CLASS_SHAPE)
 
-    return annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    union = isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr)
+    if union and not textual:
+        return None
+
+    while isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+        annotation = annotation.left
+
+    head = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    if isinstance(head, ast.Constant):
+        return None
+
+    origin = origin_of(head)
+    if origin is None:
+        return Skipped(Reason.CLASS_SHAPE)
+
+    if textual and (origin in CLASS_VARS or origin == KW_ONLY):
+        if union:
+            return Skipped(Reason.CLASS_SHAPE)
+
+        # A qualified marker needs the module itself. Re-exporting the same object is insufficient.
+        if isinstance(head, ast.Attribute):
+            if not isinstance(head.value, ast.Name):
+                return Skipped(Reason.CLASS_SHAPE)
+
+            bindings = namespace.bindings.get(head.value.id, [])
+            module = "dataclasses" if origin == KW_ONLY else "typing"
+            if len(bindings) != 1 or bindings[0].kind != "import" or bindings[0].module != module:
+                return Skipped(Reason.CLASS_SHAPE)
+
+    return origin
 
 
 def _field_call(value: ast.expr, origin_of: OriginOf) -> ast.Call | None:
@@ -287,25 +358,36 @@ def _field_call(value: ast.expr, origin_of: OriginOf) -> ast.Call | None:
     return None
 
 
-def class_attribute_names(node: ast.ClassDef, is_dataclass: bool, origin_of: OriginOf) -> frozenset[str]:
-    """Lists the attributes a class body leaves on the class, which a field without a value takes as its default."""
-    names: set[str] = set()
+def _plain_default(value: ast.expr) -> bool:
+    """A helper or an alias can supply a Field that changes the parameter order or omits this name."""
+    return isinstance(value, (ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.Set, ast.Lambda)) or (
+        isinstance(value, ast.UnaryOp) and isinstance(value.operand, ast.Constant)
+    )
 
-    for statement in node.body:
-        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
-            value = statement.value
-            call = None if value is None or not is_dataclass else _field_call(value, origin_of)
 
-            if value is not None and (call is None or any(keyword.arg == "default" for keyword in call.keywords)):
-                names.add(statement.target.id)
-            elif call is not None:
-                names.discard(statement.target.id)
-        elif isinstance(statement, ast.Assign):
-            names.update(name for target in statement.targets for name in _assigned_names(target))
-        elif isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            names.add(statement.name)
+def inherited_default(owner: ClassInfo, name: str, is_dataclass: bool, origin_of: OriginOf) -> bool | None:
+    """Checks what the base leaves behind, since only a dataclass replaces a Field with its default."""
+    bindings = owner.namespace.bindings.get(name)
+    if not bindings:
+        return False
 
-    return frozenset(names)
+    last = bindings[-1]
+    if last.conditional or last.kind != "value" or last.value is None:
+        return None
+
+    value = last.value
+
+    if is_dataclass and isinstance(last.node, ast.AnnAssign) and last.node.simple:
+        call = _field_call(value, origin_of)
+
+        if call is not None:
+            default = next((keyword.value for keyword in call.keywords if keyword.arg == "default"), None)
+            if default is None:
+                return False
+
+            value = default
+
+    return True if _plain_default(value) else None
 
 
 # The names of the annotation mapping a class body could replace, as a name, an attribute or a string.
@@ -351,7 +433,6 @@ def _touches_annotations(node: ast.ClassDef) -> bool:
 
     while stack:
         current = stack.pop()
-
         if _reaches_namespace(current):
             return True
 
@@ -364,73 +445,82 @@ def _touches_annotations(node: ast.ClassDef) -> bool:
 
 
 def read_dataclass_fields(
-    node: ast.ClassDef,
+    owner: ClassInfo,
     params: DataclassParams,
     origin_of: OriginOf,
     inherits: Callable[[str], bool | None],
-) -> list[_Field] | Skipped:
+) -> DataclassFields | Skipped:
     """
     Reads the fields a dataclass declares in its own body, in order, or why their shape is unknown.
 
-    `inherits` tells whether a base leaves a class attribute of a name, or None when an unreadable base may.
+    `inherits` tells whether a base leaves a class attribute of a name, or None when its value could change the field.
     """
-    if _touches_annotations(node) or any(
-        isinstance(inner, ast.AnnAssign)
-        for statement in node.body
-        if not isinstance(statement, ast.AnnAssign)
-        for inner in _block(statement)
+    node = owner.node
+    if (
+        node is None
+        or _touches_annotations(node)
+        or any(
+            isinstance(inner, ast.AnnAssign)
+            for statement in node.body
+            if not isinstance(statement, ast.AnnAssign)
+            for inner in _block(statement)
+        )
     ):
         return Skipped(Reason.CLASS_SHAPE)
 
     # The fields follow `__annotations__`: a name keeps its first position and takes its last annotation,
     # and its default is the value the class attribute holds last.
     annotations: dict[str, ast.expr] = {}
-    values: dict[str, ast.expr | None] = {}
 
     for statement in node.body:
-        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+        if isinstance(statement, ast.AnnAssign) and statement.simple and isinstance(statement.target, ast.Name):
             annotations[statement.target.id] = statement.annotation
 
-            if statement.value is not None:
-                values[statement.target.id] = statement.value
-        elif isinstance(statement, ast.Assign):
-            values.update((name, statement.value) for target in statement.targets for name in _assigned_names(target))
-        elif isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            values[statement.name] = None
+    fields: DataclassFields = {}
 
-    fields: list[_Field] = []
     kw_only = params.kw_only
+    namespace = owner.module.namespace
 
     for name, annotation in annotations.items():
-        head = _annotation_head(annotation)
-        head_origin = None if head is None else origin_of(head)
+        attribute = mangle(name, node.name)
+        if attribute in fields:
+            return Skipped(Reason.CLASS_SHAPE)
 
-        if head_origin in CLASS_VARS:
-            fields.append(_Field(name, has_default=True, kw_only=False, init=False))
+        marker = _field_marker(annotation, origin_of, namespace)
+        if isinstance(marker, Skipped):
+            return marker
+
+        if marker in CLASS_VARS:
+            fields[attribute] = _Field(name, has_default=True, kw_only=False, init=False)
             continue
 
-        if head_origin == KW_ONLY:
+        if marker == KW_ONLY:
             kw_only = True
             continue
 
-        assigned = name in values
+        bindings = owner.namespace.bindings.get(attribute)
+        value = None
 
-        if not assigned:
-            inherited = inherits(name)
+        if bindings:
+            last = bindings[-1]
+            if last.conditional or last.kind != "value" or last.value is None:
+                return Skipped(Reason.CLASS_SHAPE)
 
+            value = last.value
+        else:
+            inherited = inherits(attribute)
             if inherited is None:
                 return Skipped(Reason.CLASS_SHAPE)
 
             if inherited:
-                fields.append(_Field(name, has_default=True, kw_only=kw_only, init=True))
+                fields[attribute] = _Field(name, has_default=True, kw_only=kw_only, init=True)
                 continue
 
-        found = _read_field(name, assigned, values.get(name), kw_only, origin_of)
-
+        found = _read_field(name, value, kw_only, origin_of)
         if isinstance(found, Skipped):
             return found
 
-        fields.append(found)
+        fields[attribute] = found
 
     return fields
 
@@ -466,15 +556,16 @@ def _block(statement: ast.stmt) -> list[ast.stmt]:
     return [deep for child in inner for deep in (child, *_block(child))]
 
 
-def _read_field(
-    name: str, assigned: bool, value: ast.expr | None, kw_only: bool, origin_of: OriginOf
-) -> _Field | Skipped:
-    if not assigned:
+def _read_field(name: str, value: ast.expr | None, kw_only: bool, origin_of: OriginOf) -> _Field | Skipped:
+    if value is None:
         return _Field(name, has_default=False, kw_only=kw_only, init=True)
 
-    call = None if value is None else _field_call(value, origin_of)
+    call = _field_call(value, origin_of)
 
     if call is None:
+        if not _plain_default(value):
+            return Skipped(Reason.CLASS_SHAPE)
+
         return _Field(name, has_default=True, kw_only=kw_only, init=True)
 
     if call.args:
@@ -491,7 +582,6 @@ def _read_field(
             has_default = True
         elif keyword.arg in ("init", "kw_only"):
             literal = _literal_bool(keyword.value)
-
             if literal is None:
                 return Skipped(Reason.CLASS_SHAPE)
 
@@ -503,14 +593,9 @@ def _read_field(
     return _Field(name, has_default=has_default, kw_only=kw_only, init=init)
 
 
-def dataclass_parameters(fields: list[_Field]) -> tuple[Parameter, ...]:
+def dataclass_parameters(fields: DataclassFields) -> tuple[Parameter, ...]:
     """Writes the parameters of the `__init__` a dataclass generates from its fields, the keyword-only ones last."""
-    ordered: dict[str, _Field] = {}
-
-    for found in fields:
-        ordered[found.name] = found
-
-    included = [found for found in ordered.values() if found.init]
+    included = [found for found in fields.values() if found.init]
 
     positional = [
         Parameter(found.name, ParameterKind.POSITIONAL_OR_KEYWORD, found.has_default)
@@ -545,7 +630,7 @@ def read_namedtuple_class_fields(node: ast.ClassDef) -> tuple[Parameter, ...] | 
 
     for statement in node.body:
         if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
-            if statement.target.id not in annotated:
+            if statement.simple and statement.target.id not in annotated:
                 annotated.append(statement.target.id)
 
             if statement.value is not None:
@@ -570,7 +655,6 @@ def read_namedtuple_call_fields(call: ast.Call, origin: Origin) -> tuple[str, tu
         defaults = 0
     else:
         read = _namedtuple_names(call)
-
         if read is None:
             return None
 
@@ -624,7 +708,6 @@ def _namedtuple_names(call: ast.Call) -> tuple[list[str] | None, int] | None:
             return None
 
     names = _string_list(call.args[1])
-
     if names is not None and defaults > len(names):
         return None
 
@@ -639,7 +722,6 @@ def _typed_namedtuple_names(call: ast.Call) -> list[str] | None:
         return None
 
     fields = call.args[1]
-
     if not isinstance(fields, ast.List | ast.Tuple):
         return None
 
@@ -650,30 +732,9 @@ def _typed_namedtuple_names(call: ast.Call) -> list[str] | None:
             return None
 
         first = element.elts[0]
-
         if not isinstance(first, ast.Constant) or not isinstance(first.value, str):
             return None
 
         names.append(first.value)
 
     return names
-
-
-def calls_base_init(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Tells whether an `__init__` body calls `super().__init__(...)` as a statement of its own, not under a branch."""
-    for statement in node.body:
-        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
-            continue
-
-        func = statement.value.func
-
-        if (
-            isinstance(func, ast.Attribute)
-            and func.attr == "__init__"
-            and isinstance(func.value, ast.Call)
-            and isinstance(func.value.func, ast.Name)
-            and func.value.func.id == "super"
-        ):
-            return True
-
-    return False

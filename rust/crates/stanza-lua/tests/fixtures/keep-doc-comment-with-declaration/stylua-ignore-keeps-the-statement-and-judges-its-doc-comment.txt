@@ -1,0 +1,13 @@
+=== before ===
+local a = 1
+
+-- stylua: ignore
+--- A table aligned by hand.
+
+local t = {  1, 2  }
+=== after ===
+local a = 1
+
+-- stylua: ignore
+--- A table aligned by hand.
+local t = {  1, 2  }

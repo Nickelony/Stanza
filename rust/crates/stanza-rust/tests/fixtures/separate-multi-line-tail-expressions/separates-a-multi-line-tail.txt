@@ -1,0 +1,27 @@
+=== before ===
+fn label(code: u32) -> String {
+    let name = lookup(code);
+    match name {
+        Some(name) => name,
+        None => String::new(),
+    }
+}
+
+fn total(items: &[u32]) -> u32 {
+    let sum = items.iter().sum();
+    sum
+}
+=== after ===
+fn label(code: u32) -> String {
+    let name = lookup(code);
+
+    match name {
+        Some(name) => name,
+        None => String::new(),
+    }
+}
+
+fn total(items: &[u32]) -> u32 {
+    let sum = items.iter().sum();
+    sum
+}

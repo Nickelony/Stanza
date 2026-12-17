@@ -1,0 +1,9 @@
+=== before ===
+-- Copyright 2026.
+-- MIT license.
+local util = require("util")
+=== after ===
+-- Copyright 2026.
+-- MIT license.
+
+local util = require("util")

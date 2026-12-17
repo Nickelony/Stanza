@@ -1,0 +1,4 @@
+=== before ===
+use std::fmt;
+
+fn main() {}

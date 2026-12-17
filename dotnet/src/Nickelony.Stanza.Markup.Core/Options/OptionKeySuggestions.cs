@@ -50,11 +50,7 @@ internal static class OptionKeySuggestions
 			for (int column = 1; column <= to.Length; column++)
 			{
 				int cost = from[row - 1] == to[column - 1] ? 0 : 1;
-
-				int best = Math.Min(
-					Math.Min(distances[row - 1, column] + 1, distances[row, column - 1] + 1),
-					distances[row - 1, column - 1] + cost
-				);
+				int best = Math.Min(Math.Min(distances[row - 1, column] + 1, distances[row, column - 1] + 1), distances[row - 1, column - 1] + cost);
 
 				if (row > 1 && column > 1 && from[row - 1] == to[column - 2] && from[row - 2] == to[column - 1])
 					best = Math.Min(best, distances[row - 2, column - 2] + 1);

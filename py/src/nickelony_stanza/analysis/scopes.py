@@ -10,8 +10,9 @@ so a name a function binds is never taken for the module name it shadows.
 from __future__ import annotations
 
 import ast
+
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -44,6 +45,13 @@ class NameBinding:
     attribute: str | None = None
     value: ast.expr | None = None
 
+    def unfinished_at(self, read: ast.expr | ast.stmt) -> bool:
+        """A definition or import cannot supply a name until its statement finishes."""
+        return isinstance(self.node, ast.stmt) and (self.node.end_lineno or 0, self.node.end_col_offset or 0) > (
+            read.lineno,
+            read.col_offset,
+        )
+
 
 @dataclass
 class Namespace:
@@ -54,6 +62,8 @@ class Namespace:
     declared_global: frozenset[str] = frozenset()
     all_names: tuple[str, ...] | None = None
     all_is_literal: bool = False
+    dynamic_all: bool = False
+    postponed_annotations: bool = False
 
     def add(self, name: str, binding: NameBinding) -> None:
         """Records a binding of a name."""
@@ -98,6 +108,9 @@ def collect_namespace(body: list[ast.stmt], *, is_module: bool) -> Namespace:
 
 
 def _mutates_all(node: ast.AST) -> bool:
+    if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store | ast.Del):
+        return isinstance(node.value, ast.Name) and node.value.id == "__all__"
+
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
@@ -110,6 +123,13 @@ def _read_all(namespace: Namespace, *, mutated: bool) -> None:
     bindings = namespace.bindings.get("__all__", [])
 
     if not bindings:
+        # An imported hook can supply __all__ even when this module never spells it.
+        namespace.dynamic_all = any(
+            binding.kind != "def"
+            or any(isinstance(node, ast.Constant) and node.value == "__all__" for node in ast.walk(binding.node))
+            for binding in namespace.bindings.get("__getattr__", ())
+        )
+
         return
 
     binding = bindings[0]
@@ -232,6 +252,9 @@ class _NamespaceCollector:
 
     def _collect_import_from(self, statement: ast.ImportFrom, conditional: bool) -> None:
         for alias in statement.names:
+            if statement.module == "__future__" and alias.name == "annotations":
+                self.namespace.postponed_annotations = True
+
             if alias.name == "*":
                 binding = NameBinding("star", statement, conditional, self.order, statement.module, statement.level)
                 self.namespace.stars.append(binding)
@@ -349,6 +372,7 @@ class ScopeTable:
     """The scope of each call and each class of a module, keyed by the identity of the node."""
 
     module: Scope
+    class_positions: dict[int, int]
     call_scopes: dict[int, Scope]
     class_scopes: dict[int, Scope]
     own_scopes: dict[int, Scope]
@@ -361,13 +385,30 @@ class ScopeTable:
 def build_scope_table(tree: ast.Module) -> ScopeTable:
     """Reads the scopes of a module in one walk."""
     module = Scope("module", tree, None, None)
-    table = ScopeTable(module, {}, {}, {})
+    positions = {id(node): index for index, node in enumerate(tree.body) if isinstance(node, ast.ClassDef)}
+    table = ScopeTable(module, positions, {}, {}, {})
 
     stack: list[tuple[ast.AST, Scope]] = [(statement, module) for statement in reversed(tree.body)]
 
     while stack:
         node, scope = stack.pop()
         stack.extend(reversed(list(_visit(node, scope, table))))
+
+    # A nested write changes the outer receiver even for a call outside the nested function.
+    # Resolve it after the walk so a binding later in an enclosing scope still shadows the receiver.
+    for inner in table.own_scopes.values():
+        for name in inner.declared_nonlocal:
+            if name not in inner.assigned:
+                continue
+
+            outer = inner.parent
+
+            while outer is not None:
+                if outer.kind != "class" and outer.binds(name) and name not in outer.declared_nonlocal:
+                    outer.assigned.add(name)
+                    break
+
+                outer = outer.parent
 
     return table
 
@@ -493,19 +534,32 @@ class ModuleScan:
 
     stored_attributes: frozenset[str]
     patched_attributes: frozenset[str]
+    patched_classes: frozenset[str]
+    aliases: tuple[tuple[str, str], ...]
+    star_writes: tuple[tuple[str, str], ...]
+    star_aliases: tuple[tuple[str, str], ...]
     classes: tuple[ClassSite, ...]
     rewrites_namespace: bool
     replaced_signatures: frozenset[str]
     by_node: dict[int, ClassSite] = field(repr=False, compare=False)
 
+    def star_patches(self, exported: Callable[[str], bool]) -> frozenset[str]:
+        """Only the resolver knows which names a star import can supply in the caller's search path."""
+        roots = {root for root, _ in self.star_writes}
+        _add_aliases(roots, ((target, alias) for alias, target in self.star_aliases))
+        imported = {root for root in roots if root and exported(root)}
+        _add_aliases(imported, self.star_aliases)
+
+        return frozenset(name for root, name in self.star_writes if root in imported)
+
 
 # The calls that replace an attribute of their first argument by name, read by the last name of their callee,
-# such as `setattr`, pytest's `monkeypatch.setattr` and `mock.patch.object`; `patch` alone takes a dotted target.
+# such as `setattr`, pytest's `monkeypatch.setattr` and `mock.patch.object`.
 _ATTRIBUTE_SETTERS = frozenset({"setattr", "delattr"})
 _PATCHERS = frozenset({"patch"})
-
-# The last names of the callees that may replace an attribute by name, which a scan keeps to read after the walk.
-_REPLACERS = _ATTRIBUTE_SETTERS | _PATCHERS | {"object"}
+_MULTIPLE_OPTIONS = frozenset({"target", "spec", "create", "spec_set", "autospec", "new_callable"})
+_CLASS_HOOKS = frozenset({"__init__", "__new__", "__class_getitem__"})
+_PATCH_METHODS = frozenset({"object", "multiple"})
 
 
 def scan_module(tree: ast.Module) -> ModuleScan:
@@ -520,6 +574,12 @@ def scan_module(tree: ast.Module) -> ModuleScan:
     """
     stored: set[str] = set()
     imported: set[str] = set()
+
+    patchers = set(_PATCHERS)
+    methods: list[tuple[str, str, str]] = []
+
+    aliases: list[tuple[str, str]] = []
+    assignments: list[tuple[str, str]] = []
 
     stores: list[ast.Attribute] = []
     calls: list[ast.Call] = []
@@ -545,13 +605,34 @@ def scan_module(tree: ast.Module) -> ModuleScan:
                 stored.add(mangle(node.attr, class_name))
                 stores.append(node)
         elif isinstance(node, ast.Call):
-            if (named := _literal_attribute(node)) is not None:
-                stored.add(named)
-
-            if _read_last_name(node.func) in _REPLACERS:
+            # An alias can give a patch helper any name, and the walk may encounter the call first.
+            if (node.args or node.keywords) and isinstance(node.func, (ast.Name, ast.Attribute)):
                 calls.append(node)
         elif isinstance(node, ast.Import | ast.ImportFrom):
             imported.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
+
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.asname:
+                        aliases.append((alias.asname, alias.name))
+
+                        if alias.name in _PATCHERS:
+                            patchers.add(alias.asname)
+        elif isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Name | ast.Attribute):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+
+            for target in targets:
+                if not isinstance(target, ast.Name | ast.Attribute):
+                    continue
+
+                name = _read_last_name(target)
+                aliases.append((name, _read_last_name(node.value)))
+
+                if isinstance(target, ast.Name):
+                    assignments.append((name, _root_name(node.value)))
+
+                if isinstance(node.value, ast.Attribute) and node.value.attr in _PATCH_METHODS:
+                    methods.append((name, _read_last_name(node.value.value), node.value.attr))
         elif isinstance(node, ast.ClassDef):
             qualname = prefix + node.name
             sites.append(ClassSite(node, qualname, not local))
@@ -575,16 +656,55 @@ def scan_module(tree: ast.Module) -> ModuleScan:
                     if isinstance(item, ast.AST) and type(item) not in INERT_KINDS
                 )
 
-    def is_imported(expression: ast.expr) -> bool:
-        while isinstance(expression, ast.Attribute | ast.Subscript):
-            expression = expression.value
+    if imported and assignments:
+        _add_aliases(imported, assignments)
 
-        return isinstance(expression, ast.Name) and expression.id in imported
+    patched: set[str] = set()
+    star_writes: list[tuple[str, str]] = []
 
-    patched = {store.attr for store in stores if is_imported(store.value)}
+    def record_patch(expression: ast.expr | None, name: str) -> None:
+        if expression is None:
+            patched.add(name)
+            return
+
+        root = _root_name(expression)
+
+        if root in imported:
+            patched.add(name)
+        elif root and "*" in imported:
+            star_writes.append((root, name))
+
+    for store in stores:
+        record_patch(store.value, store.attr)
+
+    # A call spells the class name, even when a patch replaces the initializer it inherits.
+    owners = {_read_last_name(store.value) for store in stores if store.attr in _CLASS_HOOKS}
+
+    if calls and aliases:
+        _add_aliases(patchers, aliases)
+
+    bound = {setter: {setter} for setter in _ATTRIBUTE_SETTERS}
+
+    for patcher in patchers:
+        bound.setdefault(patcher, set()).add("patch")
+
+    for helper, receiver, method in methods:
+        if receiver in patchers:
+            bound.setdefault(helper, set()).add(method)
 
     for call in calls:
-        patched.update(_read_patched_names(call, is_imported))
+        function = call.func
+        name = _read_last_name(function)
+
+        if (
+            name in _PATCH_METHODS
+            and isinstance(function, ast.Attribute)
+            and _read_last_name(function.value) in patchers
+        ):
+            _record_patches(call, name, record_patch, owners, stored)
+
+        for method in bound.get(name, ()):
+            _record_patches(call, method, record_patch, owners, stored)
 
     classes = tuple(sites)
     by_node = {id(site.node): site for site in classes}
@@ -592,6 +712,10 @@ def scan_module(tree: ast.Module) -> ModuleScan:
     return ModuleScan(
         frozenset(stored),
         frozenset(patched),
+        frozenset(owners - {""}),
+        tuple(aliases),
+        tuple(star_writes),
+        tuple(assignments) if star_writes else (),
         classes,
         watch.finish(),
         signatures.finish(tree),
@@ -599,38 +723,79 @@ def scan_module(tree: ast.Module) -> ModuleScan:
     )
 
 
-def _literal_attribute(node: ast.AST) -> str | None:
-    """Reads the attribute a `setattr` or `delattr` call names by a string literal."""
-    if (
-        not isinstance(node, ast.Call)
-        or not isinstance(node.func, ast.Name)
-        or node.func.id not in ("setattr", "delattr")
-    ):
-        return None
+def _root_name(expression: ast.expr) -> str:
+    while isinstance(expression, ast.Attribute | ast.Subscript):
+        expression = expression.value
 
-    if len(node.args) < 2 or not isinstance(node.args[1], ast.Constant) or not isinstance(node.args[1].value, str):
-        return None
-
-    return node.args[1].value
+    return expression.id if isinstance(expression, ast.Name) else ""
 
 
-def _read_patched_names(call: ast.Call, is_imported: Callable[[ast.expr], bool]) -> list[str]:
-    function = call.func
-    last = _read_last_name(function)
-    arguments = [*call.args, *(keyword.value for keyword in call.keywords)]
-    strings = [arg.value for arg in arguments[:2] if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+def _add_aliases(names: set[str], aliases: Iterable[tuple[str, str]]) -> None:
+    """A chain of assignments can rename the patch helper or its target."""
+    by_target: dict[str, list[str]] = {}
 
-    is_patch_object = (
-        last == "object" and isinstance(function, ast.Attribute) and _read_last_name(function.value) == "patch"
-    )
+    for alias, target in aliases:
+        by_target.setdefault(target, []).append(alias)
 
-    if (last in _ATTRIBUTE_SETTERS or is_patch_object) and arguments and is_imported(arguments[0]) and strings:
-        return [strings[0]]
+    pending = list(names)
 
-    if last in (_ATTRIBUTE_SETTERS | _PATCHERS) and strings and "." in strings[0]:
-        return [strings[0].rpartition(".")[2]]
+    while pending:
+        for alias in by_target.get(pending.pop(), ()):
+            if alias not in names:
+                names.add(alias)
+                pending.append(alias)
 
-    return []
+
+def _record_patches(
+    call: ast.Call, operation: str, record: Callable[[ast.expr | None, str], None], owners: set[str], stored: set[str]
+) -> None:
+    """Local writes can change an inherited default even when the target is not an import."""
+    keywords: dict[str, ast.expr] = {}
+
+    for keyword in call.keywords:
+        if keyword.arg is not None:
+            keywords[keyword.arg] = keyword.value
+        elif isinstance(keyword.value, ast.Dict):
+            for key, value in zip(keyword.value.keys, keyword.value.values, strict=True):
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    keywords[key.value] = value
+
+    target = call.args[0] if call.args else keywords.get("target")
+    if target is None:
+        return
+
+    dotted = target.value if isinstance(target, ast.Constant) and isinstance(target.value, str) else None
+
+    if dotted is not None and operation not in _PATCH_METHODS and "." in dotted:
+        owner, _, name = dotted.rpartition(".")
+        stored.add(name)
+
+        if name in _CLASS_HOOKS:
+            owners.add(owner.rpartition(".")[2])
+
+        record(None, name)
+        return
+
+    if operation == "multiple":
+        attributes = [name for name in keywords if name and name not in _MULTIPLE_OPTIONS]
+    elif operation == "object" or operation in _ATTRIBUTE_SETTERS:
+        attribute = (
+            call.args[1] if len(call.args) > 1 else keywords.get("attribute" if operation == "object" else "name")
+        )
+        if not isinstance(attribute, ast.Constant) or not isinstance(attribute.value, str):
+            return
+
+        attributes = [attribute.value]
+    else:
+        return
+
+    stored.update(attributes)
+
+    if _CLASS_HOOKS.intersection(attributes):
+        owners.add(dotted.rpartition(".")[2] if dotted is not None else _read_last_name(target))
+
+    for attribute_name in attributes:
+        record(None if dotted is not None else target, attribute_name)
 
 
 def _read_last_name(expression: ast.expr) -> str:

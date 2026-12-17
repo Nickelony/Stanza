@@ -4,12 +4,9 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.Configuration;
 using Nickelony.Stanza.Markup.Core.Options;
-using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Configuration;
 
@@ -17,6 +14,32 @@ namespace Nickelony.Stanza.Analyzers.Tests.Configuration;
 public sealed class UseKnownStanzaKeyTests
 {
 	private const string Source = "internal sealed class Sample { }\n";
+
+	[TestMethod]
+	[DataRow("#line hidden\nclass A { }", Source)]
+	[DataRow("[System.CodeDom.Compiler.GeneratedCode(\"x\", \"1\")] class A { }", Source)]
+	[DataRow("#pragma warning disable ZA1\\u003102, ZA1\\u003101\nclass A { }", Source)]
+	[DataRow(
+		"#line hidden\nclass A { }",
+		ConfigurationFixture.OrdinaryPart + ConfigurationFixture.GeneratedPart
+	)]
+	[DataRow(
+		"#pragma warning disable ZA1101, ZA1102\nclass A { }",
+		ConfigurationFixture.OrdinaryPart + ConfigurationFixture.GeneratedPart
+	)]
+	[DataRow(ConfigurationFixture.GeneratedPart, ConfigurationFixture.OrdinaryPart)]
+	[DataRow(ConfigurationFixture.GeneratedPart + ConfigurationFixture.OrdinaryPart, Source)]
+	public async Task AHiddenFirstTokenLeavesTheReportToTheNextFile(string hidden, string visible)
+	{
+		ImmutableArray<Diagnostic> diagnostics = await ConfigurationFixture.ReportAsync(
+			analyzer: new UseKnownStanzaKeyAnalyzer(),
+			globalConfig: "is_global = true",
+			editorConfig: "root = true\n[*.cs]\nstanza_xyz = x\n",
+			paths: [("/A.cs", hidden), ("/B.cs", visible)]
+		);
+
+		Assert.AreEqual("/B.cs", Assert.ContainsSingle(diagnostics).Location.GetLineSpan().Path);
+	}
 
 	[TestMethod]
 	public async Task AMisspelledKeyIsReportedWithTheKnownKeyItNearlyNames()
@@ -110,25 +133,30 @@ public sealed class UseKnownStanzaKeyTests
 		foreach (Diagnostic diagnostic in result.Diagnostics)
 		{
 			Assert.AreEqual("/Test.cs", diagnostic.Location.GetLineSpan().Path);
-			Assert.AreEqual("internal", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+
+			Assert.AreEqual(
+				"internal",
+				diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)
+			);
 		}
 	}
 
 	[TestMethod]
 	public async Task AKeyOfASectionThatSkipsCSharpFilesIsNotReportedAndAGlobalKeyIs()
 	{
-		ImmutableArray<Diagnostic> diagnostics = await ReportConfiguredAsync(
+		ImmutableArray<Diagnostic> diagnostics = await ConfigurationFixture.ReportAsync(
+			analyzer: new UseKnownStanzaKeyAnalyzer(),
 			globalConfig: "is_global = true\n\nstanza_global_typo = 1\n",
 
 			editorConfig: """
-				root = true
+			root = true
 
-				[*.md]
-				stanza_markdown_typo = 1
+			[*.md]
+			stanza_markdown_typo = 1
 
-				[*.cs]
-				stanza_cs_typo = 1
-				""",
+			[*.cs]
+			stanza_cs_typo = 1
+			""",
 
 			paths: [("/Sample.cs", Source)]
 		);
@@ -141,18 +169,19 @@ public sealed class UseKnownStanzaKeyTests
 	[TestMethod]
 	public async Task AKeyIsReportedInTheFirstNonGeneratedFileItsSectionReaches()
 	{
-		ImmutableArray<Diagnostic> diagnostics = await ReportConfiguredAsync(
+		ImmutableArray<Diagnostic> diagnostics = await ConfigurationFixture.ReportAsync(
+			analyzer: new UseKnownStanzaKeyAnalyzer(),
 			globalConfig: "is_global = true",
 
 			editorConfig: """
-				root = true
+			root = true
 
-				[{A.g.cs,B.cs,C.cs}]
-				stanza_typo = 1
+			[{A.g.cs,B.cs,C.cs}]
+			stanza_typo = 1
 
-				[C.cs]
-				stanza_only_in_c = 1
-				""",
+			[C.cs]
+			stanza_only_in_c = 1
+			""",
 
 			paths: [("/C.cs", Source), ("/A.g.cs", Source), ("/B.cs", Source)]
 		);
@@ -228,7 +257,8 @@ public sealed class UseKnownStanzaKeyTests
 	[TestMethod]
 	public async Task AFileWhoseTopPragmaHidesTheReportIsPassedOverForOneThatKeepsIt()
 	{
-		ImmutableArray<Diagnostic> diagnostics = await ReportConfiguredAsync(
+		ImmutableArray<Diagnostic> diagnostics = await ConfigurationFixture.ReportAsync(
+			analyzer: new UseKnownStanzaKeyAnalyzer(),
 			globalConfig: "is_global = true",
 			editorConfig: "root = true\n\n[*.cs]\nstanza_typo = 1\n",
 
@@ -248,7 +278,8 @@ public sealed class UseKnownStanzaKeyTests
 	[TestMethod]
 	public async Task APragmaThatIsRestoredBeforeTheFirstTokenDoesNotHideTheReport()
 	{
-		ImmutableArray<Diagnostic> diagnostics = await ReportConfiguredAsync(
+		ImmutableArray<Diagnostic> diagnostics = await ConfigurationFixture.ReportAsync(
+			analyzer: new UseKnownStanzaKeyAnalyzer(),
 			globalConfig: "is_global = true",
 			editorConfig: "root = true\n\n[*.cs]\nstanza_typo = 1\n",
 
@@ -266,7 +297,8 @@ public sealed class UseKnownStanzaKeyTests
 	[TestMethod]
 	public async Task AKeyEveryFileHidesWithAPragmaIsLeftHidden()
 	{
-		ImmutableArray<Diagnostic> diagnostics = await ReportConfiguredAsync(
+		ImmutableArray<Diagnostic> diagnostics = await ConfigurationFixture.ReportAsync(
+			analyzer: new UseKnownStanzaKeyAnalyzer(),
 			globalConfig: "is_global = true",
 			editorConfig: "root = true\n\n[*.cs]\nstanza_typo = 1\n",
 
@@ -281,19 +313,18 @@ public sealed class UseKnownStanzaKeyTests
 	}
 
 	[TestMethod]
-	public async Task ABulkFormattingSeverityLeavesTheCheckAloneAndItsOwnCategoryKeyReachesIt()
+	public async Task ABulkLayoutSeverityLeavesTheCheckAloneAndItsOwnCategoryKeyReachesIt()
 	{
-		AnalyzerRunResult formatting = await ReportWithSeverityAsync(
-			"dotnet_analyzer_diagnostic.category-Formatting.severity"
+		AnalyzerRunResult layout = await ReportWithSeverityAsync(
+			"dotnet_analyzer_diagnostic.category-Stanza.Layout.severity"
 		);
 
 		AnalyzerRunResult configuration = await ReportWithSeverityAsync(
-			"dotnet_analyzer_diagnostic.category-Configuration.severity"
+			"dotnet_analyzer_diagnostic.category-Stanza.Configuration.severity"
 		);
 
-		Assert.HasCount(1, formatting.Diagnostics);
+		Assert.HasCount(1, layout.Diagnostics);
 		Assert.IsEmpty(configuration.Diagnostics);
-		Assert.AreEqual("Configuration", DiagnosticDescriptors.UseKnownStanzaKey.Category);
 	}
 
 	[TestMethod]
@@ -331,43 +362,5 @@ public sealed class UseKnownStanzaKeyTests
 			Source,
 			new RunOptions([new UseKnownStanzaKeyAnalyzer()]) { AnalyzerConfigOptions = keys }
 		);
-	}
-
-	// Parses the files as a build does, so a section that does not match the path never reaches the analyzer.
-	private static async Task<ImmutableArray<Diagnostic>> ReportConfiguredAsync(
-		string globalConfig,
-		string editorConfig,
-		(string Path, string Source)[] paths
-	)
-	{
-		var set = AnalyzerConfigSet.Create(ImmutableArray.Create(
-			AnalyzerConfig.Parse(globalConfig, "/.globalconfig"),
-			AnalyzerConfig.Parse(editorConfig, "/.editorconfig")
-		));
-
-		var compilation = CSharpCompilation.Create(
-			"Probe",
-			paths.Select(file => CSharpSyntaxTree.ParseText(file.Source, path: file.Path)),
-			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]
-		);
-
-		ConfigSetProvider provider = new(set);
-
-		return await compilation
-			.WithAnalyzers([new UseKnownStanzaKeyAnalyzer()], new AnalyzerOptions([], provider))
-			.GetAnalyzerDiagnosticsAsync();
-	}
-
-	private sealed class ConfigSetProvider(AnalyzerConfigSet set)
-		: AnalyzerConfigOptionsProvider
-	{
-		public override AnalyzerConfigOptions GlobalOptions { get; } =
-			new FixedConfigOptions(set.GlobalConfigOptions.AnalyzerOptions);
-
-		public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) =>
-			new FixedConfigOptions(set.GetOptionsForSourcePath(tree.FilePath).AnalyzerOptions);
-
-		public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) =>
-			FixedConfigOptions.Empty;
 	}
 }

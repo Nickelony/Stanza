@@ -33,5 +33,5 @@ internal static class MarkupDiagnostics
 	public const string EndDocumentationTextWithPeriodId = "ZA0911";
 	public const string MarkLanguageKeywordsId = "ZA0912";
 	public const string OrderElementsOfDocumentationCommentId = "ZA0913";
-	public const string OrderItemsOfDocumentationListId = "ZA0914";
+	public const string OrderElementsOfDocumentationListId = "ZA0914";
 }

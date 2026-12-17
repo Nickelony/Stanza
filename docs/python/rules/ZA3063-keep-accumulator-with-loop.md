@@ -61,3 +61,11 @@ def send_all(messages):
 ## JS counterpart
 
 [`keep-accumulator-with-loop`](../../js/rules/keep-accumulator-with-loop.md).
+
+## Rust counterpart
+
+[`keep-accumulator-with-loop`](../../rust/rules/keep-accumulator-with-loop.md).
+
+## Lua counterpart
+
+[`keep-accumulator-with-loop`](../../lua/rules/keep-accumulator-with-loop.md).

@@ -4,6 +4,7 @@ using Nickelony.Stanza.Markup.Configuration;
 using Nickelony.Stanza.Markup.Core;
 using Nickelony.Stanza.Markup.Core.DocComments;
 using Nickelony.Stanza.Markup.Core.Options;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Tests.Shared;
 
@@ -12,6 +13,41 @@ namespace Nickelony.Stanza.Markup.Tests;
 [TestClass]
 public sealed class MarkupConfigurationKeyTests
 {
+	[TestMethod]
+	public void NoneInAnyCaseClearsTheListsWithoutAWarningAndLeavesTheMarkupCapIndependent()
+	{
+		using TempDirectory directory = new();
+		string path = directory.Write("sample.xml", string.Empty);
+
+		_ = directory.Write(
+			".editorconfig",
+
+			MarkupFixtures.EditorConfig(
+				"""
+				[*.xml]
+				stanza_max_blank_lines = 0
+				stanza_doc_langwords = NoNe
+				stanza_doc_lowercase_words = NoNe
+				stanza_doc_weak_line_end_words = NoNe
+				stanza_markup_separated_elements = NoNe
+				"""
+			)
+		);
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices notices
+		);
+
+		MarkupOptions options = configuration.GetOptions(path, MarkupProfiles.Xml);
+
+		Assert.IsNull(options.Langwords);
+		Assert.IsNull(options.LowercaseWords);
+		Assert.IsNull(options.SeparatedElements);
+		Assert.AreEqual(1, options.MaxBlankLines);
+		Assert.IsEmpty(notices.Items);
+	}
+
 	[TestMethod]
 	public void AnInvalidValueIsReportedAsAWarning()
 	{
@@ -44,7 +80,9 @@ public sealed class MarkupConfigurationKeyTests
 	}
 
 	[TestMethod]
-	public void AProfileKeyThatNamesNoProfileIsReportedAndTheExtensionDecides()
+	[DataRow(false)]
+	[DataRow(true)]
+	public void AnInvalidProfileWarnsAndKeepsTheForcedOrExtensionProfile(bool forceXml)
 	{
 		using TempDirectory directory = new();
 		string path = directory.Write("sample.csproj", string.Empty);
@@ -59,9 +97,18 @@ public sealed class MarkupConfigurationKeyTests
 			out MarkupNotices notices
 		);
 
-		Assert.AreEqual(MarkupProfiles.MsBuild, configuration.FindProfile(path, null));
+		MarkupProfile? profile = configuration.FindProfile(
+			path,
+			forceXml ? MarkupProfiles.Xml : null
+		);
+
+		Assert.IsNotNull(profile);
+		Assert.AreEqual(forceXml ? MarkupProfiles.Xml : MarkupProfiles.MsBuild, profile);
+		Assert.AreEqual(!forceXml, configuration.GetOptions(path, profile).Policy.ContainersOnly);
 		Assert.HasCount(1, notices.Items);
-		Assert.Contains("not a profile name", notices.Items[0].Message);
+		Assert.Contains("the key is ignored", notices.Items[0].Message);
+		Assert.Contains("the profiles are xml", notices.Items[0].Message);
+		Assert.DoesNotContain("extension", notices.Items[0].Message);
 	}
 
 	[TestMethod]
@@ -81,7 +128,7 @@ public sealed class MarkupConfigurationKeyTests
 	}
 
 	[TestMethod]
-	public void TheScopeKeyOverridesTheProfileUnlessItIsForcedOrUnreadable()
+	public void AValidScopeKeyOverridesTheProfile()
 	{
 		using TempDirectory directory = new();
 		string path = directory.Write("sample.csproj", string.Empty);
@@ -98,12 +145,6 @@ public sealed class MarkupConfigurationKeyTests
 
 		Assert.IsFalse(
 			configuration.GetOptions(path, MarkupProfiles.MsBuild).Policy.ContainersOnly
-		);
-
-		Assert.IsTrue(
-			configuration
-				.GetOptions(path, MarkupProfiles.MsBuild, profileWasForced: true)
-				.Policy.ContainersOnly
 		);
 
 		_ = directory.Write(
@@ -174,7 +215,9 @@ public sealed class MarkupConfigurationKeyTests
 	public void ADirectoryCanBeDisabled()
 	{
 		using TempDirectory directory = new();
+
 		string path = directory.Write("generated/sample.xml", string.Empty);
+		string nested = directory.Write("src/generated/sample.xml", string.Empty);
 
 		_ = directory.Write(
 			".editorconfig",
@@ -186,7 +229,16 @@ public sealed class MarkupConfigurationKeyTests
 			out _
 		);
 
-		Assert.IsFalse(configuration.IsEnabled(path));
+		// As in Roslyn, `**/` takes at least one directory, so the header passes over the directory beside the .editorconfig.
+		Assert.IsTrue(configuration.IsEnabled(path));
+		Assert.IsFalse(configuration.IsEnabled(nested));
+
+		_ = directory.Write(
+			".editorconfig",
+			MarkupFixtures.EditorConfig("[generated/**]\nstanza_markup_enabled = false\n")
+		);
+
+		Assert.IsFalse(MarkupFixtures.CreateConfiguration(directory.Root, out _).IsEnabled(path));
 	}
 
 	[TestMethod]
@@ -283,6 +335,47 @@ public sealed class MarkupConfigurationKeyTests
 	}
 
 	[TestMethod]
+	public void TheLowercaseWordListIsReadAsWrittenAndAnEntryNoFirstWordCanEqualIsReported()
+	{
+		using TempDirectory directory = new();
+		string path = directory.Write("sample.xml", string.Empty);
+
+		_ = directory.Write(
+			".editorconfig",
+
+			MarkupFixtures.EditorConfig(
+				"[*.xml]\nstanza_doc_lowercase_words = npm , git,Npm, e-mail, x!\n"
+			)
+		);
+
+		MarkupConfiguration listed = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices notices
+		);
+
+		Assert.AreEqual(
+			"git,npm",
+			listed.GetOptions(path, MarkupProfiles.Xml).LowercaseWords?.ToString()
+		);
+
+		Assert.HasCount(1, notices.Items);
+		Assert.Contains("'Npm'", notices.Items[0].Message);
+
+		_ = directory.Write(
+			".editorconfig",
+			MarkupFixtures.EditorConfig("[*.xml]\nstanza_doc_lowercase_words = none\n")
+		);
+
+		MarkupConfiguration none = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices noneNotices
+		);
+
+		Assert.IsNull(none.GetOptions(path, MarkupProfiles.Xml).LowercaseWords);
+		Assert.IsEmpty(noneNotices.Items);
+	}
+
+	[TestMethod]
 	public void TheListOfSeparatedElementsIsReadAndAnEntryThatIsNoLocalNameIsReported()
 	{
 		using TempDirectory directory = new();
@@ -325,9 +418,41 @@ public sealed class MarkupConfigurationKeyTests
 	}
 
 	[TestMethod]
-	[DataRow("ui:Separator", "'ui'")]
-	[DataRow("Gap, x:Separator  # a comment", "'Gap, x'")]
-	public void APrefixedSeparatedElementIsReportedAsCutAtItsColon(string value, string read)
+	[DataRow("A\u00b7B", "A\u00b7B")]
+	[DataRow("e\u0301", "e\u0301")]
+	[DataRow("e\u0301:A\u00b7B", "e\u0301:A\u00b7B")]
+	[DataRow("ui:Separator", "ui:Separator")]
+	[DataRow("Gap, x:Separator  # a comment", "Gap,x:Separator")]
+	public void APrefixedSeparatedElementIsReadWhole(string value, string read)
+	{
+		using TempDirectory directory = new();
+		string path = directory.Write("sample.xml", string.Empty);
+
+		_ = directory.Write(
+			".editorconfig",
+			MarkupFixtures.EditorConfig($"[*.xml]\nstanza_markup_separated_elements = {value}\n")
+		);
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices notices
+		);
+
+		Assert.AreEqual(
+			read,
+			configuration.GetOptions(path, MarkupProfiles.Xml).SeparatedElements?.ToString()
+		);
+
+		Assert.IsEmpty(notices.Items);
+	}
+
+	[TestMethod]
+	[DataRow("\u0301bad:Tag")]
+	[DataRow("ui:\u00b7bad")]
+	[DataRow("ui:")]
+	[DataRow(":Separator")]
+	[DataRow("a:b:c")]
+	public void AnEntryWithAColonThatNamesNoElementIsReported(string value)
 	{
 		using TempDirectory directory = new();
 		string path = directory.Write("sample.xml", string.Empty);
@@ -345,12 +470,32 @@ public sealed class MarkupConfigurationKeyTests
 		_ = configuration.GetOptions(path, MarkupProfiles.Xml);
 
 		Assert.HasCount(1, notices.Items);
-		Assert.Contains("holds a colon", notices.Items[0].Message);
-		Assert.Contains($"only {read} is read", notices.Items[0].Message);
+		Assert.Contains($"'{value}' is not an element name", notices.Items[0].Message);
+	}
+
+	// A prefixed entry names that spelling alone, and a plain entry every prefix.
+	[TestMethod]
+	public void APrefixedEntrySeparatesOnlyTheElementWrittenWithItsPrefix()
+	{
+		const string source =
+			"<root>\n  <a />\n  <ui:Separator xmlns:ui=\"u\" />\n  <b />\n  <x:Separator xmlns:x=\"u\" />\n  <c />\n</root>\n";
+
+		MarkupOptions options = new(MarkupProfiles.Xml.Policy)
+		{
+			SeparatedElements = new MarkupNameSet(["ui:Separator"]),
+		};
+
+		string text = MarkupFormatter.Format(source, options).Text;
+
+		Assert.AreEqual(
+			"<root>\n  <a />\n\n  <ui:Separator xmlns:ui=\"u\" />\n\n  <b />\n  <x:Separator xmlns:x=\"u\" />\n  <c />\n</root>\n",
+			text
+		);
 	}
 
 	[TestMethod]
 	[DataRow("none")]
+	[DataRow(" NoNE ")]
 	[DataRow("")]
 	[DataRow(",")]
 	public void NoListOfSeparatedElementsIsReadFromNoneAnEmptyValueOrOnlySeparators(string value)
@@ -652,26 +797,6 @@ public sealed class MarkupConfigurationKeyTests
 	}
 
 	[TestMethod]
-	public void AForcedReprintRunsWhateverTheFilesSay()
-	{
-		using TempDirectory directory = new();
-		string path = directory.Write("sample.xml", string.Empty);
-
-		_ = directory.Write(
-			".editorconfig",
-			MarkupFixtures.EditorConfig("[*.xml]\nstanza_markup_doc_reprint = off\n")
-		);
-
-		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
-			directory.Root,
-			out _,
-			reprintForced: true
-		);
-
-		Assert.IsNotNull(configuration.ResolveReprintLayout(path));
-	}
-
-	[TestMethod]
 	public void AWidthOfZeroLeavesTheMemberBodiesAlone()
 	{
 		using TempDirectory directory = new();
@@ -711,7 +836,7 @@ public sealed class MarkupConfigurationKeyTests
 
 		Assert.IsNull(configuration.ResolveReprintLayout(path));
 		Assert.HasCount(1, notices.Items);
-		Assert.Contains("neither 'members' nor 'off'", string.Join("\n", notices.Items));
+		Assert.Contains("neither 'members', 'cleanup' nor 'off'", string.Join("\n", notices.Items));
 	}
 
 	[TestMethod]

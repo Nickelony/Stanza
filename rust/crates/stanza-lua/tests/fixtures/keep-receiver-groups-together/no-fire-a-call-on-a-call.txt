@@ -1,0 +1,9 @@
+=== receiver-roots ===
+db
+=== before ===
+local function save(db)
+  check()
+  db:query():run()
+
+  db:flush()
+end

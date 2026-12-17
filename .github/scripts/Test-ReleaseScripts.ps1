@@ -1,15 +1,19 @@
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
-	Checks the changelog steps of the release scripts against the fixtures beside this script.
+	Checks release scripts, package names and required test results.
 
 .DESCRIPTION
+	Checks that package and soak runs fail if a selected category is missing or a test in it skips.
 	Runs `Add-ChangelogRelease` and the line reading and writing around it, which release.ps1 defines, Assert-ChangelogReleased.ps1 and Get-ChangelogNotes.ps1.
 	Each case turns a changelog from fixtures/changelog into the changelog its `.after.txt` file holds, which Assert-ChangelogReleased.ps1 must accept.
 	Each released changelog of fixtures/changelog yields the notes its `.expected.txt` file holds, or the failure its case names.
+	Checks that Get-PackageRelease.ps1 accepts a ready package of each other language and refuses one that is not.
+	Checks that Get-ThirdPartyNotices.ps1 writes each crate and each license text once.
 	It also checks the heading patterns that release.ps1, the release workflow and those scripts share.
 	It also runs release.ps1 itself in a throwaway git repository under the temp directory.
-	It runs a first release, a changelog that already holds a correctly linked section for the version, and one with a malformed section, which must leave every file byte for byte as it was.
+	An empty or malformed release section must leave every file byte for byte as it was.
 	It changes nothing in this repository.
 	Fails with every check that did not hold, and exits non-zero.
 
@@ -131,7 +135,9 @@ function Invoke-ReleaseScript {
 	param(
 		[string] $Changelog,
 
-		[string] $Version
+		[string] $Version,
+
+		[string] $ReleaseDate = $date
 	)
 
 	$root = Join-Path $work ('repo-' + [guid]::NewGuid().ToString('N'))
@@ -144,7 +150,7 @@ function Invoke-ReleaseScript {
 	Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' | Copy-Item -Destination $scripts
 
 	$header = "; Shipped analyzer releases`n; https://example.com/help`n"
-	$rows = "### New Rules`n`nRule ID | Category | Severity | Notes`n--------|----------|----------|------`nZA0001  | Formatting | Info | Separate things.`nZA0002  | Formatting | Info | Separate more things.`n"
+	$rows = "### New Rules`n`nRule ID | Category | Severity | Notes`n--------|----------|----------|------`nZA0001  | Stanza.Layout | Info | Separate things.`nZA0002  | Stanza.Layout | Info | Separate more things.`n"
 
 	[System.IO.File]::WriteAllText((Join-Path $analyzers 'AnalyzerReleases.Shipped.md'), $header)
 	[System.IO.File]::WriteAllText((Join-Path $analyzers 'AnalyzerReleases.Unshipped.md'), "; Unshipped analyzer release`n`n$rows")
@@ -167,7 +173,7 @@ function Invoke-ReleaseScript {
 	# The failure release.ps1 reports arrives on its error stream, which Windows PowerShell 5.1 raises as an error under Stop.
 	$ErrorActionPreference = 'Continue'
 
-	$null = & $shell -NoProfile -NonInteractive -File (Join-Path $root 'dotnet/release.ps1') -Version $Version -Date $date 2>&1
+	$null = & $shell -NoProfile -NonInteractive -File (Join-Path $root 'dotnet/release.ps1') -Version $Version -Date $ReleaseDate 2>&1
 
 	$exitCode = $LASTEXITCODE
 
@@ -193,6 +199,91 @@ $work = Join-Path ([System.IO.Path]::GetTempPath()) ("stanza-release-test-" + [g
 $null = New-Item -ItemType Directory -Path $work
 
 try {
+	# A bracket in a checkout path must not turn the feed into a wildcard pattern.
+	$feed = Join-Path $work 'feed[1]'
+	$null = [System.IO.Directory]::CreateDirectory($feed)
+
+	foreach ($id in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'package-ids.txt')) {
+		if ($id.Trim()) {
+			[System.IO.File]::WriteAllText((Join-Path $feed "$($id.Trim()).1.0.0.nupkg"), '')
+		}
+	}
+
+	$feedError = $null
+
+	try {
+		& (Join-Path $PSScriptRoot 'Assert-PackageSet.ps1') -Directory $feed 6>$null
+	}
+	catch {
+		$feedError = $_.Exception.Message
+	}
+
+	Assert-Check ($null -eq $feedError) "A bracket in a package directory changes which files the check reads: $feedError"
+
+	$coverageScript = Join-Path $PSScriptRoot 'Assert-RuleCoverage.ps1'
+	$marker = Join-Path $work 'rule-coverage.txt'
+
+	$verdicts = $null, '', 'skipped because SomeTests.TimesOut did not finish', 'judged 0 runs', "judged 2 runs`nskipped", 'judged 2 runs'
+
+	foreach ($verdict in $verdicts) {
+		if ($null -ne $verdict) {
+			[System.IO.File]::WriteAllText($marker, $verdict)
+		}
+
+		$rejected = $false
+
+		try {
+			& $coverageScript -Results $work 6>$null
+		}
+		catch {
+			$rejected = $true
+		}
+
+		Assert-Check ($rejected -eq ($verdict -cne 'judged 2 runs')) "Unexpected rule coverage verdict for '$verdict'."
+	}
+
+	# Each selected category must pass even when another category filled the results file.
+	$skipScript = Join-Path $PSScriptRoot 'Assert-ExpectedSkips.ps1'
+	$trx = Join-Path $work 'run.trx'
+
+	foreach ($group in @(
+		@{ First = 'Soak'; Second = 'RuleStates'; Options = @{ Soak = $true; RuleStates = $true } }
+		@{ First = 'PackageLayout'; Second = 'PackageConsumer'; Options = @{ Packages = $true } }
+	)) {
+		$options = $group.Options
+
+		foreach ($case in @(
+			@{ First = 'Passed'; Second = 'Passed'; Rejected = $false }
+			@{ First = 'Passed'; Second = ''; Rejected = $true }
+			@{ First = ''; Second = 'Passed'; Rejected = $true }
+			@{ First = 'Inconclusive'; Second = 'Passed'; Rejected = $true }
+			@{ First = 'Passed'; Second = 'NotExecuted'; Rejected = $true }
+		)) {
+			$rows = foreach ($key in 'First', 'Second') {
+				if ($case[$key]) {
+					$category = $group[$key]
+					@"
+	<UnitTest id="$category" name="Sample"><TestMethod className="Fixture"/><TestCategoryItem TestCategory="$category"/></UnitTest>
+	<UnitTestResult testId="$category" outcome="Passed"/>
+	<UnitTestResult testId="$category" outcome="$($case[$key])"><Message>Expected skip: sample</Message></UnitTestResult>
+"@
+				}
+			}
+
+			[System.IO.File]::WriteAllText($trx, "<TestRun>$rows</TestRun>")
+			$rejected = $false
+
+			try {
+				& $skipScript -Results $work @options 6>$null
+			}
+			catch {
+				$rejected = $true
+			}
+
+			Assert-Check ($rejected -eq $case.Rejected) "Unexpected skip verdict for $($group.First) '$($case.First)' and $($group.Second) '$($case.Second)'."
+		}
+	}
+
 	foreach ($case in $cases) {
 		$name = $case.Name
 		$before = Join-Path $fixtures $case.Before
@@ -281,6 +372,13 @@ try {
 	Assert-Check ($null -ne (Get-Notes -Path $path -Version '1.2.0').Error) 'Get-ChangelogNotes.ps1 reads notes for a version the changelog lacks.'
 	Assert-Check ($null -ne (Get-Notes -Path (Join-Path $fixtures 'notes-empty.released.txt') -Version '1.1.0').Error) 'Get-ChangelogNotes.ps1 reads notes from an empty section.'
 
+	$path = Join-Path $work 'headings.md'
+	[System.IO.File]::WriteAllText($path, "## [1.1.0] - $date`n`n### Fixed`n")
+	Assert-Check ($null -ne (Get-Notes $path '1.1.0').Error) 'Get-ChangelogNotes.ps1 counts a heading as an entry.'
+
+	[System.IO.File]::AppendAllText($path, "`nA fix.`n")
+	Assert-Check ((Get-Notes $path '1.1.0').Notes -ceq "### Fixed`n`nA fix.") 'Get-ChangelogNotes.ps1 loses the heading or the paragraph.'
+
 	# The heading patterns match the version whole.
 	$headings = @(
 		@{ Pattern = (Get-ChangelogHeadingPattern -Version '1.0.0'); Line = '## [1.0.0] - 2030-01-02'; Matches = $true }
@@ -326,6 +424,17 @@ try {
 	$firstRelease = [System.IO.File]::ReadAllText((Join-Path $fixtures 'first-release.before.txt'))
 	$released = [System.IO.File]::ReadAllText((Join-Path $fixtures 'first-release.after.txt'))
 
+	foreach ($invalid in '01.2.3', '1.0.0-rc.01', '1.0.0-alpha..1', '1.0.0-.rc', '1.0.0-rc.', '1.0.2147483648') {
+		$result = Invoke-ReleaseScript -Changelog $firstRelease -Version $invalid
+		Assert-Check ($result.ExitCode -ne 0 -and $result.Unchanged) "release.ps1 accepted $invalid or changed a file."
+	}
+
+	$result = Invoke-ReleaseScript -Changelog $firstRelease -Version '1.0.0' -ReleaseDate '2026-02-30'
+	Assert-Check ($result.ExitCode -ne 0 -and $result.Unchanged) 'release.ps1 accepted a nonexistent date or changed a file.'
+
+	$result = Invoke-ReleaseScript -Changelog $firstRelease -Version '1.0.0-rc.1' -ReleaseDate '2028-02-29'
+	Assert-Check ($result.ExitCode -eq 0 -and $result.Changelog.Contains('## [1.0.0-rc.1] - 2028-02-29')) 'release.ps1 refused a prerelease on leap day.'
+
 	$result = Invoke-ReleaseScript -Changelog $firstRelease -Version '1.0.0'
 
 	Assert-Check ($result.ExitCode -eq 0) "release.ps1 fails on a first release (exit code $($result.ExitCode))."
@@ -333,17 +442,134 @@ try {
 	Assert-Check ($result.Shipped.Contains('## Release 1.0.0') -and $result.Shipped.Contains('ZA0001')) 'release.ps1 does not move the rule rows into the shipped file on a first release.'
 	Assert-Check (-not $result.Unshipped.Contains('ZA0001')) 'release.ps1 leaves the rule rows in the unshipped file on a first release.'
 
+	$dated = Join-Path $work 'dated.md'
+
+	foreach ($day in '2026-02-30', '2026-02-29', '2028-02-29') {
+		$valid = $day -eq '2028-02-29'
+		$prepared = $released.Replace($date, $day)
+		[System.IO.File]::WriteAllText($dated, $prepared)
+
+		Assert-Check (($null -eq (Test-Assertion $dated '1.0.0')) -eq $valid) "The changelog check misjudged $day."
+		Assert-Check (($null -eq (Get-Notes $dated '1.0.0').Error) -eq $valid) "The notes reader misjudged $day."
+
+		$result = Invoke-ReleaseScript -Changelog $prepared -Version '1.0.0'
+		Assert-Check (($result.ExitCode -eq 0) -eq $valid -and ($valid -or $result.Unchanged)) "release.ps1 misjudged $day or changed a file after rejecting it."
+	}
+
 	$result = Invoke-ReleaseScript -Changelog $released -Version '1.0.0'
 
 	Assert-Check ($result.ExitCode -eq 0) "release.ps1 fails on a changelog that already holds a correctly linked section (exit code $($result.ExitCode))."
 	Assert-Check ($result.Changelog -ceq $released) 'release.ps1 changes a changelog that already holds a correctly linked section.'
 	Assert-Check ($result.Shipped.Contains('## Release 1.0.0')) 'release.ps1 does not move the rule rows when the changelog section already exists.'
 
+	$empty = [System.IO.File]::ReadAllText((Join-Path $fixtures 'notes-empty.released.txt'))
+	$cases = [ordered]@{
+		'existing' = $empty
+		'existing with headings' = $empty.Replace('## [1.0.0]', "### Added`n`n### Fixed`n`n## [1.0.0]")
+		'new with a heading' = "# Changelog`n`n## [Unreleased]`n`n### Fixed`n`n[Unreleased]: https://github.com/example/project/commits/main`n"
+		'new' = "# Changelog`n`n## [Unreleased]`n`n[Unreleased]: https://github.com/example/project/commits/main`n"
+	}
+
+	foreach ($name in $cases.Keys) {
+		$result = Invoke-ReleaseScript -Changelog $cases[$name] -Version '1.1.0'
+
+		Assert-Check ($result.ExitCode -ne 0) "release.ps1 accepts an empty $name release section."
+		Assert-Check $result.Unchanged "release.ps1 changes files for an empty $name release section."
+	}
+
 	$malformed = $released -replace '(?m)^\[Unreleased\]:.*\r?\n', ''
 	$result = Invoke-ReleaseScript -Changelog $malformed -Version '1.0.0'
 
 	Assert-Check ($result.ExitCode -ne 0) 'release.ps1 succeeds on a changelog whose existing section lacks the [Unreleased] link.'
 	Assert-Check $result.Unchanged 'release.ps1 writes files although the existing changelog section is not ready for the release.'
+
+	# The packages of the other languages: a copy of the files each tag reads, made ready for its release.
+	$packageScript = Join-Path $PSScriptRoot 'Get-PackageRelease.ps1'
+	$source = Join-Path $PSScriptRoot '../..'
+	$copy = Join-Path $work 'packages'
+
+	$packages = [ordered]@{
+		js = @('js/CHANGELOG.md', 'js/eslint-plugin/package.json', 'js/stylelint-config/package.json')
+		py = @('py/CHANGELOG.md', 'py/src/nickelony_stanza/__init__.py', 'py/pyproject.toml')
+		rust = @('rust/crates/stanza-rust/CHANGELOG.md', 'rust/crates/stanza-rust/Cargo.toml')
+		lua = @('rust/crates/stanza-lua/CHANGELOG.md', 'rust/crates/stanza-lua/Cargo.toml')
+	}
+
+	function Get-PackageRelease([string] $Tag) {
+		try {
+			return [pscustomobject]@{ Release = (& $packageScript -Tag $Tag -Root $copy); Error = $null }
+		}
+		catch {
+			return [pscustomobject]@{ Release = $null; Error = $_.Exception.Message }
+		}
+	}
+
+	foreach ($product in $packages.Keys) {
+		foreach ($file in $packages[$product]) {
+			$target = Join-Path $copy $file
+			$null = New-Item -ItemType Directory -Force -Path (Split-Path $target)
+
+			$text = [System.IO.File]::ReadAllText((Join-Path $source $file)) -replace '"version": "[^"]+"', '"version": "2.0.0-rc.1"' -replace '(?m)^version = "[^"]+"', 'version = "2.0.0-rc.1"' -replace '__version__ = "[^"]+"', '__version__ = "2.0.0rc1"'
+
+			if ($file -like '*CHANGELOG.md') {
+				$text = "# Changelog`n`n## [Unreleased]`n`n## [2.0.0-rc.1] - $date`n`n- A note.`n`n[Unreleased]: https://github.com/example/project/compare/$product-v2.0.0-rc.1...HEAD`n[2.0.0-rc.1]: https://github.com/example/project/releases/tag/$product-v2.0.0-rc.1`n"
+			}
+
+			[System.IO.File]::WriteAllText($target, $text)
+		}
+
+		# The markers stay in the files of this repository until the owner releases a package.
+		foreach ($file in $packages[$product] | Where-Object { $_ -match 'package\.json$|pyproject\.toml$' }) {
+			$target = Join-Path $copy $file
+			$text = [System.IO.File]::ReadAllText($target)
+			$open = $text -replace '(?m)^\t"private": true,\r?\n', '' -replace '(?m)^.*Private :: Do Not Upload.*\r?\n', ''
+			$marked = if ($file -like '*.json') { $open -replace '(?m)^(\t"version": "[^"]+",)', "`$1`n`t`"private`": true," } else { $open + "`n# Private :: Do Not Upload`n" }
+
+			[System.IO.File]::WriteAllText($target, $marked)
+			Assert-Check ((Get-PackageRelease "$product-v2.0.0-rc.1").Error -like '*keeps the package off its registry*') "Get-PackageRelease.ps1 accepts $file with its marker."
+			[System.IO.File]::WriteAllText($target, $open)
+		}
+
+		$result = Get-PackageRelease "$product-v2.0.0-rc.1"
+		Assert-Check ($null -eq $result.Error) "Get-PackageRelease.ps1 refuses a ready $product release: $($result.Error)"
+		Assert-Check ($result.Release.Product -eq $product -and $result.Release.Version -eq '2.0.0-rc.1' -and $result.Release.Notes -eq '- A note.') "Get-PackageRelease.ps1 misreads the $product release."
+		Assert-Check ((Get-PackageRelease "$product-v2.0.0").Error -like '*needs*') "Get-PackageRelease.ps1 accepts a $product tag that the package does not carry."
+
+		# The links must name the tag of this product, not the tag of the C# packages.
+		$changelog = Join-Path $copy $packages[$product][0]
+		[System.IO.File]::WriteAllText($changelog, [System.IO.File]::ReadAllText($changelog).Replace("$product-v2", 'v2'))
+		Assert-Check ((Get-PackageRelease "$product-v2.0.0-rc.1").Error -like '*not ready*') "Get-PackageRelease.ps1 accepts a $product changelog that links the C# tag."
+	}
+
+	# The notices of a Rust program: two crates share a text, one has none of its own, and one is in the tree twice.
+	$noticeScript = Join-Path $PSScriptRoot 'Get-ThirdPartyNotices.ps1'
+	$registry = Join-Path $work 'registry'
+
+	$metadata = foreach ($crate in 'one', 'two', 'bare', 'stanza-core') {
+		$directory = Join-Path $registry $crate
+		$null = New-Item -ItemType Directory -Force -Path $directory
+		[pscustomobject]@{ name = $crate; version = '1.0.0'; manifest_path = (Join-Path $directory 'Cargo.toml') }
+	}
+
+	[System.IO.File]::WriteAllText((Join-Path $registry 'one/LICENSE-MIT'), "Shared  text`r`nline two`r`n")
+	[System.IO.File]::WriteAllText((Join-Path $registry 'two/LICENSE'), "Shared text`nline two`n")
+	[System.IO.File]::WriteAllText((Join-Path $registry 'two/NOTICE'), 'Only two.')
+
+	$tree = 'stanza-core v1.0.0 (/repo) | MIT | r', 'two v1.0.0 | MIT | https://two', 'one v1.0.0 (proc-macro) | MIT | https://one', 'bare v1.0.0 | MPL-2.0 | https://bare', 'two v1.0.0 | MIT | https://two (*)'
+	$notices = & $noticeScript -Crate $tree -Package $metadata -Program 'stanza-lua'
+
+	Assert-Check ($notices.Contains("bare v1.0.0 | MPL-2.0 | https://bare`none v1.0.0 | MIT | https://one`ntwo v1.0.0 | MIT | https://two`n")) 'Get-ThirdPartyNotices.ps1 misreads the crates.'
+	Assert-Check ($notices.Contains("one 1.0.0 (LICENSE-MIT)`ntwo 1.0.0 (LICENSE)`n")) 'Get-ThirdPartyNotices.ps1 does not name both crates above a text they share.'
+	Assert-Check (([regex]::Matches($notices, 'line two')).Count -eq 1) 'Get-ThirdPartyNotices.ps1 repeats a text.'
+	Assert-Check ($notices.Contains('Only two.')) 'Get-ThirdPartyNotices.ps1 leaves out a NOTICE file.'
+	Assert-Check ($notices -match 'carry no license file[^\n]*: bare 1\.0\.0\.') 'Get-ThirdPartyNotices.ps1 does not name a crate without a license file.'
+
+	$unknown = try { & $noticeScript -Crate 'three v1.0.0 | MIT | r' -Package $metadata -Program 'stanza-lua'; $null } catch { $_.Exception.Message }
+	Assert-Check ($unknown -like '*three 1.0.0*') 'Get-ThirdPartyNotices.ps1 accepts a crate that cargo metadata does not name.'
+
+	foreach ($tag in 'v2.0.0', 'go-v2.0.0', 'js-2.0.0', 'JS-v2.0.0', 'js', 'py-v2.0.0-dev.1') {
+		Assert-Check ($null -ne (Get-PackageRelease $tag).Error) "Get-PackageRelease.ps1 accepts the tag '$tag'."
+	}
 }
 finally {
 	Remove-Item -LiteralPath $work -Recurse -Force

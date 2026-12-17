@@ -1,6 +1,6 @@
 # ZA0404 - Remove directive block padding
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank lines directly inside the markers of a region, a conditional block or a suppression block whose padding key says `tight`,
 below the opening marker and above the closing one.
 

@@ -43,7 +43,47 @@ internal static partial class DocWalk
 				return null;
 		}
 
-		return reader.Finish();
+		DocContent? content = reader.Finish();
+
+		if (
+			content is { IsProseOnly: true }
+			&& DocElementNames.IsParagraphMarker(element.Name)
+			&& !CanWriteParagraphs(element.OpenTag, content.Paragraphs)
+		)
+		{
+			return null;
+		}
+
+		return content;
+	}
+
+	/// <summary>Whether a marker can take the first paragraph's place and leave the rest beside it.</summary>
+	private static bool CanWriteParagraphs(string openTag, IReadOnlyList<DocParagraph> paragraphs)
+	{
+		// The outer tag replaces the first nested one, so only a bare marker may disappear.
+		if (paragraphs[0].OpenTag is not (null or "<para>"))
+			return false;
+
+		if (paragraphs.Count == 1)
+			return true;
+
+		// The tags have collapsed whitespace. A new sibling would lose the language, base or default namespace.
+		if (openTag.Contains(" xml:") || openTag.Contains(" xmlns=") || openTag.Contains(" xmlns "))
+			return false;
+
+		// Plain text needs no prefix, but a tag moved out of scope could bind to another namespace or none.
+		if (openTag.Contains(" xmlns:"))
+		{
+			for (int index = 1; index < paragraphs.Count; index++)
+			{
+				DocParagraph paragraph = paragraphs[index];
+
+				if (paragraph.OpenTag is not null || paragraph.Atoms.Exists(static atom => atom.Text.IndexOf('<') >= 0))
+					return false;
+			}
+		}
+
+		return true;
 	}
 
 	private static bool TryAddTextLines(List<string> lines, IReadOnlyList<DocAtom> atoms, DocLayoutOptions layout, int depth)
@@ -83,7 +123,7 @@ internal static partial class DocWalk
 	/// <summary>
 	/// An element that holds nothing, a self-closing tag or an open tag and its end tag, stands as the author wrote it.
 	/// </summary>
-	private static bool IsContentless(DocElement element)
+	public static bool IsContentless(DocElement element)
 	{
 		if (element.IsEmpty)
 			return true;

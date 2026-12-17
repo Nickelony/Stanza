@@ -63,3 +63,11 @@ async function readCustomer(service, id) {
 ## Python counterpart
 
 [ZA3058 - keep-guard-with-binding](../../python/rules/ZA3058-keep-guard-with-binding.md).
+
+## Rust counterpart
+
+[`keep-guard-with-binding`](../../rust/rules/keep-guard-with-binding.md).
+
+## Lua counterpart
+
+[`keep-guard-with-binding`](../../lua/rules/keep-guard-with-binding.md).

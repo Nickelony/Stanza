@@ -1,8 +1,7 @@
 # Documentation
 
 This page lists the guides of each Stanza product, each with a line on what it is for.
-The [configurator](https://nickelony.github.io/Stanza/) shows each rule and option with its examples,
-and a diagnostic's help link opens its rule there.
+The [configurator](https://nickelony.github.io/Stanza/) shows each rule and option with its examples.
 
 The guides, rule pages and option pages of each product are in a directory of their own here.
 A page for a contributor, such as a rule map or an architecture, stays beside the code it describes.
@@ -32,7 +31,7 @@ Each markup rule has a page under [`markup/rules`](markup/rules).
 - [Markup configuration](markup/Markup-configuration.md) lists the keys the tool reads from `.editorconfig`.
 - [Markup command reference](markup/Markup-command-reference.md) lists the commands and the options of the tool.
 - [Markup encoding](markup/Markup-encoding.md) says which encoding the tool reads a file in and writes it back in.
-- [Markup globs](markup/Markup-globs.md) describes the one glob dialect of the command line and of `.editorconfig`.
+- [Markup globs](markup/Markup-globs.md) describes the glob dialect of the command line; an `.editorconfig` header is read as Roslyn reads it.
 
 ## Format
 
@@ -75,3 +74,14 @@ whose pages are under [`python/rules`](python/rules).
 - [Relationship rationale](../py/docs/Relationship-rationale.md) gives the layouts the relationship rules leave out, and why.
 - [Quirks](../py/docs/Quirks.md) lists the places where a blank line or a parameter name would change a meaning.
 - [Architecture](../py/docs/Architecture.md) says why the tool reads a file once and gives each gap and call to one rule.
+
+## Rust Stanza and Lua Stanza
+
+Stanza for Rust and Stanza for Lua are tools of their own, with rule pages under [`rust/rules`](rust/rules) and [`lua/rules`](lua/rules).
+
+- [Rust configuration](rust/Configuration.md) and [Lua configuration](lua/Configuration.md) list the keys, levels and silencing comments of `[rust]` and `[lua]`.
+- [Rust in the editor and CI](rust/Editor-and-CI.md) and [Lua in the editor and CI](lua/Editor-and-CI.md)
+  show how to run the tools from an editor, a pre-commit hook and GitHub Actions.
+- [Working with rustfmt](rust/Working-with-rustfmt.md) and [Working with StyLua](lua/Working-with-StyLua.md) say how the `format` command runs the formatter and which files the rules leave out.
+- [Rule map](../rust/docs/Rule-map.md) says which C# rules the Rust and Lua tools mirror, at which level, and what differs.
+- [Architecture](../rust/docs/Architecture.md) says how the tools read a file into containers, units and gaps and give each gap to one rule, for a contributor.

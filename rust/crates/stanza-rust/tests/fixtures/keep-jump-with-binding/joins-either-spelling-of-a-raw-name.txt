@@ -1,0 +1,22 @@
+=== before ===
+fn first() -> Answer {
+    let r#answer = read();
+
+    return answer;
+}
+
+fn second() -> Answer {
+    let answer = read();
+
+    return r#answer;
+}
+=== after ===
+fn first() -> Answer {
+    let r#answer = read();
+    return answer;
+}
+
+fn second() -> Answer {
+    let answer = read();
+    return r#answer;
+}

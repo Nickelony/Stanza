@@ -1,0 +1,12 @@
+=== before ===
+local a = 1
+log("a")
+log("b")
+other()
+=== after ===
+local a = 1
+
+log("a")
+log("b")
+
+other()

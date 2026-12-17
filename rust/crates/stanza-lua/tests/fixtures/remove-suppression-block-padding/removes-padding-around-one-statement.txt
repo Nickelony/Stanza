@@ -1,0 +1,11 @@
+=== before ===
+-- stylua: ignore start
+
+local a   = 1
+
+
+-- stylua: ignore end
+=== after ===
+-- stylua: ignore start
+local a   = 1
+-- stylua: ignore end

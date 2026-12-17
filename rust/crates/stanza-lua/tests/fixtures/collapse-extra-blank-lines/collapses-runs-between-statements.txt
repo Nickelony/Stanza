@@ -1,0 +1,20 @@
+=== before ===
+local a = 1
+
+
+local b = 2
+
+
+
+-- The sum.
+
+
+print(a + b)
+=== after ===
+local a = 1
+
+local b = 2
+
+-- The sum.
+
+print(a + b)

@@ -1,0 +1,15 @@
+=== before ===
+fn main() {
+    run(
+        first,
+
+        Point {
+            x: 1,
+        },
+    );
+    let list = vec![
+        1,
+
+        2,
+    ];
+}

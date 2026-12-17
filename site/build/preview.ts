@@ -14,6 +14,8 @@ export const previewImages: Record<LanguageId, { source: string; name: string }>
 	markup: { source: 'Stanza-Mu.png', name: 'stanza-markup.png' },
 	js: { source: 'Stanza-JS.png', name: 'stanza-js.png' },
 	python: { source: 'Stanza-Py.png', name: 'stanza-py.png' },
+	rust: { source: 'Stanza-Rs.png', name: 'stanza-rust.png' },
+	lua: { source: 'Stanza-Lua.png', name: 'stanza-lua.png' },
 };
 
 /** Publishes the logo of each product as the image of a link preview, which the tags of its page name. */

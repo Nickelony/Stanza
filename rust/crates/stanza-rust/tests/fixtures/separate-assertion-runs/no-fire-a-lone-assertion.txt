@@ -1,0 +1,7 @@
+=== before ===
+#[test]
+fn adds() {
+    let sum = add(1, 2);
+    assert_eq!(sum, 3);
+    log(sum);
+}

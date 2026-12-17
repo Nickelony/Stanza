@@ -1,0 +1,8 @@
+=== before ===
+fn close(order: &mut Order) {
+    validate(order);
+
+    let done = order.close();
+
+    return;
+}

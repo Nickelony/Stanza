@@ -1,0 +1,9 @@
+=== before ===
+fn sum(start: u32, items: &[u32]) -> u32 {
+    let mut total = start;
+
+    for item in items {
+        total += item;
+    }
+    total
+}

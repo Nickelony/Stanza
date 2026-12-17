@@ -63,13 +63,16 @@ function readGeometry(container: Container, environment: Environment, references
 		return { stanzas, guardBindings, assertionBindings };
 	}
 
-	const checks = container.units.map((unit) => (unit.isShebang ? undefined : readCheck(unit, environment)));
+	const checks = container.units.map((unit) => (unit.isShebang || unit.isHeader ? undefined : readCheck(unit, environment)));
 
 	const assertions = container.units.map((unit, index) => {
 		const call = readStatementCall(unit.node);
 
 		return (
-			!unit.isMultiLine && !unit.isShebang && (checks[index] === 'assertion' || (typeof call === 'object' && isAssertion(unit.node, environment)))
+			!unit.isMultiLine &&
+			!unit.isShebang &&
+			!unit.isHeader &&
+			(checks[index] === 'assertion' || (typeof call === 'object' && isAssertion(unit.node, environment)))
 		);
 	});
 
@@ -102,6 +105,7 @@ function readGeometry(container: Container, environment: Environment, references
 		const reads = new Set<object | string>();
 
 		let onlyAssertions = true;
+		let lastLeadingAssertion: number | undefined;
 
 		do {
 			const unit = container.units[index] as Unit;
@@ -112,6 +116,11 @@ function readGeometry(container: Container, environment: Environment, references
 			}
 
 			onlyAssertions &&= checks[index] === 'assertion';
+
+			if (onlyAssertions) {
+				lastLeadingAssertion = index;
+			}
+
 			index += 1;
 		} while (checks[index] !== undefined && container.gaps[index - 1]?.hasComment === false);
 
@@ -120,7 +129,7 @@ function readGeometry(container: Container, environment: Environment, references
 
 		while (start > 0 && container.gaps[start - 1]?.hasComment === false) {
 			const above = container.units[start - 1] as Unit;
-			const bindings = above.isShebang ? new Set<object | string>() : references.boundOf(above.node);
+			const bindings = above.isShebang || above.isHeader ? new Set<object | string>() : references.boundOf(above.node);
 
 			if (bindings.size === 0 || ![...bindings].some((binding) => reads.has(binding))) {
 				break;
@@ -131,9 +140,9 @@ function readGeometry(container: Container, environment: Environment, references
 
 		stanzas.push({ start, firstCheck: first, lastCheck: last, onlyAssertions });
 
-		// The keeper of the bindings follows the first check: a narrowing assertion, or an `if` guard; a guard call has none.
+		// A helper call after the leading assertions keeps them in the assert phase, but an `if` does not.
 		const firstNode = (container.units[first] as Unit).node;
-		const isAsserted = onlyAssertions || isEligibleAssertion(container, first, environment);
+		const isAsserted = onlyAssertions || isEligibleAssertion(container, lastLeadingAssertion ?? first, environment);
 		const bindings = isAsserted ? assertionBindings : firstNode.type === 'IfStatement' ? guardBindings : undefined;
 
 		for (let gap = start; gap < first; gap += 1) {
@@ -186,6 +195,10 @@ export function readCheckedEdges(container: Container, context: ClaimContext): R
 	const leading = countLeadingGuards(container, context.environment.guardRoots);
 
 	for (const stanza of readCheckedStanzas(container, context.environment, context.valueReferences)) {
+		if (stanza.onlyAssertions) {
+			continue;
+		}
+
 		if (stanza.start > 0 && container.gaps[stanza.start - 1]?.hasComment === false) {
 			edges.add(stanza.start - 1);
 		}
@@ -193,7 +206,7 @@ export function readCheckedEdges(container: Container, context: ClaimContext): R
 		const next = container.units[stanza.lastCheck + 1];
 		const openingOwner = container.kind === 'block' && context.isEnabled('separate-guard-clauses') && stanza.lastCheck + 1 === leading;
 
-		if (!stanza.onlyAssertions && next !== undefined && !openingOwner) {
+		if (next !== undefined && !openingOwner) {
 			edges.add(stanza.lastCheck);
 
 			if (isJump(next.node) && context.isEnabled('separate-jump-statements')) {
@@ -206,6 +219,7 @@ export function readCheckedEdges(container: Container, context: ClaimContext): R
 
 	const jumpAsks = readAskingJumps(
 		container,
+		context,
 
 		(index) =>
 			!jumpEdges.has(index) &&
@@ -217,6 +231,19 @@ export function readCheckedEdges(container: Container, context: ClaimContext): R
 	for (const index of jumpEdges) {
 		if (jumpAsks[index + 1] === true) {
 			edges.delete(index);
+		}
+	}
+
+	return edges;
+}
+
+/** A chain with no guard takes only the gap above its first binding or assertion. */
+export function readAssertionEdges(container: Container, context: ClaimContext): ReadonlySet<number> {
+	const edges = new Set<number>();
+
+	for (const stanza of readCheckedStanzas(container, context.environment, context.valueReferences)) {
+		if (stanza.onlyAssertions && stanza.start > 0 && container.gaps[stanza.start - 1]?.hasComment === false) {
+			edges.add(stanza.start - 1);
 		}
 	}
 

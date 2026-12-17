@@ -45,25 +45,28 @@ string name = "";
   Where `ZA0003` is on, declarations of two types are two runs, and the blank line between them stays.
   Where it is off, they are one run of declarations while `ZA0002` is on.
 - Where [`stanza_assignment_targets`](../options/stanza_assignment_targets.md) is `split`, the assignments it sets apart are two runs.
-- Where [`stanza_declaration_shapes`](../options/stanza_declaration_shapes.md) is `split`, a deconstruction and an ordinary declaration are two runs.
-- Where [`stanza_declaration_typing`](../options/stanza_declaration_typing.md) is `merge`, a declaration that writes `var` and one that writes a type are one run.
+- Where [`stanza_declaration_shapes`](../options/stanza_declaration_shapes.md) is `split`,
+  this rule leaves a blank line between a deconstruction and an ordinary declaration as written.
+  [`ZA0052`](ZA0052-Gather-a-run-of-loose-statements.md) can still remove it when it gathers a [loose run](../../Terms.md).
+- Where [`stanza_declaration_typing`](../options/stanza_declaration_typing.md) is `merge` and `ZA0003` is off,
+  a declaration that writes `var` and one that writes a type are one run.
 - Where [`stanza_local_function_modifiers`](../options/stanza_local_function_modifiers.md) is `split`, a `static` local function and a non-`static` one are two runs.
 - Where [`stanza_receiver_roots`](../options/stanza_receiver_roots.md) selects the receivers of calls, the calls on one receiver are one run, whatever methods they call,
-  while `ZA0004`, `ZA0010` or `ZA0064` is on.
+  while `ZA0004`, `ZA0010` or `ZA0064` is on at each call.
 - The rule removes a blank line only from a gap between two single-line statements that holds nothing else.
   A comment, a trailing comment, a directive or a multi-line statement ends the run, so the blank line that
-  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md) or [`ZA0001`](ZA0001-Separate-multi-line-constructs.md) asks for stays.
+  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md), [`ZA0015`](ZA0015-Separate-a-documented-sibling.md) or [`ZA0001`](ZA0001-Separate-multi-line-constructs.md) asks for stays.
 - Joining a run can regroup its statements, and the grouping rules then ask for a blank line elsewhere.
   In the first example, which has `ZA0003` on, the three declarations become a run of one type, and `ZA0003` asks for a blank line below it.
 - The fix writes that blank line in the same change, so every fix order and a Fix All write one text.
-- The rule reports a run only when joining it removes more blank lines than it writes beyond those other rules already ask for.
-  The last example is a [move](../../Terms.md) the rule [declines](../../Terms.md),
-  because joining it would only move the blank line below the height.
+- The rule joins a run of calls on a selected receiver even when the join only [moves](../../Terms.md) a blank line.
+- For other runs, the rule must remove more blank lines than it writes beyond those other rules already ask for.
+  It [declines](../../Terms.md) the last example because joining the declarations would only move the blank line below the height.
 - A blank line between two [sections](../../Terms.md) of a run stays as written, as the two-sections example shows.
 - The fix writes only the blank lines that stay asked for once the others are written.
   It tries each blank line asked for only once another is written, eight at most, and the grouping rules write the rest.
 - The fix of any gap removes the blank lines of its whole run and writes the blank lines that the runs of the container ask for.
-- A grouping rule, or another rule that sets statements apart such as `ZA0011`, leaves a blank line to this rule
+- A grouping rule, or another rule that sets statements apart such as `ZA0012`, leaves a blank line to this rule
   while the fix writes it or joins a statement of the run that asks for it.
 - A gap that another rule asks for is not inside a run, such as the one below the base call that [`ZA0014`](ZA0014-Separate-the-base-call.md) asks for.
 - A container of two statements belongs to [`ZA0054`](ZA0054-Keep-the-two-units-of-a-container-together.md) where that rule is on.

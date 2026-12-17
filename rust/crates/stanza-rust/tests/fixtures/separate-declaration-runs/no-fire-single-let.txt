@@ -1,0 +1,6 @@
+=== before ===
+fn main() {
+    start();
+    let a = 1;
+    finish(a);
+}

@@ -1,6 +1,6 @@
 # ZA0017 - Separate member groups
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Adds a blank line between a [run](../../Terms.md) of two or more neighboring members of the same kind and the members beside it.
 
 ```csharp

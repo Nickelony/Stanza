@@ -13,6 +13,8 @@ const grammars: Record<LanguageId, readonly string[]> = {
 	markup: ['xml', 'ini'],
 	js: ['ts', 'js', 'css'],
 	python: ['python'],
+	rust: ['rust'],
+	lua: ['lua'],
 };
 
 /**

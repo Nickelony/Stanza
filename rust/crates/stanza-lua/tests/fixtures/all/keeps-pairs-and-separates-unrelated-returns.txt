@@ -1,0 +1,47 @@
+=== return-gaps ===
+unrelated
+=== before ===
+local function pair()
+  audit()
+  return result
+end
+
+local function larger()
+  start()
+
+  audit()
+  return result
+end
+
+local function gather()
+  one()
+
+  two()
+
+  three()
+
+  audit()
+  return result
+end
+=== after ===
+local function pair()
+  audit()
+  return result
+end
+
+local function larger()
+  start()
+
+  audit()
+
+  return result
+end
+
+local function gather()
+  one()
+  two()
+  three()
+  audit()
+
+  return result
+end

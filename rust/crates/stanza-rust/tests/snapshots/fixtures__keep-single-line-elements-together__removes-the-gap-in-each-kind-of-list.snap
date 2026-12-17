@@ -1,0 +1,8 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: keep-single-line-elements-together (DeleteLines { lines: 2..3 })
+line 8: keep-single-line-elements-together (DeleteLines { lines: 7..8 })
+line 13: keep-single-line-elements-together (DeleteLines { lines: 12..13 })
+line 23: keep-single-line-elements-together (DeleteLines { lines: 22..23 })

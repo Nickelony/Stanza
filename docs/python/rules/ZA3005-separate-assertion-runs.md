@@ -1,6 +1,6 @@
 # ZA3005 - separate-assertion-runs
 
-**Level: moderate.**
+**Level: stanza.**
 Separates a run of two or more neighboring assertions from the statements beside it,
 so the arrange, act and assert steps of a test read as three stanzas.
 
@@ -45,3 +45,11 @@ whose option is [`stanza_assertion_roots`](../../csharp/options/stanza_assertion
 ## JS counterpart
 
 [`separate-assertion-runs`](../../js/rules/separate-assertion-runs.md).
+
+## Rust counterpart
+
+[`separate-assertion-runs`](../../rust/rules/separate-assertion-runs.md).
+
+## Lua counterpart
+
+[`separate-assertion-runs`](../../lua/rules/separate-assertion-runs.md).

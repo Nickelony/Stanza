@@ -1,7 +1,6 @@
-using System.Collections.Immutable;
+using System.Collections.Generic;
 using System.IO;
 using Nickelony.Stanza.Markup.Core;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 
 namespace Nickelony.Stanza.Markup.Cli;
@@ -30,7 +29,7 @@ internal abstract class MarkupReporter(TextWriter output, TextWriter error)
 		);
 	}
 
-	public abstract void ReportChanged(string displayPath, ImmutableArray<MarkupEdit> edits, bool write);
+	public abstract void ReportChanged(MarkupFileResult result, IReadOnlyDictionary<string, string> values, bool write);
 
 	/// <summary>Writes a note, a warning or an error the run goes on from.</summary>
 	public abstract void ReportNotice(MarkupNotice notice);

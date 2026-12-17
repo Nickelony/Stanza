@@ -1,0 +1,10 @@
+=== before ===
+--#region Opened
+local a = 1
+local t = {
+  --#region Fields
+  x = 1,
+  --#endregion
+}
+-- region is a word here
+local b = 2

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 
 namespace Nickelony.Stanza.Analyzers.MarkupLiterals;
 
-/// <summary>Maps each line of a markup literal's value to its line in the file, read once per literal.</summary>
+/// <summary>
+/// Maps each line of a markup literal's value to its line in the file, read once for each report pass.
+/// </summary>
 internal sealed class MarkupValueLines
 {
 	private readonly string _text;

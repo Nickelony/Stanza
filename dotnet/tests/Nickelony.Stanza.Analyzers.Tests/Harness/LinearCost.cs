@@ -46,7 +46,8 @@ internal static class LinearCost
 		int units,
 		IReadOnlyDictionary<string, ReportDiagnostic> rules,
 		Func<ContainerContext, int> query,
-		IReadOnlyDictionary<string, string>? options = null
+		IReadOnlyDictionary<string, string>? options = null,
+		Action<ContainerContext>? prepare = null
 	)
 	{
 		// A query that reads the whole container once per unit, where a cache reads it once,
@@ -56,7 +57,8 @@ internal static class LinearCost
 			source: buildSource(units),
 			rules,
 			query,
-			options
+			options,
+			prepare
 		);
 
 		(long largeBytes, int largeCount) = await MeasureQueryAsync(
@@ -64,7 +66,8 @@ internal static class LinearCost
 			source: buildSource(units * 4),
 			rules,
 			query,
-			options
+			options,
+			prepare
 		);
 
 		Assert.IsGreaterThan(0L, smallBytes);
@@ -93,18 +96,33 @@ internal static class LinearCost
 	}
 
 	/// <summary>Asserts that four times the units allocate under six times the bytes.</summary>
-	public static async Task AssertAnalysisLinearAsync(Func<int, string> buildSource, int units, RunOptions options, string message)
+	public static async Task AssertAnalysisLinearAsync(
+		Func<int, string> buildSource,
+		int units,
+		RunOptions options,
+		string message
+	)
 	{
 		// The analyzers run on threads of their own, so the bytes the whole process allocates stand for them,
 		// and a caller carries [DoNotParallelize], so no other test allocates during the run.
 		long small = await MeasureAnalysisAsync(buildSource(units), options);
 		long large = await MeasureAnalysisAsync(buildSource(units * 4), options);
 
-		Assert.IsLessThan(small * AllowedGrowth, large, $"{message}: {small:N0} bytes grew to {large:N0}.");
+		Assert.IsLessThan(
+			small * AllowedGrowth,
+			large,
+			$"{message}: {small:N0} bytes grew to {large:N0}."
+		);
 	}
 
 	/// <summary>Asserts that a run allocates under a multiple of its baseline.</summary>
-	public static async Task AssertAnalysisCostWithinAsync(string source, RunOptions baseline, RunOptions measured, int factor, string message)
+	public static async Task AssertAnalysisCostWithinAsync(
+		string source,
+		RunOptions baseline,
+		RunOptions measured,
+		int factor,
+		string message
+	)
 	{
 		// A cost that grows with the rules on, and not with the source, passes a test of growth, so the rules are measured against a baseline.
 		long cheap = await MeasureAnalysisAsync(source, baseline);
@@ -135,7 +153,8 @@ internal static class LinearCost
 		string source,
 		IReadOnlyDictionary<string, ReportDiagnostic> rules,
 		Func<ContainerContext, int> query,
-		IReadOnlyDictionary<string, string>? options
+		IReadOnlyDictionary<string, string>? options,
+		Action<ContainerContext>? prepare
 	)
 	{
 		ConcurrentBag<(int Units, long Bytes, int Count)> measures = [];
@@ -145,6 +164,7 @@ internal static class LinearCost
 
 			container =>
 			{
+				prepare?.Invoke(container);
 				long before = GC.GetAllocatedBytesForCurrentThread();
 
 				int count = query(container);

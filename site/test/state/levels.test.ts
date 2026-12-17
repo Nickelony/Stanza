@@ -29,12 +29,12 @@ describe('the level table', () => {
 	it('reads a level and a CSharpier mark for each rule, past the comments and blank lines', () => {
 		const rows = parseLevels(
 			file,
-			['# A note.', '', 'ZA0001 moderate', 'ZA0016 strong   csharpier-off', 'ZA0142\topt-in csharpier-on', 'ZA0055 opt-in', ''].join('\r\n'),
+			['# A note.', '', 'ZA0001 recommended', 'ZA0016 stanza   csharpier-off', 'ZA0142\topt-in csharpier-on', 'ZA0055 opt-in', ''].join('\r\n'),
 		);
 
 		expect([...rows]).toEqual([
-			['ZA0001', { level: 'moderate', csharpier: null }],
-			['ZA0016', { level: 'strong', csharpier: 'off' }],
+			['ZA0001', { level: 'recommended', csharpier: null }],
+			['ZA0016', { level: 'stanza', csharpier: 'off' }],
 			['ZA0142', { level: 'opt-in', csharpier: 'on' }],
 			['ZA0055', { level: 'opt-in', csharpier: null }],
 		]);
@@ -43,8 +43,8 @@ describe('the level table', () => {
 	it.each([
 		['a row of the wrong shape', 'ZA0001', /line 1: "ZA0001" is not/],
 		['a level that does not exist', 'ZA0001 huge', /the level "huge" of ZA0001 is none of/],
-		['a mark that does not exist', 'ZA0001 strong csharpier-maybe', /is not "<ID> <level>/],
-		['a rule listed twice', 'ZA0001 strong\nZA0001 minimal', /line 2: ZA0001 has two rows/],
+		['a mark that does not exist', 'ZA0001 stanza csharpier-maybe', /is not "<ID> <level>/],
+		['a rule listed twice', 'ZA0001 stanza\nZA0001 minimal', /line 2: ZA0001 has two rows/],
 		['no rule at all', '# only a note', /no rule was found/],
 	])('fails with the file and the line on %s', (_what, text, message) => {
 		expect(() => parseLevels(file, text)).toThrow(ExtractionError);
@@ -124,9 +124,9 @@ describe('filling the form from a level', () => {
 	it.each(combinations)('gives each rule the state the %s level shipped at %s with the %s formatter gives it', (level, severity, formatter) => {
 		const picks = config({ level, severity, formatter });
 
-		// The package adds a file for the level and, at strong with csharpier, the overlay over it; the moderate level at suggestion adds none.
+		// The package adds a file for the level and, at Stanza with csharpier, the overlay over it; the Recommended level at suggestion adds none.
 		const file = level === 'none' ? presetLines('none') : presetLines(`${level}.${severity}`);
-		const overlay = level === 'strong' && formatter === 'csharpier' ? presetLines(`csharpier.${severity}`) : null;
+		const overlay = level === 'stanza' && formatter === 'csharpier' ? presetLines(`csharpier.${severity}`) : null;
 
 		for (const candidate of realCatalog.rules) {
 			// A configuration check is outside the levels, so no file names it and it keeps its own tier at every level and severity.
@@ -158,49 +158,49 @@ describe('filling the form from a level', () => {
 		expect(counts[3]).toBeLessThan(realCatalog.rules.length);
 
 		for (const candidate of realCatalog.rules.filter((other) => other.level === 'opt-in' && other.csharp!.csharpier === null)) {
-			expect(enabledAt(candidate, 'strong', 'stanza-format'), candidate.id).toBe(false);
-			expect(enabledAt(candidate, 'strong', 'csharpier'), candidate.id).toBe(false);
+			expect(enabledAt(candidate, 'stanza', 'stanza-format'), candidate.id).toBe(false);
+			expect(enabledAt(candidate, 'stanza', 'csharpier'), candidate.id).toBe(false);
 		}
 	});
 
-	it('changes only the strong level for the csharpier formatter', () => {
-		for (const level of ['minimal', 'moderate', 'none'] as const) {
+	it('changes only the Stanza level for the csharpier formatter', () => {
+		for (const level of ['minimal', 'recommended', 'none'] as const) {
 			expect(countAt(level, 'csharpier'), level).toBe(countAt(level, 'stanza-format'));
 		}
 
 		const turnedOn = realCatalog.rules.filter((candidate) => candidate.csharp!.csharpier === 'on');
 		const turnedOff = realCatalog.rules.filter((candidate) => candidate.csharp!.csharpier === 'off');
 
-		expect(countAt('strong', 'csharpier')).toBe(countAt('strong', 'stanza-format') + turnedOn.length - turnedOff.length);
+		expect(countAt('stanza', 'csharpier')).toBe(countAt('stanza', 'stanza-format') + turnedOn.length - turnedOff.length);
 	});
 
 	it('drops the rules set against another level when a level is picked, and keeps the pickers and the options', () => {
 		const before = config({
-			level: 'moderate',
+			level: 'recommended',
 			severity: 'warning',
 			formatter: 'csharpier',
 			rules: { ZA0001: 'none' },
 			options: { stanza_max_line_length: '120' },
 		});
 
-		const after = withLevel(before, 'strong', realCatalog);
+		const after = withLevel(before, 'stanza', realCatalog);
 
-		expect(after).toEqual({ ...before, level: 'strong', rules: {} });
+		expect(after).toEqual({ ...before, level: 'stanza', rules: {} });
 		expect(changedCount(realCatalog, after)).toBe(1);
 	});
 
 	it('counts the delta as the rules and options that differ from the level', () => {
-		let picks = config({ level: 'strong' });
+		let picks = config({ level: 'stanza' });
 
 		expect(changedCount(realCatalog, picks)).toBe(0);
 
-		// ZA0001 is on at strong, so a setting that says suggestion changes nothing; none turns it off; ZA0055 is opt-in, so any severity enables it.
+		// ZA0001 is on at Stanza, so a setting that says suggestion changes nothing; none turns it off; ZA0055 is opt-in, so any severity enables it.
 		picks = { ...picks, rules: { ZA0001: 'suggestion', ZA0002: 'none', ZA0055: 'suggestion', ZA0056: 'none' } };
 
 		expect(changedCount(realCatalog, picks)).toBe(2);
 	});
 
-	it('warns of no conflict for the halves a level enables, and none with a formatter at strong', () => {
+	it('warns of no conflict for the halves a level enables, and none with a formatter at Stanza', () => {
 		for (const level of levels) {
 			for (const formatter of formatters) {
 				expect(findConflicts(realCatalog, config({ level, formatter })), `${level} ${formatter}`).toEqual([]);
@@ -210,19 +210,19 @@ describe('filling the form from a level', () => {
 });
 
 describe('the properties file', () => {
-	it('adds a preset file for every pick but the moderate level at suggestion', () => {
-		expect(addsPresetFile('moderate', 'suggestion')).toBe(false);
-		expect(addsPresetFile('moderate', 'warning')).toBe(true);
-		expect(addsPresetFile('strong', 'suggestion')).toBe(true);
+	it('adds a preset file for every pick but the Recommended level at suggestion', () => {
+		expect(addsPresetFile('recommended', 'suggestion')).toBe(false);
+		expect(addsPresetFile('recommended', 'warning')).toBe(true);
+		expect(addsPresetFile('stanza', 'suggestion')).toBe(true);
 	});
 });
 
 describe('a fixture rule', () => {
 	it('is enabled from its level and by no lower one', () => {
-		const strong = rule('ZA0003', { onByDefault: false });
+		const stanza = rule('ZA0003', { onByDefault: false });
 
-		expect(enabledAt(strong, 'moderate', 'stanza-format')).toBe(false);
-		expect(enabledAt(strong, 'strong', 'stanza-format')).toBe(true);
+		expect(enabledAt(stanza, 'recommended', 'stanza-format')).toBe(false);
+		expect(enabledAt(stanza, 'stanza', 'stanza-format')).toBe(true);
 		expect(enabledAt(rule('ZA0001'), 'minimal', 'stanza-format')).toBe(false);
 		expect(enabledAt(rule('ZA0001', { level: 'minimal' }), 'minimal', 'stanza-format')).toBe(true);
 	});
@@ -233,7 +233,7 @@ describe('the note on which level enables a rule', () => {
 
 	it('names the level of a plain rule whatever the formatter', () => {
 		for (const formatter of formatters) {
-			expect(enabledNote(find('ZA0001'), formatter)).toBe(' Enabled from the moderate level.');
+			expect(enabledNote(find('ZA0198'), formatter)).toBe(' Enabled from the Recommended level.');
 			expect(enabledNote(find('ZA0055'), formatter)).toBe(' No level enables it.');
 		}
 	});
@@ -243,27 +243,27 @@ describe('the note on which level enables a rule', () => {
 
 		expect(marked.csharp!.csharpier).toBe('on');
 		expect(enabledNote(marked, 'stanza-format')).toBe(' No level enables it.');
-		expect(enabledNote(marked, 'csharpier')).toBe(' No level enables it; the csharpier formatter enables it at the strong level.');
+		expect(enabledNote(marked, 'csharpier')).toBe(' No level enables it; the csharpier formatter enables it at the Stanza level.');
 	});
 
-	it('says the csharpier formatter turns off a strong rule it marks off, and the level enables it for the other formatter', () => {
+	it('says the csharpier formatter turns off a Stanza rule it marks off, and the level enables it for the other formatter', () => {
 		const marked = find('ZA0151');
 
 		expect(marked.csharp!.csharpier).toBe('off');
-		expect(enabledNote(marked, 'stanza-format')).toBe(' Enabled from the strong level.');
-		expect(enabledNote(marked, 'csharpier')).toBe(' Enabled from the strong level; the csharpier formatter turns it off at the strong level.');
+		expect(enabledNote(marked, 'stanza-format')).toBe(' Enabled from the Stanza level.');
+		expect(enabledNote(marked, 'csharpier')).toBe(' Enabled from the Stanza level; the csharpier formatter turns it off at the Stanza level.');
 	});
 
-	it('agrees with the rules the strong level enables under each formatter', () => {
+	it('agrees with the rules the Stanza level enables under each formatter', () => {
 		for (const candidate of realCatalog.rules.filter((other) => other.csharp!.csharpier !== null)) {
 			const note = enabledNote(candidate, 'csharpier');
 
 			expect(
-				note.includes(candidate.csharp!.csharpier === 'on' ? 'enables it at the strong level' : 'turns it off at the strong level'),
+				note.includes(candidate.csharp!.csharpier === 'on' ? 'enables it at the Stanza level' : 'turns it off at the Stanza level'),
 				candidate.id,
 			).toBe(true);
 
-			expect(enabledAt(candidate, 'strong', 'csharpier'), candidate.id).toBe(candidate.csharp!.csharpier === 'on');
+			expect(enabledAt(candidate, 'stanza', 'csharpier'), candidate.id).toBe(candidate.csharp!.csharpier === 'on');
 		}
 	});
 });

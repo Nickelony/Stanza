@@ -1,0 +1,6 @@
+=== before ===
+local self = compute()
+
+if not run(function(o) function o:m() return self end end) then
+  return
+end

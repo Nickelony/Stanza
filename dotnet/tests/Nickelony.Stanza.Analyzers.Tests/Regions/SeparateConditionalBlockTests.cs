@@ -1582,7 +1582,12 @@ public sealed class SeparateConditionalBlockTests
 		ReadEveryDirective(root);
 
 		Assert.IsGreaterThan(blockCount, ConditionalBlocks.StepsTaken, "the read counted no work.");
-		Assert.IsLessThan((long)blockCount * 20, ConditionalBlocks.StepsTaken, "the read took too many steps.");
+
+		Assert.IsLessThan(
+			(long)blockCount * 20,
+			ConditionalBlocks.StepsTaken,
+			"the read took too many steps."
+		);
 	}
 
 	// The directives of a block share one answer, so a block of many branches is read once and not once for each directive.
@@ -1594,7 +1599,14 @@ public sealed class SeparateConditionalBlockTests
 		StringBuilder builder = new("#define A\nclass C\n{\n\tint first;\n#if A\n\tint _active;\n");
 
 		for (int index = 0; index < branchCount; index++)
-			builder.Append("#elif B").Append(index).Append("\n\tint _field").Append(index).Append(";\n");
+		{
+			builder
+				.Append("#elif B")
+				.Append(index)
+				.Append("\n\tint _field")
+				.Append(index)
+				.Append(";\n");
+		}
 
 		builder.Append("#endif\n\tint last;\n}\n");
 
@@ -1606,12 +1618,28 @@ public sealed class SeparateConditionalBlockTests
 				.OfType<DirectiveTriviaSyntax>()
 		)
 		{
-			if (directive is IfDirectiveTriviaSyntax or ElifDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)
+			if (
+				directive
+				is IfDirectiveTriviaSyntax
+					or ElifDirectiveTriviaSyntax
+					or EndIfDirectiveTriviaSyntax
+			)
+			{
 				Assert.IsTrue(ConditionalBlocks.IsBetweenUnits(directive));
+			}
 		}
 
-		Assert.IsGreaterThan(branchCount, ConditionalBlocks.StepsTaken, "the read counted no work.");
-		Assert.IsLessThan((long)branchCount * 20, ConditionalBlocks.StepsTaken, "the read took too many steps.");
+		Assert.IsGreaterThan(
+			branchCount,
+			ConditionalBlocks.StepsTaken,
+			"the read counted no work."
+		);
+
+		Assert.IsLessThan(
+			(long)branchCount * 20,
+			ConditionalBlocks.StepsTaken,
+			"the read took too many steps."
+		);
 	}
 
 	private static string TouchingBlocks(int blockCount)
@@ -2131,7 +2159,10 @@ public sealed class SeparateConditionalBlockTests
 				PaddedBlocks
 			);
 
-		Assert.IsEmpty(result.Diagnostics, "The branches hold the head of a statement, so no gap of the block is judged.");
+		Assert.IsEmpty(
+			result.Diagnostics,
+			"The branches hold the head of a statement, so no gap of the block is judged."
+		);
 	}
 
 	[TestMethod]
@@ -2213,7 +2244,12 @@ public sealed class SeparateConditionalBlockTests
 				PaddedBlocks
 			);
 
-		Assert.HasCount(1, result.Diagnostics, "Only the line below the outer opener is judged: the other gaps hold a directive.");
+		Assert.HasCount(
+			1,
+			result.Diagnostics,
+			"Only the line below the outer opener is judged: the other gaps hold a directive."
+		);
+
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 

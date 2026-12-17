@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using Nickelony.Stanza.Markup.Configuration;
+using Nickelony.Stanza.Markup.Core.Options;
 using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Markup.Cli;
@@ -11,29 +12,31 @@ namespace Nickelony.Stanza.Markup.Cli;
 internal sealed class MarkupCommandLine
 {
 	public static readonly string Usage = $"""
-		stanza-markup - keep the multi-line sibling elements of a markup document apart
+		stanza-markup - check or format markup files
 
 		Usage:
 		  stanza-markup <command> [options] <path>...
 
 		Commands:
-		  format   Add the blank lines that are missing, cap each gap of blank lines that is too long,
-		           and write the files back.
-		  check    Report the files that are not formatted. Exits with 1 when there are any.
+		  format   Apply the configured layout and write the files back.
+		  check    Report files that need formatting without writing. Exits with 1 when there are any.
 
 		Paths:
 		  A file, a directory that is scanned recursively, or a glob such as "src/**/*.xml".
 
 		Options:
-		  --profile <name>       Lay out the files a glob or a file argument names as this profile,
-		                         whatever their extension.
+		  --check                With format, report what would change, as check does.
+		  --profile <name>       Use this profile for named files and glob matches. In a directory
+		                         scan, take only its extensions. Each file can override the scope.
 		  --exclude <glob>       Skip the files the glob matches, judged by their path from the working
 		                         directory. May be repeated.
-		  --format <name>        How check reports: human (the default) prints one line per file, and
-		                         msbuild prints one MSBuild diagnostic per finding.
-		  --reprint              Write the body of every <member> with the documentation layout,
-		                         whatever stanza_markup_doc_reprint says.
-		  --strict               Treat each warning as an error.
+		  --format <name>        With check or format --check, print one line per file (human, the
+		                         default) or one line per finding (msbuild).
+		  --exclude-diagnostics <ids>
+		                         Skip fixes for these comma-separated IDs. May be repeated.
+		  --diagnostics <ids>    Write or report only fixes for these comma-separated IDs.
+		                         May be repeated.
+		  --strict               Treat warnings about files, paths and configuration as errors.
 		  -h, --help             Show this help.
 		  --version              Show the tool version.
 		  --                     Read every later argument as a path or a command.
@@ -52,12 +55,17 @@ internal sealed class MarkupCommandLine
 	public bool Help { get; private init; }
 	public bool Version { get; private init; }
 	public bool Strict { get; private init; }
-	public bool Reprint { get; private init; }
 
 	public string? Profile { get; private init; }
 
 	public ImmutableArray<string> Paths { get; private init; } = [];
 	public ImmutableArray<string> Excludes { get; private init; } = [];
+
+	/// <summary>The IDs whose fixes the run never writes.</summary>
+	public ImmutableArray<string> ExcludedRules { get; private init; } = [];
+
+	/// <summary>The IDs whose fixes the run alone writes, or an empty list when it lists none.</summary>
+	public ImmutableArray<string> OnlyRules { get; private init; } = [];
 
 	/// <summary>Reads the arguments, and gives the error of the first one that cannot be read.</summary>
 	public static bool TryParse(string[] args, [NotNullWhen(true)] out MarkupCommandLine? commandLine, [NotNullWhen(false)] out string? error)
@@ -112,16 +120,18 @@ internal sealed class MarkupCommandLine
 	/// <summary>Holds what the arguments read so far set, until the last one is read.</summary>
 	private sealed class ArgumentReader : ToolArgumentReader
 	{
-		private static readonly string[] s_valueOptions = ["--profile", "--exclude", "--format"];
+		private static readonly string[] s_valueOptions = ["--profile", "--exclude", "--format", "--exclude-diagnostics", "--diagnostics"];
 
 		/// <summary>The value options a line may repeat; every other one is refused a second time.</summary>
-		private static readonly string[] s_repeatableOptions = ["--exclude"];
+		private static readonly string[] s_repeatableOptions = ["--exclude", "--exclude-diagnostics", "--diagnostics"];
 
 		protected override IReadOnlyCollection<string> ValueOptions => s_valueOptions;
 		protected override IReadOnlyCollection<string> RepeatableOptions => s_repeatableOptions;
 
 		private readonly ImmutableArray<string>.Builder _paths = ImmutableArray.CreateBuilder<string>();
 		private readonly ImmutableArray<string>.Builder _excludes = ImmutableArray.CreateBuilder<string>();
+		private readonly ImmutableArray<string>.Builder _excludedRules = ImmutableArray.CreateBuilder<string>();
+		private readonly ImmutableArray<string>.Builder _onlyRules = ImmutableArray.CreateBuilder<string>();
 
 		private MarkupCommand? _command;
 		private MarkupReportFormat _format = MarkupReportFormat.Human;
@@ -129,7 +139,7 @@ internal sealed class MarkupCommandLine
 		private string? _profile;
 
 		private bool _strict;
-		private bool _reprint;
+		private bool _check;
 
 		public bool TryBuild([NotNullWhen(true)] out MarkupCommandLine? commandLine, [NotNullWhen(false)] out string? error)
 		{
@@ -143,16 +153,16 @@ internal sealed class MarkupCommandLine
 
 			commandLine = new MarkupCommandLine
 			{
-				// Reachable only with --help or --version, where no command is required.
-				Command = _command ?? MarkupCommand.Format,
+				Command = _check ? MarkupCommand.Check : _command ?? MarkupCommand.Format,
 				Help = Help,
 				Version = Version,
 				Strict = _strict,
 				ReportFormat = _format,
-				Reprint = _reprint,
 				Profile = _profile,
 				Paths = _paths.ToImmutable(),
 				Excludes = _excludes.ToImmutable(),
+				ExcludedRules = _excludedRules.ToImmutable(),
+				OnlyRules = _onlyRules.ToImmutable(),
 			};
 
 			return true;
@@ -180,8 +190,8 @@ internal sealed class MarkupCommandLine
 					_strict = true;
 					return true;
 
-				case "--reprint":
-					_reprint = true;
+				case "--check":
+					_check = true;
 					return true;
 
 				default:
@@ -210,9 +220,40 @@ internal sealed class MarkupCommandLine
 					_excludes.Add(value);
 					return true;
 
+				case "--exclude-diagnostics":
+					return TryAddRules(option, value, rules: _excludedRules, out error);
+
+				case "--diagnostics":
+					return TryAddRules(option, value, rules: _onlyRules, out error);
+
 				default:
 					throw BuildUnreadValueOption(option);
 			}
+		}
+
+		/// <summary>
+		/// Reads a list of IDs split at commas, and refuses a word that is no ID, such as one with a space.
+		/// </summary>
+		private static bool TryAddRules(string option, string value, ImmutableArray<string>.Builder rules, [NotNullWhen(false)] out string? error)
+		{
+			string[] words = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+			if (words.Length == 0)
+			{
+				error = $"the {option} option needs at least one diagnostic ID.";
+				return false;
+			}
+
+			if (OptionList.FindInvalidId(words) is { } word)
+			{
+				error = $"the {option} option lists '{word}', which is not a diagnostic ID such as ZA2001.";
+				return false;
+			}
+
+			rules.AddRange(words);
+
+			error = null;
+			return true;
 		}
 
 		/// <summary>
@@ -228,8 +269,11 @@ internal sealed class MarkupCommandLine
 				return $"a command is required, either 'format' or 'check'{given}.";
 			}
 
-			if (_format == MarkupReportFormat.MsBuild && _command != MarkupCommand.Check)
-				return "the --format msbuild option only applies to 'check'.";
+			if (_check && _command != MarkupCommand.Format)
+				return "the --check option only applies to 'format'.";
+
+			if (_format == MarkupReportFormat.MsBuild && _command != MarkupCommand.Check && !_check)
+				return "the --format msbuild option only applies to 'check' or 'format --check'.";
 
 			return _paths.Count == 0 ? "at least one path is required." : null;
 		}

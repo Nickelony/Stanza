@@ -98,11 +98,10 @@ public sealed class SeparateClauseKeywordsTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
-				source,
-				TestRuleSets.GapRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
+			source,
+			TestRuleSets.GapRulesEnabled
+		);
 
 		Assert.HasCount(4, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -148,11 +147,10 @@ public sealed class SeparateClauseKeywordsTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
-				source,
-				TestRuleSets.GapRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
+			source,
+			TestRuleSets.GapRulesEnabled
+		);
 
 		// The comment travels with the keyword,
 		// so the blank line lands before the annotation rather than between it and the keyword it explains.
@@ -197,11 +195,10 @@ public sealed class SeparateClauseKeywordsTests
 		// A branch without braces has no brace to measure,
 		// and a clause that shares its line with the brace belongs to the new line options of the formatter.
 		// A blank line above an `else` on its own line is not reported by this rule.
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
-				source,
-				TestRuleSets.GapRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
+			source,
+			TestRuleSets.GapRulesEnabled
+		);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -226,11 +223,10 @@ public sealed class SeparateClauseKeywordsTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
-				source,
-				TestRuleSets.Only(DiagnosticDescriptors.SeparateClauseKeywords)
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateClauseKeywordsAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateClauseKeywords)
+		);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}

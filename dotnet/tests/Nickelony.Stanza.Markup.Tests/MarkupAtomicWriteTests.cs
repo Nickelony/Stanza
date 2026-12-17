@@ -36,6 +36,67 @@ public sealed class MarkupAtomicWriteTests
 	}
 
 	[TestMethod]
+	public void AReplacementDuringTheTemporaryWriteKeepsItsLastByte()
+	{
+		using TempDirectory directory = new();
+
+		string path = directory.Write("sample.xml", new string('a', 8192) + "b");
+		MarkupFileStamp stamp = ReadStamp(path);
+		int checks = 0;
+
+		MarkupWriteSteps steps = MarkupAtomicWrite.DefaultSteps with
+		{
+			HasChanged = (file, original) =>
+			{
+				if (++checks == 2)
+				{
+					File.WriteAllText(file, new string('a', 8192) + "c");
+					File.SetLastWriteTimeUtc(file, original.LastWriteUtc);
+				}
+
+				return MarkupAtomicWrite.DefaultSteps.HasChanged(file, original);
+			},
+		};
+
+		Assert.IsFalse(
+			MarkupAtomicWrite.TryReplace(
+				path,
+				text: "<root/>",
+				encoding: Encoding.UTF8,
+				stamp,
+				steps,
+				out string? error
+			)
+		);
+
+		Assert.Contains("changed", error!);
+		Assert.AreEqual(new string('a', 8192) + "c", File.ReadAllText(path));
+		Assert.IsEmpty(MarkupFixtures.GetTemporaryFiles(directory));
+	}
+
+	[TestMethod]
+	public void AReplacementWithTheSameLengthAndWriteTimeKeepsItsBytes()
+	{
+		using TempDirectory directory = new();
+		string path = directory.Write("sample.xml", Document);
+
+		if (!MarkupSource.TryRead(path, out MarkupSource? source, out _))
+			Assert.Fail("The file was refused.");
+
+		DateTime written = File.GetLastWriteTimeUtc(path);
+		byte[] replacement = File.ReadAllBytes(path);
+
+		replacement[Array.IndexOf(replacement, (byte)'f')] = (byte)'t';
+		File.WriteAllBytes(path, replacement);
+		File.SetLastWriteTimeUtc(path, written);
+
+		Assert.IsFalse(source.TryWrite(path, "<root/>", out string? error));
+		Assert.Contains("changed", error!);
+		Assert.AreSequenceEqual(replacement, File.ReadAllBytes(path));
+		Assert.IsEmpty(MarkupFixtures.GetTemporaryFiles(directory));
+	}
+
+	[TestMethod]
 	public void AFileDeletedAfterItWasReadIsNotWritten()
 	{
 		using TempDirectory directory = new();
@@ -338,7 +399,7 @@ public sealed class MarkupAtomicWriteTests
 	}
 
 	private static MarkupFileStamp ReadStamp(string path) =>
-		new(new FileInfo(path).Length, File.GetLastWriteTimeUtc(path));
+		new(File.ReadAllBytes(path), File.GetLastWriteTimeUtc(path));
 
 	[TestMethod]
 	public void AFileThatStayedTheSameIsWritten()

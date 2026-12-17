@@ -13,6 +13,7 @@ import { Page, Pane, Placeholder } from './parts/layout.ts';
 export function Preview() {
 	const catalog = useCatalog();
 	const { selection } = useAppState();
+
 	const pane = useRef<HTMLElement>(null);
 	const rule = selection?.kind === 'rule' ? catalog.rules.find((candidate) => candidate.id === selection.id) : undefined;
 	const option = selection?.kind === 'option' ? catalog.options.find((candidate) => optionId(candidate) === selection.id) : undefined;

@@ -525,7 +525,7 @@ public sealed class KeepAccumulatorWithLoopTests
 	[TestMethod]
 	[DataRow(true, "ZA0001")]
 	[DataRow(false, "ZA0002")]
-	public async Task AnAccumulatorTransferHasOneSeparatingOwner(bool multiLine, string owner)
+	public async Task ADisplacedAccumulatorBorderHasOneSeparatingOwner(bool multiLine, string owner)
 	{
 		const string source = """
 			class C
@@ -717,13 +717,17 @@ public sealed class KeepAccumulatorWithLoopTests
 
 					Enumerable
 						.Range(0, groups)
-						.Select(index => $"int total{index} = 0;\nforeach (int x in xs) total{index} += x;")
+						.Select(index =>
+							$"int total{index} = 0;\nforeach (int x in xs) total{index} += x;"
+						)
 				)
 				+ "\n} }",
 
 			units: 50,
 			rules: s_on,
-			query: container => LinearCost.CountClaims(container, StanzaRules.KeepAccumulatorWithLoop)
+
+			query: container =>
+				LinearCost.CountClaims(container, StanzaRules.KeepAccumulatorWithLoop)
 		);
 
 		// Each accumulator claims the gap above its loop.

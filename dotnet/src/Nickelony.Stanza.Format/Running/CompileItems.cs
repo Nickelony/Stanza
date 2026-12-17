@@ -15,7 +15,30 @@ namespace Nickelony.Stanza.Format.Running;
 /// </summary>
 internal static class CompileItems
 {
-	public static ImmutableArray<CompiledFile> Collect(string root, string solution, CancellationToken cancellationToken)
+	public static ImmutableArray<CompiledFile> Collect(
+		string root,
+		ImmutableArray<string> projects,
+		CancellationToken cancellationToken,
+		ImmutableDictionary<string, string>? projectEnvironment = null
+	)
+	{
+		if (projects.IsEmpty)
+			return [];
+
+		// The results are in project order, so the first project to compile a file is the first in the solution.
+		ImmutableArray<ImmutableArray<CompiledFile>> files = ProcessRunner.RunEach(
+			projects,
+			project => ReadProjectFiles(root, project, projectEnvironment, cancellationToken),
+			cancellationToken
+		);
+
+		return [.. files.SelectMany(static projectFiles => projectFiles)];
+	}
+
+	/// <summary>
+	/// Lists the full paths of the C# and Visual Basic projects the solution names and the disk holds.
+	/// </summary>
+	public static ImmutableArray<string> ReadSolutionProjects(string root, string solution, CancellationToken cancellationToken)
 	{
 		ProcessResult listing = ProcessRunner.Run(
 			fileName: "dotnet",
@@ -31,25 +54,13 @@ internal static class CompileItems
 		string solutionDirectory = Path.GetDirectoryName(Path.GetFullPath(solution, root)) ?? root;
 
 		// A project the solution names but the disk lacks is skipped, as `dotnet format` skips it.
-		ImmutableArray<string> projects =
+		return
 		[
 			.. from project in ReadProjects(listing.Output)
 			let fullPath = Path.GetFullPath(project, solutionDirectory)
 			where File.Exists(fullPath)
 			select fullPath,
 		];
-
-		if (projects.IsEmpty)
-			return [];
-
-		// The results are in project order, so the first project to compile a file is the first in the solution.
-		ImmutableArray<ImmutableArray<CompiledFile>> files = ProcessRunner.RunEach(
-			projects,
-			project => ReadProjectFiles(root, project, cancellationToken),
-			cancellationToken
-		);
-
-		return [.. files.SelectMany(static projectFiles => projectFiles)];
 	}
 
 	/// <summary>
@@ -122,29 +133,44 @@ internal static class CompileItems
 		return lines.Length == 0 ? "MSBuild wrote no error line." : string.Join(Environment.NewLine, lines);
 	}
 
-	private static ImmutableArray<CompiledFile> ReadProjectFiles(string root, string project, CancellationToken cancellationToken)
+	private static ImmutableArray<CompiledFile> ReadProjectFiles(
+		string root,
+		string project,
+		ImmutableDictionary<string, string>? projectEnvironment,
+		CancellationToken cancellationToken
+	)
 	{
-		string output = RunEvaluation(root, project, framework: null, cancellationToken);
+		string output = RunEvaluation(root, project, framework: null, projectEnvironment, cancellationToken);
 		ImmutableArray<string> frameworks = ReadFrameworks(output);
 
 		if (frameworks.IsEmpty)
 			return ReadItems(output, root, project);
 
 		// The outer evaluation lists no default source, so each framework lists its own, and a file two of them compile counts once.
-		ImmutableArray<string> outputs = [.. frameworks.Select(framework => RunEvaluation(root, project, framework, cancellationToken))];
+		ImmutableArray<string> outputs =
+		[
+			.. frameworks.Select(framework => RunEvaluation(root, project, framework, projectEnvironment, cancellationToken)),
+		];
 
 		// A symbol or analyzer one framework adds is set on that framework alone, so the view holds the view of each framework.
 		string view = string.Join('\n', outputs.Select(ReadView).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
 
+		// Keep case variants until the Windows file identity check has seen every framework.
 		return
 		[
 			.. outputs
 				.SelectMany(frameworkOutput => ReadItems(output: frameworkOutput, root, project, view))
-				.DistinctBy(static file => file.Path, PathComparison.Comparer),
+				.DistinctBy(static file => file.Path, StringComparer.Ordinal),
 		];
 	}
 
-	private static string RunEvaluation(string root, string project, string? framework, CancellationToken cancellationToken)
+	private static string RunEvaluation(
+		string root,
+		string project,
+		string? framework,
+		ImmutableDictionary<string, string>? projectEnvironment,
+		CancellationToken cancellationToken
+	)
 	{
 		// A response file could add a switch that changes the result, such as a target or a verbosity.
 		string[] arguments =
@@ -158,7 +184,14 @@ internal static class CompileItems
 			.. framework is null ? (string[])[] : [$"-p:TargetFramework={framework}"],
 		];
 
-		ProcessResult result = ProcessRunner.Run(fileName: "dotnet", arguments, workingDirectory: root, echo: null, cancellationToken);
+		ProcessResult result = ProcessRunner.Run(
+			fileName: "dotnet",
+			arguments,
+			workingDirectory: root,
+			echo: null,
+			cancellationToken,
+			environment: projectEnvironment
+		);
 
 		if (result.ExitCode != 0)
 		{

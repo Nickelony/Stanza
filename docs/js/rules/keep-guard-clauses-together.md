@@ -98,3 +98,11 @@ function ship(order) {
 ## Python counterpart
 
 [ZA3057 - keep-guard-clauses-together](../../python/rules/ZA3057-keep-guard-clauses-together.md).
+
+## Rust counterpart
+
+[`keep-guard-clauses-together`](../../rust/rules/keep-guard-clauses-together.md).
+
+## Lua counterpart
+
+[`keep-guard-clauses-together`](../../lua/rules/keep-guard-clauses-together.md).

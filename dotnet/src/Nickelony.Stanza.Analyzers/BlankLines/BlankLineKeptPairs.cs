@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
-/// <summary>Reads the pairs of statements that the keep pair rules hold together.</summary>
+/// <summary>Reads the pairs of siblings that the keep pair rules hold together.</summary>
 /// <remarks>
 /// Each rule claims the gap of its pair, so a separating rule neither asks for a blank line there nor writes one.
 /// </remarks>
@@ -30,17 +30,15 @@ internal static class BlankLineKeptPairs
 		StanzaRules.KeepInitializationWithCalls,
 		StanzaRules.KeepAccumulatorWithLoop,
 		StanzaRules.KeepReceiverGroupTogether,
+		StanzaRules.KeepBackingFieldWithProperty,
 	];
 
-	/// <summary>The keepers that anchor on separating boundaries, each ignored by its own read of the runs.</summary>
-	private static readonly ImmutableArray<StanzaRule> s_anchorKeepers = [StanzaRules.KeepJumpWithBinding, StanzaRules.KeepInitializationWithCalls];
-
-	public static bool HasEnabledRule(ContainerContext container) => container.RunOwnership is not null;
+	public static bool HasRuleOn(ContainerContext container) => container.RunOwnership is not null;
 
 	/// <summary>Whether the rule keeps a pair or a group together, so a read of runs joins its gaps.</summary>
 	public static bool IsKeeper(StanzaRule rule) => s_rules.Contains(rule);
 
-	public static bool HasEnabledRule(SyntaxNodeAnalysisContext context, StanzaOptions options)
+	public static bool HasRuleOn(SyntaxNodeAnalysisContext context, StanzaOptions options)
 	{
 		return s_rules.Any(rule =>
 			rule.Kinds.Contains(context.Node.Kind())
@@ -59,7 +57,7 @@ internal static class BlankLineKeptPairs
 	{
 		foreach (StanzaRule rule in s_rules)
 		{
-			if (container.ReadsRuns && (container.IgnoredAnchorKeepers & ReadAnchorBit(rule)) != 0)
+			if (container.ReadsRuns && (container.IgnoredOpeningKeepers & ReadOpeningKeeper(rule)) != OpeningKeepers.None)
 				continue;
 
 			if (rule.Descriptor == askingRule?.Descriptor || !rule.Kinds.Contains(container.Kind))
@@ -88,6 +86,9 @@ internal static class BlankLineKeptPairs
 
 		if (!IsWhitespaceGap(previous, next, container.CancellationToken))
 			return false;
+
+		if (rule.Descriptor == DiagnosticDescriptors.KeepBackingFieldWithProperty)
+			return container.RunOwnership?.GetBackingFields(container).Contains(boundary) == true;
 
 		if (rule.Descriptor == DiagnosticDescriptors.KeepGuardClausesTogether)
 			return IsKeptGuard(previous, container.Options) && IsKeptGuard(next, container.Options);
@@ -122,44 +123,64 @@ internal static class BlankLineKeptPairs
 		StanzaRule gather = rule.GetDeferral(DiagnosticDescriptors.GatherRunOfLooseStatements);
 		StanzaRule keep = rule.GetDeferral(DiagnosticDescriptors.KeepRunOfStatementsTogether);
 
-		ContainerContext reading = container with { ReadsRuns = true, IgnoredAnchorKeepers = container.IgnoredAnchorKeepers | ReadAnchorBit(rule) };
+		ContainerContext reading = container with
+		{
+			ReadsRuns = true,
+			IgnoredOpeningKeepers = container.IgnoredOpeningKeepers | ReadOpeningKeeper(rule),
+		};
 
 		return !container.ReadsRuns && container.RunOwnership is { } ownership
 			? ownership.Get(reading, gather, keep)
 			: ReadRunRuleBoundaries(reading, gather, keep);
 	}
 
-	/// <summary>The gaps the statement run rules report from their own read, with every claim in it.</summary>
+	/// <summary>The gaps the run rules report from their own read, with every claim in it.</summary>
 	public static ImmutableHashSet<int> ReadReportedRunBoundaries(ContainerContext container, StanzaRule rule)
 	{
-		StanzaRule gather = rule.GetDeferral(DiagnosticDescriptors.GatherRunOfLooseStatements);
-		StanzaRule keep = rule.GetDeferral(DiagnosticDescriptors.KeepRunOfStatementsTogether);
+		bool members = rule.Descriptor == DiagnosticDescriptors.KeepBackingFieldWithProperty;
 
-		return ReadRunRuleBoundaries(container, gather, keep);
+		StanzaRule gather = rule.GetDeferral(
+			members ? DiagnosticDescriptors.GatherRunOfLooseMembers : DiagnosticDescriptors.GatherRunOfLooseStatements
+		);
+
+		StanzaRule keep = rule.GetDeferral(
+			members ? DiagnosticDescriptors.KeepRunOfMembersTogether : DiagnosticDescriptors.KeepRunOfStatementsTogether
+		);
+
+		return ReadRunRuleBoundaries(container, gather, keep, judgesMembers: members);
 	}
 
-	/// <summary>Reads the bit of a keeper that anchors on separating boundaries, or 0 for any other rule.</summary>
-	private static int ReadAnchorBit(StanzaRule rule)
+	private static OpeningKeepers ReadOpeningKeeper(StanzaRule rule)
 	{
-		int index = s_anchorKeepers.IndexOf(rule);
-		return index < 0 ? 0 : 1 << index;
+		if (rule == StanzaRules.KeepJumpWithBinding)
+			return OpeningKeepers.Jump;
+
+		return rule == StanzaRules.KeepInitializationWithCalls ? OpeningKeepers.Initialization : OpeningKeepers.None;
 	}
 
-	/// <summary>Caches ownership, anchors and kept groups so gap queries share their container scans.</summary>
+	/// <summary>Caches ownership, openings and kept groups so gap queries share their container scans.</summary>
 	/// <remarks>
 	/// The rules that judge the container may ask at the same time, so a read takes the gate of its readings.
 	/// </remarks>
 	public sealed class RunOwnership(object gate)
 	{
-		private Dictionary<(StanzaRule Gather, StanzaRule Keep, int Ignored), ImmutableHashSet<int>>? _boundaries;
-		private Dictionary<(StanzaRule Keeper, bool Runs, int Ignored), ImmutableHashSet<int>>? _anchors;
-		private Dictionary<(bool Runs, bool Anchors, int Ignored), int[]>? _projections;
+		private Dictionary<(StanzaRule Gather, StanzaRule Keep, OpeningKeepers Ignored), ImmutableHashSet<int>>? _boundaries;
+		private Dictionary<(StanzaRule Keeper, bool Runs, OpeningKeepers Ignored), ImmutableHashSet<int>>? _openings;
+		private Dictionary<(bool Runs, bool Openings, OpeningKeepers Ignored), int[]>? _groupStarts;
 
-		private Dictionary<(bool Runs, bool Anchors, int Ignored), ImmutableHashSet<int>>? _initializations;
-		private Dictionary<(bool Runs, bool Anchors, int Ignored), ImmutableHashSet<int>>? _joined;
-		private Dictionary<(bool Runs, bool Anchors, int Ignored), ImmutableHashSet<int>>? _displaced;
+		private Dictionary<(bool Runs, bool Openings, OpeningKeepers Ignored), ImmutableHashSet<int>>? _initializations;
+		private Dictionary<(bool Runs, bool Openings, OpeningKeepers Ignored), ImmutableHashSet<int>>? _joined;
+		private Dictionary<(bool Runs, bool Openings, OpeningKeepers Ignored), ImmutableHashSet<int>>? _displaced;
 
 		private ImmutableHashSet<int>? _accumulators;
+		private ImmutableHashSet<int>? _backingFields;
+
+		/// <summary>Gets all backing fields with one walk of the type across every gap and rule.</summary>
+		public ImmutableHashSet<int> GetBackingFields(ContainerContext container)
+		{
+			lock (gate)
+				return _backingFields ??= BlankLineBackingFields.ReadGaps(container);
+		}
 
 		/// <summary>Gets the accumulator gaps, a walk of each loop that every claim would repeat.</summary>
 		public ImmutableHashSet<int> GetAccumulators(ContainerContext container)
@@ -174,12 +195,11 @@ internal static class BlankLineKeptPairs
 			lock (gate)
 			{
 				_joined ??= [];
-				(bool ReadsRuns, bool ReadsAnchors, int Ignored) key = (container.ReadsRuns, container.ReadsAnchors, container.IgnoredAnchorKeepers);
 
-				if (_joined.TryGetValue(key, out ImmutableHashSet<int>? joined))
+				if (_joined.TryGetValue(container.ClaimView, out ImmutableHashSet<int>? joined))
 					return joined;
 
-				int[] starts = GetProjection(container);
+				int[] starts = GetGroupStarts(container);
 				ImmutableHashSet<int>.Builder builder = ImmutableHashSet.CreateBuilder<int>();
 
 				for (int boundary = 1; boundary < starts.Length; boundary++)
@@ -189,43 +209,43 @@ internal static class BlankLineKeptPairs
 				}
 
 				joined = builder.ToImmutable();
-				_joined.Add(key, joined);
+				_joined.Add(container.ClaimView, joined);
 
 				return joined;
 			}
 		}
 
-		/// <summary>Gets the multi-line boundaries moved above kept groups, which each owner read repeats.</summary>
+		/// <summary>
+		/// Gets the multi-line boundaries displaced above kept groups, which each owner read repeats.
+		/// </summary>
 		public ImmutableHashSet<int> GetDisplaced(ContainerContext container, Func<ContainerContext, ImmutableHashSet<int>> readDisplaced)
 		{
 			lock (gate)
 			{
 				_displaced ??= [];
-				(bool ReadsRuns, bool ReadsAnchors, int Ignored) key = (container.ReadsRuns, container.ReadsAnchors, container.IgnoredAnchorKeepers);
 
-				if (_displaced.TryGetValue(key, out ImmutableHashSet<int>? displaced))
+				if (_displaced.TryGetValue(container.ClaimView, out ImmutableHashSet<int>? displaced))
 					return displaced;
 
 				displaced = readDisplaced(container);
 
-				_displaced.Add(key, displaced);
+				_displaced.Add(container.ClaimView, displaced);
 				return displaced;
 			}
 		}
 
-		public int[] GetProjection(ContainerContext container)
+		public int[] GetGroupStarts(ContainerContext container)
 		{
 			lock (gate)
 			{
-				_projections ??= [];
-				(bool ReadsRuns, bool ReadsAnchors, int Ignored) key = (container.ReadsRuns, container.ReadsAnchors, container.IgnoredAnchorKeepers);
+				_groupStarts ??= [];
 
-				if (_projections.TryGetValue(key, out int[]? starts))
+				if (_groupStarts.TryGetValue(container.ClaimView, out int[]? starts))
 					return starts;
 
-				starts = ReadOuterStarts(container);
+				starts = ReadGroupStarts(container);
 
-				_projections.Add(key, starts);
+				_groupStarts.Add(container.ClaimView, starts);
 				return starts;
 			}
 		}
@@ -235,32 +255,31 @@ internal static class BlankLineKeptPairs
 			lock (gate)
 			{
 				_initializations ??= [];
-				(bool ReadsRuns, bool ReadsAnchors, int Ignored) key = (container.ReadsRuns, container.ReadsAnchors, container.IgnoredAnchorKeepers);
 
-				if (_initializations.TryGetValue(key, out ImmutableHashSet<int>? gaps))
+				if (_initializations.TryGetValue(container.ClaimView, out ImmutableHashSet<int>? gaps))
 					return gaps;
 
 				gaps = ReadInitializationGaps(container);
 
-				_initializations.Add(key, gaps);
+				_initializations.Add(container.ClaimView, gaps);
 				return gaps;
 			}
 		}
 
-		public ImmutableHashSet<int> GetAnchors(ContainerContext container, StanzaRule keeper)
+		public ImmutableHashSet<int> GetOpenings(ContainerContext container, StanzaRule keeper)
 		{
 			lock (gate)
 			{
-				_anchors ??= [];
-				(StanzaRule Keeper, bool ReadsRuns, int Ignored) key = (keeper, container.ReadsRuns, container.IgnoredAnchorKeepers);
+				_openings ??= [];
+				(StanzaRule Keeper, bool ReadsRuns, OpeningKeepers Ignored) key = (keeper, container.ReadsRuns, container.IgnoredOpeningKeepers);
 
-				if (_anchors.TryGetValue(key, out ImmutableHashSet<int>? anchors))
-					return anchors;
+				if (_openings.TryGetValue(key, out ImmutableHashSet<int>? openings))
+					return openings;
 
-				anchors = BlankLineOwnership.ReadAskedAnchors(container with { ReadsAnchors = true }, keeper);
+				openings = BlankLineOwnership.ReadAskedOpenings(container with { ReadsOpenings = true }, keeper);
 
-				_anchors.Add(key, anchors);
-				return anchors;
+				_openings.Add(key, openings);
+				return openings;
 			}
 		}
 
@@ -270,12 +289,12 @@ internal static class BlankLineKeptPairs
 			{
 				_boundaries ??= [];
 
-				if (_boundaries.TryGetValue((gather, keep, container.IgnoredAnchorKeepers), out ImmutableHashSet<int>? boundaries))
+				if (_boundaries.TryGetValue((gather, keep, container.IgnoredOpeningKeepers), out ImmutableHashSet<int>? boundaries))
 					return boundaries;
 
 				boundaries = ReadRunRuleBoundaries(container, gather, keep);
 
-				_boundaries.Add((gather, keep, container.IgnoredAnchorKeepers), boundaries);
+				_boundaries.Add((gather, keep, container.IgnoredOpeningKeepers), boundaries);
 				return boundaries;
 			}
 		}
@@ -311,11 +330,11 @@ internal static class BlankLineKeptPairs
 
 		bool HasStableOpening(int boundary)
 		{
-			if (boundary == 1 || container.ReadsAnchors)
+			if (boundary == 1 || container.ReadsOpenings)
 				return true;
 
-			// Native anchor reads stop the upper-removal preview from planning these same joins again.
-			upperRemovals ??= ReadRunBoundaries(container with { ReadsRuns = true, ReadsAnchors = true }, keeper);
+			// Reading openings as written keeps the run preview from planning these joins again.
+			upperRemovals ??= ReadRunBoundaries(container with { ReadsRuns = true, ReadsOpenings = true }, keeper);
 			return !upperRemovals.Contains(boundary - 1);
 		}
 
@@ -342,15 +361,20 @@ internal static class BlankLineKeptPairs
 		return gaps.ToImmutable();
 	}
 
-	private static ImmutableHashSet<int> ReadRunRuleBoundaries(ContainerContext container, StanzaRule gather, StanzaRule keep)
+	private static ImmutableHashSet<int> ReadRunRuleBoundaries(
+		ContainerContext container,
+		StanzaRule gather,
+		StanzaRule keep,
+		bool judgesMembers = false
+	)
 	{
 		ImmutableHashSet<int>.Builder boundaries = ImmutableHashSet.CreateBuilder<int>();
 
 		if (IsJudgedBy(container, gather))
-			AddRunBoundaries(container, runRule: gather, runs: BlankLineLooseRuns.ReadRuns(container, gather, judgesMembers: false), boundaries);
+			AddRunBoundaries(container, runRule: gather, runs: BlankLineLooseRuns.ReadRuns(container, gather, judgesMembers), boundaries);
 
 		if (IsJudgedBy(container, keep))
-			AddRunBoundaries(container, runRule: keep, runs: BlankLineKeptRuns.ReadRuns(container, keep, judgesMembers: false).Runs, boundaries);
+			AddRunBoundaries(container, runRule: keep, runs: BlankLineKeptRuns.ReadRuns(container, keep, judgesMembers).Runs, boundaries);
 
 		return boundaries.ToImmutable();
 	}
@@ -377,26 +401,26 @@ internal static class BlankLineKeptPairs
 		}
 	}
 
-	/// <summary>Moves a separating boundary above the kept group that contains it.</summary>
-	public static ImmutableArray<int> ReadOuterBoundaries(ContainerContext container, ImmutableArray<int> boundaries)
+	/// <summary>Displaces each boundary inside a kept group to its opening and leaves the others in place.</summary>
+	public static ImmutableArray<int> ReadDisplacedBoundaries(ContainerContext container, ImmutableArray<int> boundaries)
 	{
-		if (boundaries.IsEmpty || !HasEnabledRule(container))
+		if (boundaries.IsEmpty || !HasRuleOn(container))
 			return boundaries;
 
-		int[] starts = container.RunOwnership!.GetProjection(container);
+		int[] starts = container.RunOwnership!.GetGroupStarts(container);
 
 		ImmutableHashSet<int>? runs = null;
-		ImmutableArray<int>.Builder outer = ImmutableArray.CreateBuilder<int>();
+		ImmutableArray<int>.Builder displaced = ImmutableArray.CreateBuilder<int>();
 
 		bool IsUpperAvailable(int start)
 		{
-			return start > 0
-				&& (
-					container.ReadsRuns
-					|| container.ReadsAnchors
-					|| !(runs ??= ReadRunBoundaries(container, StanzaRules.KeepGuardWithBinding)).Contains(start)
-				)
-				&& IsWhitespaceGap(container.Siblings[start - 1], container.Siblings[start], container.CancellationToken);
+			if (start <= 0 || !IsWhitespaceGap(container.Siblings[start - 1], container.Siblings[start], container.CancellationToken))
+				return false;
+
+			return container.Node is TypeDeclarationSyntax
+				|| container.ReadsRuns
+				|| container.ReadsOpenings
+				|| !(runs ??= ReadRunBoundaries(container, StanzaRules.KeepGuardWithBinding)).Contains(start);
 		}
 
 		foreach (int boundary in boundaries)
@@ -404,13 +428,13 @@ internal static class BlankLineKeptPairs
 			int start = starts[boundary];
 
 			if (start == boundary || IsUpperAvailable(start))
-				outer.Add(start);
+				displaced.Add(start);
 		}
 
-		return [.. outer.Distinct()];
+		return [.. displaced.Distinct()];
 	}
 
-	private static int[] ReadOuterStarts(ContainerContext container)
+	private static int[] ReadGroupStarts(ContainerContext container)
 	{
 		ImmutableHashSet<int> bindings = BlankLineCheckedStanzas.ReadConnectedBindingGaps(container);
 		int[] starts = new int[container.Siblings.Length];
@@ -486,7 +510,7 @@ internal static class BlankLineKeptPairs
 		}
 
 		// The run rules read the claims as they read their runs, so the claim inside that read takes the gap above as it stands.
-		return container.ReadsAnchors
+		return container.ReadsOpenings
 			|| !ReadRunBoundaries(container with { ReadsRuns = false }, StanzaRules.KeepJumpWithBinding).Contains(boundary - 1);
 	}
 
@@ -500,9 +524,9 @@ internal static class BlankLineKeptPairs
 
 		return BlankLineGaps.HasBlankLineBetween(previous, next)
 			|| (
-				!container.ReadsAnchors
+				!container.ReadsOpenings
 				&& IsWhitespaceGap(previous, next, container.CancellationToken)
-				&& container.RunOwnership?.GetAnchors(container, keeper).Contains(boundary) == true
+				&& container.RunOwnership?.GetOpenings(container, keeper).Contains(boundary) == true
 			);
 	}
 
@@ -520,7 +544,7 @@ internal static class BlankLineKeptPairs
 
 	/// <summary>Whether a single-line assertion narrows a name the unit above binds.</summary>
 	/// <remarks>
-	/// An assertion with another below it leads the assert phase of a test, so it stays with that run.
+	/// Only a binding can open the phase, so the checks below it are read once per run.
 	/// </remarks>
 	private static bool IsAssertionOfBinding(ContainerContext container, int boundary)
 	{
@@ -528,32 +552,41 @@ internal static class BlankLineKeptPairs
 		SemanticModel semanticModel = container.Context.SemanticModel;
 		SyntaxNode next = siblings[boundary];
 
-		return IsEligibleAssertion(container, boundary) && ReadNarrowedNames(next, semanticModel).Overlaps(ReadBoundNames(siblings[boundary - 1]));
+		HashSet<string> bound = ReadBoundNames(siblings[boundary - 1]);
+
+		return bound.Count > 0 && ReadNarrowedNames(next, semanticModel).Overlaps(bound) && IsEligibleAssertion(container, boundary);
 	}
 
 	public static bool IsEligibleAssertion(ContainerContext container, int index)
 	{
 		ImmutableArray<SyntaxNode> siblings = container.Siblings;
 		SemanticModel semanticModel = container.Context.SemanticModel;
-		SyntaxNode unit = siblings[index];
 
-		if (StanzaSyntax.IsMultiLine(unit) || ReadNarrowedNames(unit, semanticModel).Count == 0)
-			return false;
+		for (int at = index; at < siblings.Length; at++)
+		{
+			SyntaxNode unit = siblings[at];
 
-		return index + 1 == siblings.Length
-			|| !IsWhitespaceGap(unit, siblings[index + 1], container.CancellationToken)
-			|| !IsAssertion(siblings[index + 1], container.Options, semanticModel);
+			if (at > index && !IsWhitespaceGap(siblings[at - 1], unit, container.CancellationToken))
+				break;
+
+			if (ReadNarrowedNames(unit, semanticModel).Count == 0)
+				return at > index && !IsAssertionCall(unit, container.Options);
+
+			if (StanzaSyntax.IsMultiLine(unit))
+				return false;
+		}
+
+		return true;
 	}
 
-	/// <summary>Whether the unit calls an assertion root or narrows a name.</summary>
-	private static bool IsAssertion(SyntaxNode unit, StanzaOptions options, SemanticModel semanticModel)
+	private static bool IsAssertionCall(SyntaxNode unit, StanzaOptions options)
 	{
 		if (unit is not ExpressionStatementSyntax statement || BlankLineExpressions.FindInvocation(statement.Expression) is not { } invocation)
 			return false;
 
 		ExpressionSyntax callee = BlankLineExpressions.GetRootInvocation(invocation).Expression;
 
-		return BlankLineExpressions.FindRoot(callee, options.AssertionRoots) is not null || ReadNarrowedNames(unit, semanticModel).Count > 0;
+		return BlankLineExpressions.FindRoot(callee, options.AssertionRoots) is not null || BlankLineCheckedStanzas.IsAssertionRoot(unit, options);
 	}
 
 	/// <summary>Reads the names a call narrows by the flow attributes of the parameters it passes them to.</summary>
@@ -768,7 +801,7 @@ internal static class BlankLineKeptPairs
 
 		bool IsOuterRead(IdentifierNameSyntax name)
 		{
-			if (!IsRead(name))
+			if (!IsValueName(name) || IsWriteOnlyTarget(name))
 				return false;
 
 			if (semanticModel.GetSymbolInfo(name).Symbol is not { } symbol)
@@ -786,20 +819,25 @@ internal static class BlankLineKeptPairs
 			return !inside;
 		}
 
-		return expression
-			.DescendantNodesAndSelf(node =>
-				node is not InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } invocation
-				|| semanticModel.GetOperation(invocation) is not INameOfOperation
-			)
-			.OfType<IdentifierNameSyntax>()
-			.Where(IsOuterRead)
-			.Select(name => name.Identifier.ValueText);
+		return ReadIdentifiers(expression, semanticModel).Where(IsOuterRead).Select(name => name.Identifier.ValueText);
+	}
+
+	/// <summary>Skips operands of the built-in <c>nameof</c>, but visits arguments of a method of that name.</summary>
+	public static IEnumerable<IdentifierNameSyntax> ReadIdentifiers(SyntaxNode expression, SemanticModel semanticModel) =>
+		ReadValueNodes(expression, semanticModel).OfType<IdentifierNameSyntax>();
+
+	public static IEnumerable<SyntaxNode> ReadValueNodes(SyntaxNode expression, SemanticModel semanticModel)
+	{
+		return expression.DescendantNodesAndSelf(node =>
+			node is not InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } invocation
+			|| semanticModel.GetOperation(invocation) is not INameOfOperation
+		);
 	}
 
 	/// <summary>Whether the name stands as a value of its own, not as the member a dot or a label names.</summary>
-	private static bool IsRead(IdentifierNameSyntax name)
+	public static bool IsValueName(IdentifierNameSyntax name)
 	{
-		bool value = name.Parent switch
+		return name.Parent switch
 		{
 			MemberAccessExpressionSyntax access => access.Expression == name,
 			MemberBindingExpressionSyntax => false,
@@ -807,11 +845,9 @@ internal static class BlankLineKeptPairs
 			QualifiedNameSyntax => false,
 			_ => !SyntaxFacts.IsInTypeOnlyContext(name),
 		};
-
-		return value && !IsWriteOnlyTarget(name);
 	}
 
-	private static bool IsWriteOnlyTarget(ExpressionSyntax target)
+	public static bool IsWriteOnlyTarget(ExpressionSyntax target)
 	{
 		while (true)
 		{

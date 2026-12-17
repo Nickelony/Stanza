@@ -35,12 +35,16 @@ and writes an element that does not fit on one line as a block.
   A closing mark, such as `?`, `,` or `)`, stays with the word before it, and an opening mark, `(`, `[` or `{`, with the word after it.
 - So no line starts with a closing mark or ends on an opening one.
   `#, ?, and %`, `(* and ?)`, `[ U+0000 ]` and `( see above )` come out as written.
+- No line after the first of a paragraph starts with a word that would read as Markdown there, such as `-`, `1.` or `|`.
+  The word ends the line before instead, even past the width.
+- A comment with a list for [`ZA0914`](ZA0914-Order-the-elements-of-a-documentation-list.md) to order waits for that rule.
 - A `<list>` or a `<table>` is laid out with the comment, as [`ZA0904`](ZA0904-Lay-out-the-items-of-a-documentation-list.md) describes.
   Prose on both sides of a list gains a `<para>` pair around each run.
 - [`ZA0902`](ZA0902-Mark-documentation-paragraphs.md) wraps a comment only as it writes the paragraphs,
   so enable both rules together: this one wraps the comment again whenever a later change widens a line.
 - A top-level element that holds a `<code>` block, an `<include>` or an `<inheritdoc>` stays exactly as written,
   and the elements beside it are laid out.
+- So does a top-level element with [Markdown whose lines carry meaning](../Limitations.md), such as a list.
 - A comment that holds an element marked `xml:space="preserve"`, and one that shares its first or last line with code, is left alone whole,
   as [Limitations](../Limitations.md) lists with the others.
 - A comment that holds an attribute value spanning lines is left alone whole too,

@@ -41,7 +41,7 @@ export function classifyValues(file: string, cells: string[], profiles: readonly
 	const literals: string[] = [];
 	const ranges: Array<[number, number]> = [];
 
-	let list = false;
+	let list: string[] | undefined;
 	let profile = false;
 
 	for (const cell of cells) {
@@ -52,15 +52,15 @@ export function classifyValues(file: string, cells: string[], profiles: readonly
 			continue;
 		}
 
+		const found = [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
+
 		if (range) {
 			ranges.push([Number(range[1]), Number(range[2])]);
 		} else if (/comma separated list/.test(plain)) {
-			list = true;
+			list = found;
 		} else if (/a profile name/.test(plain)) {
 			profile = true;
 		} else {
-			const found = [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
-
 			const rest = cell
 				.replace(/`[^`]*`/g, '')
 				.replace(/\bor\b|,/g, '')
@@ -88,7 +88,7 @@ export function classifyValues(file: string, cells: string[], profiles: readonly
 	}
 
 	if (list) {
-		return { kind: 'list', choices: [], min: null, max: null, words: [], perFile: false };
+		return { kind: 'list', choices: list, min: null, max: null, words: [], perFile: false };
 	}
 
 	if (profile) {
@@ -122,6 +122,9 @@ export interface ParsedOption extends Omit<Option<SourceSnippet>, 'rules' | 'def
 
 /** A Default line such as "`all` in the analyzer, and the profile's own scope in the tool" gives the tool a default that depends on the file. */
 const toolDefault = /\bin the tool\b|\bthe profile's\b/;
+
+/** The opening of a page whose key a minor release may change, such as the survey's. */
+const experimentalMark = /^\*\*Experimental\.\*\*/;
 
 /** Whether the tool default of such a line is the profile's own, as the scope's is. */
 const profileDefault = /\bthe profile's\b/;
@@ -194,6 +197,7 @@ export function parseOptionPage(file: string, text: string, profiles: readonly s
 	}
 
 	const { lines: intro, end: cursor } = readParagraph(head, skipBlank(head, 1));
+
 	const defaultAt = intro.findIndex((line) => line.startsWith('Default: '));
 	const readAt = intro.findIndex((line) => line.startsWith('Read by '));
 
@@ -207,6 +211,7 @@ export function parseOptionPage(file: string, text: string, profiles: readonly s
 
 	const defaultMarkdown = intro.slice(defaultAt, readAt).join(' ').slice('Default: '.length).replace(/\.$/, '');
 	const readBy = intro.slice(readAt).join(' ');
+
 	const { raw, examples } = readOptionBody(head.slice(cursor).join('\n'), rest);
 	const valueTable = raw.find((block) => block.kind === 'table' && plainText(block.head[0] ?? '').toLowerCase() === 'value');
 
@@ -268,5 +273,6 @@ export function parseOptionPage(file: string, text: string, profiles: readonly s
 
 		file,
 		pageUrl: repositoryFile(file),
+		...(experimentalMark.test(intro[0] ?? '') ? { experimental: true } : {}),
 	};
 }

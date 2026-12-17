@@ -1,0 +1,12 @@
+=== before ===
+local M = {}
+
+---@class Options
+---@field size number
+
+--- The module.
+local Module = {}
+
+---@alias Mode "a" | "b"
+
+function M.run() end

@@ -13,7 +13,8 @@ using Nickelony.Stanza.Analyzers.MarkupLiterals;
 
 namespace Nickelony.Stanza.Analyzers.CodeFixes;
 
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BlankLineCodeFixProvider)), Shared]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BlankLineCodeFixProvider))]
+[Shared]
 internal sealed class BlankLineCodeFixProvider : StanzaCodeFixProvider
 {
 	private const string AddBlankLine = "Add the blank line";
@@ -59,6 +60,12 @@ internal sealed class BlankLineCodeFixProvider : StanzaCodeFixProvider
 				create: FromSync(static (document, diagnostic) => CreateTokenInsertion(document.Root, document.Text, diagnostic))
 			),
 
+			GapFix.FileHeaderInsertion => FixRow.For(
+				descriptor: rule.Descriptor,
+				title: AddBlankLine,
+				create: FromSync(static (document, diagnostic) => CreateFileHeaderInsertion(document.Root, document.Text, diagnostic))
+			),
+
 			GapFix.AdjacentRemoval => FixRow.For(
 				descriptor: rule.Descriptor,
 				title: RemoveBlankLine,
@@ -71,7 +78,7 @@ internal sealed class BlankLineCodeFixProvider : StanzaCodeFixProvider
 			GapFix.RunRemoval => FixRow.For(
 				descriptor: rule.Descriptor,
 				title: "Remove the blank lines of the run",
-				create: FromSync(static (document, diagnostic) => CreateRunRemoval(document.Root, document.Text, diagnostic))
+				create: FromSync(CreateRunRemoval)
 			),
 
 			GapFix.DeclarationGapRemoval => FixRow.For(
@@ -120,6 +127,13 @@ internal sealed class BlankLineCodeFixProvider : StanzaCodeFixProvider
 			&& BlankLineGaps.CreateTokenInsertion(sourceText, tokenPair.Previous, tokenPair.Next) is { } insertion
 			? [insertion]
 			: [];
+	}
+
+	private static ImmutableArray<TextChange> CreateFileHeaderInsertion(SyntaxNode root, SourceText sourceText, Diagnostic diagnostic)
+	{
+		// The diagnostic sits on the last comment of the header, which is trivia of the first token of the file.
+		SyntaxToken firstToken = root.FindToken(diagnostic.Location.SourceSpan.Start);
+		return BlankLineFileHeaders.CreateInsertion(sourceText, firstToken) is { } insertion ? [insertion] : [];
 	}
 
 	private static ImmutableArray<TextChange> CreateSiblingInsertion(SyntaxNode root, SourceText sourceText, Diagnostic diagnostic)
@@ -187,15 +201,22 @@ internal sealed class BlankLineCodeFixProvider : StanzaCodeFixProvider
 			: null;
 	}
 
-	private static ImmutableArray<TextChange> CreateRunRemoval(SyntaxNode root, SourceText sourceText, Diagnostic diagnostic)
+	private static ImmutableArray<TextChange> CreateRunRemoval(FixDocument document, Diagnostic diagnostic)
 	{
-		return
-			FixOptions.Parse(diagnostic) is { RunStart: { } runStart, RunEnd: { } runEnd } fixOptions
-			&& StanzaDiagnosticLookup.FindNeighborUnits(root, diagnostic) is { } neighbors
-			&& StanzaSyntax.FindContainer(neighbors.Next) is { } container
+		if (
+			StanzaDiagnosticLookup.FindNeighborUnits(document.Root, diagnostic) is not { } neighbors
+			|| StanzaSyntax.FindContainer(neighbors.Next) is not { } container
+		)
+		{
+			return [];
+		}
+
+		(ImmutableArray<SyntaxNode> siblings, Diagnostic? first) = document.GetRun(container, diagnostic);
+
+		return FixOptions.Parse(diagnostic, firstRun: first) is { RunStart: { } runStart, RunEnd: { } runEnd } fixOptions
 			? BlankLineLooseRuns.CreateRemoval(
-				sourceText,
-				siblings: StanzaSyntax.ReadSiblings(container),
+				sourceText: document.Text,
+				siblings,
 				runStart,
 				runEnd,
 				ruleId: diagnostic.Id,

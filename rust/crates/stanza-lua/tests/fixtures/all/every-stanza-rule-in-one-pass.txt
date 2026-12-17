@@ -1,0 +1,209 @@
+=== before ===
+#!/usr/bin/env lua
+-- Copyright 2026.
+local util = require("util")
+local log = require("log")
+local M = {}
+--- Options of a run.
+
+
+---@type table
+local Options = {}
+log.info("a")
+log.info("b")
+assert(M)
+assert(Options)
+--#region Helpers
+local function helper()
+
+  --#region Empty
+  --#endregion
+  return util
+
+
+end
+--#endregion
+--- The count.
+
+local count = 0
+assert(count)
+assert(M)
+local t = {
+  a = 1,
+
+  b = 2,
+}
+-- stylua: ignore start
+
+local grid = { 1,0,
+               0,1 }
+
+-- stylua: ignore end
+local function load(path)
+  if not path then return nil end
+  local file = io.open(path)
+  file.mode = "r"
+  file.size = 0
+  -- Read it.
+  local text = file:read("*a")
+  for _, line in ipairs(lines) do
+    use(line)
+  end
+  return text
+end
+local function a() end
+local function b() end
+local function c()
+
+  step()
+
+  step()
+
+  step()
+
+  step()
+end
+local function pair()
+  local x = 1
+
+  return x
+end
+local limit = 3
+local function clamp(x) return math.min(x, limit) end
+local function double(x) return x * 2 end
+print(clamp(double(2)))
+local function sum(a, b)
+  local s = a + b
+  log(s)
+  return s
+end
+local function report()
+  print(1)
+  print(2)
+  -- Then three.
+  print(3)
+end
+local config = {
+  name = "x",
+  options = {
+    debug = true,
+  },
+}
+--#region Api
+M.load = load
+--#endregion
+return M
+=== after ===
+#!/usr/bin/env lua
+-- Copyright 2026.
+
+local util = require("util")
+local log = require("log")
+
+local M = {}
+
+--- Options of a run.
+
+---@type table
+local Options = {}
+
+log.info("a")
+log.info("b")
+
+assert(M)
+assert(Options)
+
+--#region Helpers
+
+local function helper()
+  return util
+end
+
+--#endregion Helpers
+
+--- The count.
+local count = 0
+
+assert(count)
+assert(M)
+
+local t = {
+  a = 1,
+  b = 2,
+}
+
+-- stylua: ignore start
+local grid = { 1,0,
+               0,1 }
+-- stylua: ignore end
+
+local function load(path)
+  if not path then return nil end
+
+  local file = io.open(path)
+
+  file.mode = "r"
+  file.size = 0
+
+  -- Read it.
+  local text = file:read("*a")
+
+  for _, line in ipairs(lines) do
+    use(line)
+  end
+
+  return text
+end
+
+local function a() end
+local function b() end
+
+local function c()
+  step()
+  step()
+  step()
+  step()
+end
+
+local function pair()
+  local x = 1
+  return x
+end
+
+local limit = 3
+
+local function clamp(x) return math.min(x, limit) end
+local function double(x) return x * 2 end
+
+print(clamp(double(2)))
+
+local function sum(a, b)
+  local s = a + b
+  log(s)
+
+  return s
+end
+
+local function report()
+  print(1)
+  print(2)
+
+  -- Then three.
+  print(3)
+end
+
+local config = {
+  name = "x",
+
+  options = {
+    debug = true,
+  },
+}
+
+--#region Api
+
+M.load = load
+
+--#endregion Api
+
+return M

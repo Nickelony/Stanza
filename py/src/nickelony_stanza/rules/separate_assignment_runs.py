@@ -8,7 +8,7 @@ from nickelony_stanza.rules.claims import claim_run_boundary
 RULE = Rule(
     code="ZA3009",
     name="separate-assignment-runs",
-    level="strong",
+    level="stanza",
     message="Add a blank line between this assignment run and its neighbor.",
     description="Separate a run of two or more assignments from the statements beside it.",
     claim=claim_run_boundary("assignment"),

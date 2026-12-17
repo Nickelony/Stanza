@@ -1,0 +1,13 @@
+=== before ===
+fn a() {}
+/// Documented and multi-line.
+fn b() {
+    work();
+}
+=== after ===
+fn a() {}
+
+/// Documented and multi-line.
+fn b() {
+    work();
+}

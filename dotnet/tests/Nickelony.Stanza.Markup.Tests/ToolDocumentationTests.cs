@@ -6,8 +6,8 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Cli;
-using Nickelony.Stanza.Markup.Collection;
 using Nickelony.Stanza.Markup.Core;
+using Nickelony.Stanza.Shared;
 using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Markup.Tests;
@@ -103,7 +103,7 @@ public sealed partial class ToolDocumentationTests
 		];
 
 		Assert.IsTrue(
-			documented.SetEquals(MarkupDirectoryWalker.SkippedDirectories),
+			documented.SetEquals(MarkupDirectories.Skipped),
 
 			"The directories the command reference lists are not the directories the scan skips: "
 				+ string.Join(", ", documented.OrderBy(name => name, StringComparer.Ordinal))

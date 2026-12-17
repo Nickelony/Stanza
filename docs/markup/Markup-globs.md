@@ -1,8 +1,9 @@
 # Markup globs
 
-`stanza-markup` reads a glob on the command line, in `--exclude` and in an `.editorconfig` section header with one dialect,
+`stanza-markup` reads a glob on the command line and in `--exclude` with one dialect,
 and this page lists what that dialect refuses and how it reads a path.
 The [command reference](Markup-command-reference.md#paths-and-globs) says what each place does with a glob.
+An `.editorconfig` section header is read as Roslyn reads it instead, as [Markup configuration](Markup-configuration.md#section-globs) says.
 
 ## Refused globs
 
@@ -11,14 +12,14 @@ The [command reference](Markup-command-reference.md#paths-and-globs) says what e
 - A pattern of about 200 literal characters or wildcards is refused too, and a class such as `[a-c]` counts as one wildcard.
 - A pattern of more than 1,024 characters is refused before it is translated, which bounds the time the translation takes;
   a rooted pattern is measured without its leading `/`.
-- A section glob in `.editorconfig` that the dialect refuses matches nothing and is a warning, which `--strict` makes an error.
 
 ## Escaping
 
-- A command-line glob or `--exclude` turns each backslash into a slash,
-  so a backslash escapes the character after it only in `.editorconfig` sections.
+- A command-line glob or `--exclude` turns each backslash into a slash, so a backslash escapes nothing.
 - A command-line glob therefore cannot escape a bracket: write `?` for each bracket of a directory name,
   so `a?1?/*.xml` reaches the files under `a[1]`. A path without a wildcard is read as written.
+- A hyphen at either end of a character class stands for itself.
+  `[!-a]` and `[!a-]` both match `1` and skip `-` and `a`.
 
 ## Roots and the working directory
 
@@ -38,3 +39,5 @@ The [command reference](Markup-command-reference.md#paths-and-globs) says what e
 
 - A plain name such as `src` skips each file of that name, and each directory of that name below the working directory.
 - An `--exclude` with a wildcard in its last segment, such as `gen*`, skips files only, never a directory.
+- When a glob finds no match outside the exclusions, the tool may list names in excluded directories to count all matches.
+  It never opens those files.

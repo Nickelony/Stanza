@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import textwrap
+
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,17 +28,21 @@ def _name(call: str, *, options: Options | None = None, rules: tuple[str, ...] =
 
 @pytest.mark.parametrize(
     ("call", "expected"),
+
     [
         ('draw(640, 480, True, "a.png")', 'draw(width=640, height=480, smooth=True, path="a.png")'),
         ('draw(640, 480, True, path="a.png")', 'draw(width=640, height=480, smooth=True, path="a.png")'),
+
         (
             'draw(640, 480, True, "a.png", scale=2.0)',
             'draw(width=640, height=480, smooth=True, path="a.png", scale=2.0)',
         ),
+
         ('draw(width, height, True, "a.png")', 'draw(width, height, smooth=True, path="a.png")'),
         ('draw(width, 480, height, "a.png")', 'draw(width, height=480, smooth=height, path="a.png")'),
         ('draw(height, width, True, "a.png")', 'draw(width=height, height=width, smooth=True, path="a.png")'),
         ("draw(width, height, smooth, path)", "draw(width, height, smooth, path)"),
+
         (
             'draw(width=640, height=480, smooth=True, path="a.png")',
             'draw(width=640, height=480, smooth=True, path="a.png")',
@@ -58,6 +63,7 @@ def test_require_names_an_identifier_that_carries_its_parameters_name() -> None:
 
 @pytest.mark.parametrize(
     ("limit", "call", "expected"),
+
     [
         (4, 'draw(640, 480, "a.png")', 'draw(640, 480, "a.png")'),
         (3, 'draw(640, 480, "a.png")', 'draw(width=640, height=480, smooth="a.png")'),
@@ -73,6 +79,7 @@ def test_a_call_is_judged_from_the_number_of_arguments_it_writes(limit: int, cal
 
 @pytest.mark.parametrize(
     ("definition", "call", "expected"),
+
     [
         ("def f(a, b, /, c, d): ...\n", "f(1, 2, 3, 4)", "f(1, 2, c=3, d=4)"),
         ("def f(a, b, c, d, /): ...\n", "f(1, 2, 3, 4)", "f(1, 2, 3, 4)"),
@@ -83,6 +90,7 @@ def test_a_call_is_judged_from_the_number_of_arguments_it_writes(limit: int, cal
         ("def f(a, b, c, d): ...\n", "f(*items, 2, 3, 4)", "f(*items, 2, 3, 4)"),
         ("def f(a, b, c, d): ...\n", "f(1, 2, 3, **rest)", "f(1, 2, 3, **rest)"),
         ("class C:\n    def m(self, a, b, c): ...\n", "C.m(C(), 1, 2, 3)", "C.m(C(), a=1, b=2, c=3)"),
+
         (
             "class C:\n    @classmethod\n    def m(cls, a, b, c, d): ...\n",
             "C.m(1, 2, 3, 4)",
@@ -96,6 +104,7 @@ def test_an_argument_that_cannot_take_a_name_stays_positional(definition: str, c
 
 @pytest.mark.parametrize(
     ("call", "literals", "expected"),
+
     [
         ("save(p, True, None)", "keywords", "save(p, overwrite=True, backup=None)"),
         ("save(p, True, None)", "bool", "save(p, overwrite=True, backup=None)"),
@@ -132,6 +141,7 @@ def test_za3502_names_the_call_za3501_cannot_finish() -> None:
 
 @pytest.mark.parametrize(
     ("patterns", "named"),
+
     [
         ((), True),
         (("draw",), False),
@@ -150,6 +160,7 @@ def test_the_ignore_patterns_match_the_written_callee_and_its_resolved_name(
 
 @pytest.mark.parametrize(
     ("text", "silenced"),
+
     [
         ('draw(640, 480, True, "a.png")  # noqa: ZA3501\n', True),
         ('draw(640, 480, True, "a.png")  # noqa: ZA3502\n', False),
@@ -166,6 +177,7 @@ def test_a_noqa_comment_on_the_call_or_its_statement_silences_the_call(text: str
 
 @pytest.mark.parametrize(
     ("call", "expected"),
+
     [
         ("draw((640), (480), True, x)", "draw(width=(640), height=(480), smooth=True, path=x)"),
         ("draw(640, 480, True, x,)", "draw(width=640, height=480, smooth=True, path=x,)"),
@@ -176,10 +188,12 @@ def test_a_noqa_comment_on_the_call_or_its_statement_silences_the_call(text: str
         ("draw((y := 1), 480, True, x)", "draw(width=(y := 1), height=480, smooth=True, path=x)"),
         ("draw(y := 1, 480, True, x)", "draw(y := 1, 480, True, x)"),
         ("draw((i for i in a), 480, True, x)", "draw(width=(i for i in a), height=480, smooth=True, path=x)"),
+
         (
             "draw(draw(1, 2, 3, 4), 480, True, x)",
             "draw(width=draw(width=1, height=2, smooth=3, path=4), height=480, smooth=True, path=x)",
         ),
+
         ('draw(640, 480, True, f"{x}")', 'draw(width=640, height=480, smooth=True, path=f"{x}")'),
     ],
 )
@@ -259,6 +273,7 @@ _PAIR = "def f(a, b):\n    return a, b\n\n\ndef g(a):\n    return a\n\n\n"
 @_NEEDS_FSTRING_TOKENS
 @pytest.mark.parametrize(
     "field",
+
     [
         "f(True, 2)=",
         " f(True, 2) = ",
@@ -267,6 +282,7 @@ _PAIR = "def f(a, b):\n    return a, b\n\n\ndef g(a):\n    return a\n\n\n"
         "f(True, 2)=!s:>20",
         "g(f(True, 2))=",
         "not f(True, 2)=",
+        "# f(True, 2)\n f(True, 2)=",
     ],
 )
 def test_a_call_inside_a_self_documenting_f_string_field_is_left_alone_and_blocks_no_other_fix(field: str) -> None:
@@ -312,6 +328,15 @@ def test_a_call_in_an_ordinary_field_next_to_a_self_documenting_one_is_still_nam
     assert fix_with(before, "ZA3502") == expected
 
 
+@pytest.mark.parametrize("rule", ["ZA3501", "ZA3502"])
+def test_one_protected_insertion_keeps_the_whole_call_positional(rule: str) -> None:
+    text = DRAW + "draw(1, 2, True,\n    # fmt: off\n    (4),\n    # fmt: on\n)\n"
+
+    assert findings_with(text, rule) == []
+    assert fix_with(text, rule) == text
+    assert fix_with(text.replace("# fmt: off", "# arguments"), rule).endswith("    path=(4),\n    # fmt: on\n)\n")
+
+
 def test_a_call_inside_a_fmt_off_region_is_left_alone() -> None:
     text = DRAW + "# fmt: off\ndraw(1, 2, 3, 4)\n# fmt: on\ndraw(1, 2, 3, 4)\n"
 
@@ -321,6 +346,7 @@ def test_a_call_inside_a_fmt_off_region_is_left_alone() -> None:
 
 @pytest.mark.parametrize(
     "statement",
+
     [
         "draw(1, 2, 3, 4)  # fmt: skip",
         "x = [draw(1, 2, 3, 4)]  # noqa: E501 # fmt: skip",
@@ -351,6 +377,7 @@ def test_a_tree_too_deep_to_check_refuses_the_fix() -> None:
 
 @pytest.mark.parametrize(
     ("text", "expected"),
+
     [
         ("class C:\n    def _m(self, a, b, c, d): ...\n    def run(self):\n        self._m(1, 2, 3, 4)\n", "all"),
         ("class C:\n    def m(self, a, b, c, d): ...\n    def run(self):\n        self.m(1, 2, 3, 4)\n", "public"),
@@ -416,6 +443,7 @@ def test_the_source_roots_setting_replaces_the_detected_roots(tmp_path: Path) ->
 
 @pytest.mark.parametrize(
     ("text", "expected"),
+
     [
         ("from collections import namedtuple\nP = namedtuple('P', 'x y')\nP(1, 2)\n", "P(x=1, y=2)"),
         ("from typing import cast\nx = cast(int, None)\n", "x = cast(int, None)"),
@@ -450,6 +478,7 @@ def test_a_dunder_method_other_than_a_constructor_keeps_its_arguments_positional
 
 @pytest.mark.parametrize(
     "double",
+
     [
         "import shapes\nshapes.draw = lambda *args: None\n",
         "import shapes\nsetattr(shapes, 'draw', lambda *args: None)\n",
@@ -577,7 +606,7 @@ def test_the_tree_check_still_refuses_a_blank_line_edit_that_changes_the_tree(mo
     monkeypatch.setattr(engine, "apply_edits", lambda source, findings: source.text.replace("b = 2", "b = 3"))
 
     with pytest.raises(FixError, match="syntax tree"):
-        fix("a = 1\nb = 2\nrun()\n", Config.create("moderate"))
+        fix("a = 1\nb = 2\nrun()\n", Config.create("stanza"))
 
 
 def test_check_reports_a_call_at_its_argument_list(
@@ -616,17 +645,21 @@ _ANNOTATED_CLASSES = [
     "class C(NamedTuple):\n    a: int = 1\n    b: int = 2\n    a: str = 'x'\n",
     "@dataclass\nclass C:\n    a: int\n    a: str\n    b: int\n",
     "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__ = {'c': int, 'd': int}\n",
-    "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__.update(c=int, d=int)\n",
-    "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__ |= {'c': int}\n",
-    "@dataclass\nclass C:\n    a: int\n    b: int\n    del __annotations__\n",
     "class C(NamedTuple):\n    a: int\n    b: int\n    __annotations__ = {'c': int, 'd': int}\n",
 ]
+
+# A class body has no `__annotations__` to read from Python 3.14, so these three cases run only before it.
+if sys.version_info < (3, 14):
+    _ANNOTATED_CLASSES += [
+        "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__.update(c=int, d=int)\n",
+        "@dataclass\nclass C:\n    a: int\n    b: int\n    __annotations__ |= {'c': int}\n",
+        "@dataclass\nclass C:\n    a: int\n    b: int\n    del __annotations__\n",
+    ]
 
 
 @pytest.mark.parametrize("declaration", _ANNOTATED_CLASSES, ids=range(len(_ANNOTATED_CLASSES)))
 def test_a_class_whose_annotation_mapping_differs_from_its_statements_binds_as_it_runs(declaration: str) -> None:
     before = f"from dataclasses import dataclass\nfrom typing import NamedTuple\n\n{declaration}\nx = C(True, 2)\n"
-
     fixed = fix_with(before, "ZA3502")
 
     # The fix either names what the class takes, or leaves the call; it never writes a name the class lacks or twice.
@@ -644,11 +677,13 @@ _FIELDS_THAT_LOOK_LIKE_NAMESPACE_NAMES = [
         "C('x', True, 'exec')",
         "name=True",
     ),
+
     (
         "@dataclass\nclass C:\n    name: str\n    image: str\n    vars: dict = field(default_factory=dict)\n",
         "C('b', True, {})",
         "image=True",
     ),
+
     ("class C(NamedTuple):\n    source: str\n    kind: Literal['eval', 'exec']\n", "C(True, 'eval')", "source=True"),
     ("class C(NamedTuple):\n    locals: int\n    eval: str\n", "C(True, 'x')", "locals=True"),
 ]
@@ -664,7 +699,6 @@ def test_a_field_or_string_that_spells_a_namespace_function_does_not_stop_the_cl
 ) -> None:
     imports = "from dataclasses import dataclass, field\nfrom typing import Literal, NamedTuple\n\n"
     before = f"{imports}{declaration}\nx = {call}\n"
-
     fixed = fix_with(before, "ZA3502")
 
     assert named in fixed.splitlines()[-1]
@@ -705,6 +739,7 @@ _REBINDING_HEADERS = {
     "a decorator": "@(target := lambda w, x=0, y=0, z=0: w)\ndef install():\n    pass\n",
     "a lambda default": "install = lambda value=(target := lambda w, x, y, z: w + x + y + z): value\n",
     "a class base": "class Install((target := lambda w, x, y, z: w + x + y + z) and object):\n    pass\n",
+
     "a class keyword": (
         "class Base:\n    def __init_subclass__(cls, **options):\n        pass\n\n\n"
         "class Install(Base, value=(target := lambda w, x, y, z: w + x + y + z)):\n    pass\n"
@@ -729,7 +764,6 @@ _TARGET = "def target(a, b, c, d):\n    return a + b + c + d\n\n\n"
 def test_a_name_a_definition_header_rebinds_is_not_resolved_to_the_earlier_definition(header: str) -> None:
     before = f"{_TARGET}{header}\nresult = target(1, 2, 3, 4)\n"
     expected = run_module(before)["result"]
-
     fixed = fix_with(before, "ZA3501")
 
     assert run_module(fixed)["result"] == expected

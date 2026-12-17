@@ -1,0 +1,9 @@
+=== before ===
+const FIRST: u8 = 1;
+/// Doubles a value.
+macro_rules! double { ($x:expr) => { $x * 2 }; }
+=== after ===
+const FIRST: u8 = 1;
+
+/// Doubles a value.
+macro_rules! double { ($x:expr) => { $x * 2 }; }

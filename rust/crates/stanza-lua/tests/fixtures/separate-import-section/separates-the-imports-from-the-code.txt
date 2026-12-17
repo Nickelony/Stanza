@@ -1,0 +1,15 @@
+=== before ===
+local util = require("util")
+local log = require("log").logger
+local Roact = require(script.Parent.Roact)
+require("setup")
+local M = {}
+return M
+=== after ===
+local util = require("util")
+local log = require("log").logger
+local Roact = require(script.Parent.Roact)
+require("setup")
+
+local M = {}
+return M

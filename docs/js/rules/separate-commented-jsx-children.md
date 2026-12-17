@@ -1,6 +1,6 @@
 # separate-commented-jsx-children
 
-**Level: strong.**
+**Level: stanza.**
 Adds a blank line above a `{/* note */}` comment that leads a single-line child of a JSX element, so the comment introduces a group.
 
 ```ts

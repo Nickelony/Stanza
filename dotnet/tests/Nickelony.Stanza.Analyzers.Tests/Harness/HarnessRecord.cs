@@ -65,14 +65,18 @@ internal static class HarnessRecord
 		);
 	}
 
-	// The compilation's own severities beat a config file's, and a tree's beat the global config's.
+	// A NoWarn suppress in the compilation options beats every file, and any other compilation severity comes after them, as in StanzaRuleState.
 	// A key of the rule's own beats the key of its category, which beats the bulk key.
 	// A bulk key reaches only a rule that ships on, so it can switch such a rule off and never one that ships off on.
 	private static bool IsEnabled(RunOptions options, DiagnosticDescriptor descriptor)
 	{
+		ReportDiagnostic? compiled = Named(options.DiagnosticOptions, descriptor.Id);
+
 		ReportDiagnostic? severity =
-			Named(options.DiagnosticOptions, descriptor.Id)
-			?? Read(options, descriptor.Id, $"dotnet_diagnostic.{descriptor.Id}.severity");
+			compiled is ReportDiagnostic.Suppress
+				? compiled
+				: Read(options, descriptor.Id, $"dotnet_diagnostic.{descriptor.Id}.severity")
+					?? compiled;
 
 		if (severity is null && descriptor.IsEnabledByDefault)
 		{
@@ -89,11 +93,14 @@ internal static class HarnessRecord
 
 	private const string BulkKey = "dotnet_analyzer_diagnostic.severity";
 
-	// The keys of the config file beside the snippet stand with its severities, and the global config's come after.
+	// The .editorconfig beside the snippet wins over a section of the global config for the file, which wins over its top section.
+	// Its keys come after its severities in one section, so a key wins over a severity, as the last line does in Roslyn.
+	// Only a valid severity other than default is modeled; any other value falls through to the next source.
 	private static ReportDiagnostic? Read(RunOptions options, string treeKey, string fileKey)
 	{
-		return Named(options.TreeOptions, treeKey)
-			?? ParseSeverity(options.AnalyzerConfigOptions, fileKey)
+		return ParseSeverity(options.AnalyzerConfigOptions, fileKey)
+			?? Named(options.TreeOptions, treeKey)
+			?? Named(options.GlobalSectionOptions, treeKey)
 			?? Named(options.GlobalOptions, treeKey);
 	}
 

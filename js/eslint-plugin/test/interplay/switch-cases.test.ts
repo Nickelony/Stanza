@@ -120,39 +120,23 @@ describe('the switch case rules', () => {
 		]);
 	});
 
-	it('enable the separating half at the moderate level, the single-line rule at the minimal level and the tight half in no preset', () => {
-		assert.ok(!(separate in readPresetRules('minimal')));
-		assert.ok(separate in readPresetRules('moderate'));
-		assert.ok(keepSingle in readPresetRules('minimal'));
-		assert.ok(!(keepMulti in readPresetRules('strong')));
-		assert.ok(keepMulti in readPresetRules('strong', true));
-		assert.equal(fixWithPreset(tight, 'minimal'), tight);
+	it('enable the separating and single-line rules only at Stanza and the tight half in no preset', () => {
+		for (const level of ['none', 'minimal', 'recommended'] as const) {
+			assert.ok(!(separate in readPresetRules(level)));
+			assert.ok(!(keepSingle in readPresetRules(level)));
+			assert.equal(fixWithPreset(mixed, level), mixed);
+		}
 
-		assert.equal(
-			fixWithPreset(mixed, 'minimal'),
-
-			lines(
-				'switch (x) {',
-				'  case 1: return a;',
-				'  case 2: return b;',
-				'  case 3:',
-				'    foo();',
-				'    break;',
-				'',
-				'  case 4:',
-				'    bar();',
-				'}',
-			),
-		);
-
-		assert.equal(fixWithPreset(mixed, 'moderate'), apart);
-		assert.equal(fixWithPreset(tight, 'strong'), apart);
-		assert.equal(fixWithPreset(apart, 'strong', 'file.ts', true), tight);
+		assert.ok(!(keepMulti in readPresetRules('stanza')));
+		assert.ok(keepMulti in readPresetRules('stanza', true));
+		assert.equal(fixWithPreset(mixed, 'stanza'), apart);
+		assert.equal(fixWithPreset(tight, 'stanza'), apart);
+		assert.equal(fixWithPreset(apart, 'stanza', 'file.ts', true), tight);
 	});
 
 	it('turn the separating half into the tight half with one more entry over the preset, or with the half off', () => {
-		const over: Entries = { ...readPresetRules('moderate'), [keepMulti]: 'error' };
-		const off: Entries = { ...readPresetRules('moderate'), [separate]: 'off', [keepMulti]: 'error' };
+		const over: Entries = { ...readPresetRules('stanza'), [keepMulti]: 'error' };
+		const off: Entries = { ...readPresetRules('stanza'), [separate]: 'off', [keepMulti]: 'error' };
 
 		assert.equal(fix(apart, over), tight);
 		assert.equal(fix(apart, off), tight);
@@ -162,19 +146,19 @@ describe('the switch case rules', () => {
 
 describe('the stacked case labels', () => {
 	const rule = 'keep-stacked-case-labels-together';
-	const strong = readPresetRules('strong');
+	const stanza = readPresetRules('stanza');
 	const withBody = lines('switch (x) {', '  case 1:', '', '  case 2:', '    foo();', '    break;', '', '  default:', '    bar();', '}');
 	const stacked = lines('switch (x) {', '  case 1:', '  case 2:', '    foo();', '    break;', '', '  default:', '    bar();', '}');
 
 	it('is enabled from the minimal level up', () => {
-		for (const level of ['minimal', 'moderate', 'strong'] as const) {
+		for (const level of ['minimal', 'recommended', 'stanza'] as const) {
 			assert.equal(fixWithPreset(withBody, level), stacked, level);
 		}
 
 		assert.equal(fixWithPreset(withBody, 'none'), withBody);
 	});
 
-	it('writes one text in one pass in every order of the rules, with the case rules and the rest of the strong level on', () => {
+	it('writes one text in one pass in every order of the rules, with the case rules and the rest of the Stanza level on', () => {
 		const sources = [
 			withBody,
 
@@ -200,13 +184,13 @@ describe('the stacked case labels', () => {
 
 		for (const source of sources) {
 			const entries = Object.entries({
-				...strong,
+				...stanza,
 				'keep-multi-line-switch-cases-together': 'error',
 				'keep-statement-runs-together': 'error',
 			} as Record<string, Linter.RuleEntry>);
 
 			assert.equal(settled(source, Object.fromEntries(entries)), settled(source, Object.fromEntries(entries.toReversed())));
-			assert.equal(settled(source, strong), fix(source, strong));
+			assert.equal(settled(source, stanza), fix(source, stanza));
 		}
 	});
 
@@ -222,7 +206,7 @@ describe('the stacked case labels', () => {
 
 	it('leaves the blank line Prettier keeps below a label, whatever the rules write', () => {
 		const code = lines('switch (x) {', '  case 1:', '', '    foo();', '    break;', '', '  case 2:', '    bar();', '}');
-		assert.equal(fix(code, { ...strong, [rule]: 'error' }), code);
+		assert.equal(fix(code, { ...stanza, [rule]: 'error' }), code);
 	});
 
 	it('is silenced by an eslint-disable comment, which leaves the gap as written', () => {

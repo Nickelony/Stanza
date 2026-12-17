@@ -1,0 +1,22 @@
+=== before ===
+local function f(x, y)
+  -- guard x
+  if not x then return end
+  -- guard y
+  if not y then return end
+  if done then return end
+  -- Work.
+  print(x)
+end
+=== after ===
+local function f(x, y)
+  -- guard x
+  if not x then return end
+
+  -- guard y
+  if not y then return end
+  if done then return end
+
+  -- Work.
+  print(x)
+end

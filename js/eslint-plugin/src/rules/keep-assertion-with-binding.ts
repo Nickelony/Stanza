@@ -16,6 +16,7 @@ export default createKeepRule({
 
 		const previous = container.units[gapIndex];
 		const next = container.units[gapIndex + 1];
+
 		const { environment } = context;
 
 		if (

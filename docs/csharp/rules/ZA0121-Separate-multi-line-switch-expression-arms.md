@@ -1,6 +1,6 @@
 # ZA0121 - Separate multi-line switch expression arms
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Separates two arms of a `switch` expression when either spans more than one line.
 
 ```csharp

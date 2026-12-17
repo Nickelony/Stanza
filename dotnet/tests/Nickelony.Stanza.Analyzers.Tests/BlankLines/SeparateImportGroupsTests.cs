@@ -27,11 +27,10 @@ public sealed class SeparateImportGroupsTests
 			using System.Text;
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
-				source,
-				TestRuleSets.StandaloneRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
+			source,
+			TestRuleSets.StandaloneRulesEnabled
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -58,11 +57,10 @@ public sealed class SeparateImportGroupsTests
 			using Items = System.Collections.Generic.List<int>;
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
-				source,
-				TestRuleSets.StandaloneRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
+			source,
+			TestRuleSets.StandaloneRulesEnabled
+		);
 
 		Assert.HasCount(3, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -82,11 +80,10 @@ public sealed class SeparateImportGroupsTests
 			using Items = System.Collections.Generic.List<int>;
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
-				source,
-				TestRuleSets.StandaloneRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
+			source,
+			TestRuleSets.StandaloneRulesEnabled
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -118,11 +115,10 @@ public sealed class SeparateImportGroupsTests
 			using Items = System.Collections.Generic.List<int>;
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
-				source,
-				TestRuleSets.StandaloneRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
+			source,
+			TestRuleSets.StandaloneRulesEnabled
+		);
 
 		Assert.HasCount(5, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -187,11 +183,10 @@ public sealed class SeparateImportGroupsTests
 			#endregion
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
-				source,
-				TestRuleSets.StandaloneRulesEnabled
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateImportGroupsAnalyzer>(
+			source,
+			TestRuleSets.StandaloneRulesEnabled
+		);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}

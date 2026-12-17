@@ -1,4 +1,4 @@
-"""Finds the gap between the two single-line units of a container, which only a rule that removes a line judges."""
+"""Finds the gap between the two single-line units of a container."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from nickelony_stanza.analysis.syntax import is_docstring_statement, is_import
 def _count_docstring(container: Container) -> int:
     """Counts the docstring of a function that holds two statements below it, which is documentation and no step."""
     first = container.units[0]
-
     if container.kind == "function" and len(container.units) == 3 and is_docstring_statement(first.node):
         return 1
 
@@ -24,17 +23,15 @@ def find_two_unit_gap(container: Container) -> int | None:
         return None
 
     index = _count_docstring(container)
-
     if len(container.units) - index != 2:
         return None
 
     first, second = container.units[index : index + 2]
     gap = container.gaps[index]
-
     if first.is_multi_line or second.is_multi_line or gap.has_comment or gap.is_joined:
         return None
 
-    if gap.restriction not in (None, "function-docstring"):
+    if gap.restriction is not None:
         return None
 
     pair = (first, second)

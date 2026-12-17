@@ -89,8 +89,10 @@ public sealed class LineEndingTests
 		const string fixedSource =
 			"class C\r\n{\r\n\tint a;\r\n\r\n\t#region Fields\n\n\tint b;\n\n\t#endregion\n}\r\n";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}

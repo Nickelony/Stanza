@@ -35,8 +35,9 @@ const string Project = """
 - The analyzer reads only the raw string literals that [`stanza_markup_literals`](../../csharp/options/stanza_markup_literals.md) picks, by default those marked as XML;
   a markup file goes to the [`stanza-markup`](../../../dotnet/src/Nickelony.Stanza.Markup/README.md) tool instead.
 - The [`stanza-markup`](../../../dotnet/src/Nickelony.Stanza.Markup/README.md) tool applies this rule unless the file [disables](../../Terms.md) it,
-  and reports nothing when the file [enables](../../Terms.md) its [tight rule](../../Terms.md), [`ZA2002`](ZA2002-Keep-multi-line-markup-elements-together.md);
-  [the pair table](../../csharp/Which-rule-owns-which-gap.md#pairs-and-their-default-halves) names the [default half](../../Terms.md).
+  and reports nothing when the file [enables](../../Terms.md) only its [tight rule](../../Terms.md), [`ZA2002`](ZA2002-Keep-multi-line-markup-elements-together.md).
+- This rule is the [default half](../../Terms.md) of the pair in the tool and the analyzer,
+  so it owns the gap where both halves are enabled from one source.
 - Set [`stanza_markup_scope`](../../csharp/options/stanza_markup_scope.md) to `containers` to count only elements with child elements as multi-line.
 - List element names in [`stanza_markup_separated_elements`](../../csharp/options/stanza_markup_separated_elements.md) to give a single-line element,
   such as `<Separator />`, the blank lines of a multi-line one.

@@ -210,6 +210,177 @@ public sealed class CapitalizeDocumentationTextTests
 	}
 
 	[TestMethod]
+	[DataRow(
+		"npm restores the packages.",
+		"npm",
+		null,
+		DisplayName = "A listed word stays lowercase"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		null,
+		"Npm restores the packages.",
+		DisplayName = "No list capitalizes it"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"none",
+		"Npm restores the packages.",
+		DisplayName = "none lists nothing"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"",
+		"Npm restores the packages.",
+		DisplayName = "An empty list lists nothing"
+	)]
+	[DataRow(
+		"git restores the packages.",
+		"npm",
+		"Git restores the packages.",
+		DisplayName = "A word that is not listed is capitalized"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"git, npm",
+		null,
+		DisplayName = "A word among several stays lowercase"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		" npm ,git",
+		null,
+		DisplayName = "The entries are trimmed"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"Npm",
+		"Npm restores the packages.",
+		DisplayName = "An entry matches as written"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"NPM",
+		"Npm restores the packages.",
+		DisplayName = "An entry in another case does not match"
+	)]
+	[DataRow(
+		"npm, then git, restores them.",
+		"npm",
+		null,
+		DisplayName = "A comma after the word keeps the match"
+	)]
+	[DataRow(
+		"git: restores them.",
+		"git",
+		null,
+		DisplayName = "A colon after the word keeps the match"
+	)]
+	[DataRow("npm's cache is read.", "npm", null, DisplayName = "A possessive keeps the match")]
+	[DataRow(
+		"npm. then it ends.",
+		"npm",
+		null,
+		DisplayName = "A period after the word keeps the match"
+	)]
+	[DataRow(
+		"npm-based tools run.",
+		"npm",
+		"Npm-based tools run.",
+		DisplayName = "A hyphenated word is another word"
+	)]
+	[DataRow(
+		"npms restore the packages.",
+		"npm",
+		"Npms restore the packages.",
+		DisplayName = "A longer word is another word"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"npm,",
+		null,
+		DisplayName = "A trailing separator is no entry"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"npm!",
+		"Npm restores the packages.",
+		DisplayName = "An entry with a mark is skipped"
+	)]
+	[DataRow(
+		"npm restores the packages.",
+		"np",
+		"Npm restores the packages.",
+		DisplayName = "A prefix of the word is not the word"
+	)]
+	[DataRow(
+		"true if the section exists.",
+		"npm",
+		"True if the section exists.",
+		DisplayName = "A lowercase word does not list a keyword"
+	)]
+	public async Task TheLowercaseWordsKeyListsTheWordsTheRuleLeavesAlone(
+		string text,
+		string? words,
+		string? expected
+	)
+	{
+		static string Build(string body)
+		{
+			return $$"""
+				internal sealed class Sample
+				{
+					/// <summary>{{body}}</summary>
+					internal int Bind() => 1;
+				}
+				""";
+		}
+
+		Dictionary<string, string> options = words is null
+			? []
+			: new() { ["stanza_doc_lowercase_words"] = words };
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<CapitalizeDocumentationTextAnalyzer>(
+				Build(text),
+				TextRuleOnly,
+				analyzerConfigOptions: options
+			);
+
+		if (expected is null)
+			Assert.IsEmpty(result.Diagnostics);
+		else
+			RoslynTestHarness.AssertFixedText(Build(expected), result);
+	}
+
+	[TestMethod]
+	public async Task TheLowercaseWordsAndTheKeywordsAreBothLeftAlone()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <summary>npm restores it.</summary>
+				/// <returns>true if bound.</returns>
+				internal bool Bind() => true;
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<CapitalizeDocumentationTextAnalyzer>(
+				source,
+				TextRuleOnly,
+
+				analyzerConfigOptions: new Dictionary<string, string>
+				{
+					["stanza_doc_langwords"] = "true",
+					["stanza_doc_lowercase_words"] = "npm",
+				}
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
 	public async Task AnInlineElementACodeBlockAndAListAreNotJudged()
 	{
 		const string source = """

@@ -1,0 +1,21 @@
+=== before ===
+-- stylua: ignore
+local function f()
+  a()
+
+
+  b()
+end
+
+
+g()
+=== after ===
+-- stylua: ignore
+local function f()
+  a()
+
+
+  b()
+end
+
+g()

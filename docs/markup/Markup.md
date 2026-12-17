@@ -2,8 +2,11 @@
 
 `stanza-markup` lays out the blank lines of markup files.
 
+Replace the example `1.0.0-rc.1` with a version published on NuGet.
+For the latest stable release, omit `--version 1.0.0-rc.1`.
+
 ```text
-dotnet tool install --global Nickelony.Stanza.Markup
+dotnet tool install --global Nickelony.Stanza.Markup --version 1.0.0-rc.1
 stanza-markup check . --strict
 ```
 

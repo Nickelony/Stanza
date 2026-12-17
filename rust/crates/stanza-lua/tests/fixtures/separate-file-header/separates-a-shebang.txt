@@ -1,0 +1,7 @@
+=== before ===
+#!/usr/bin/env lua
+print("hi")
+=== after ===
+#!/usr/bin/env lua
+
+print("hi")

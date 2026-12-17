@@ -56,11 +56,11 @@ public sealed class EditorConfigBoundsTests
 	{
 		string header = new('a', HostileLength);
 
-		MarkupNotices notices = Read($"[{header}.xml]\nstanza_markup_max_blank_lines = 2\n");
+		MarkupNotices notices = Read($"[{header}}}.xml]\nstanza_markup_max_blank_lines = 2\n");
 
 		Assert.HasCount(1, notices.Items);
 		AssertCut(notices.Items[0].Message);
-		Assert.Contains("is refused (it is longer than 1024 characters)", notices.Items[0].Message);
+		Assert.Contains("is refused (a '}' stands outside any braces)", notices.Items[0].Message);
 	}
 
 	[TestMethod]
@@ -226,7 +226,7 @@ public sealed class EditorConfigBoundsTests
 	[TestMethod]
 	public void ARefusedGlobKeepsItsPlaceInLineOrderWhenTheCapIsFull()
 	{
-		StringBuilder body = new("[file[^abc].xml]\nstanza_markup_max_blank_lines = 7\n");
+		StringBuilder body = new("[file[abc.xml]\nstanza_markup_max_blank_lines = 7\n");
 
 		for (int index = 0; index < EditorConfigReader.MaxProblems + 20; index++)
 			_ = body.Append("not a pair\n");
@@ -421,7 +421,7 @@ public sealed class EditorConfigBoundsTests
 	{
 		// The refused glob of line 3 is found after the file is read, and the bad line of line 5 while it is read.
 		MarkupNotices notices = Read(
-			"[file[^abc].xml]\nstanza_markup_max_blank_lines = 7\nnot a pair\n"
+			"[file[abc.xml]\nstanza_markup_max_blank_lines = 7\nnot a pair\n"
 		);
 
 		Assert.HasCount(2, notices.Items);

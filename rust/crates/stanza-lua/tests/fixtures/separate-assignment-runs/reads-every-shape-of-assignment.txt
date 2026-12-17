@@ -1,0 +1,16 @@
+=== before ===
+start()
+a = 1
+t[i] = 2
+a, b = f()
+count += 1
+finish()
+=== after ===
+start()
+
+a = 1
+t[i] = 2
+a, b = f()
+count += 1
+
+finish()

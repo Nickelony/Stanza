@@ -1,0 +1,7 @@
+=== before ===
+fn describe(data: &Data) -> String {
+    let result = give_result(data);
+
+    // The text the caller shows.
+    result.to_string()
+}

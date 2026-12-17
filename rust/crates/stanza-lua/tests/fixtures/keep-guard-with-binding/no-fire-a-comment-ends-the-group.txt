@@ -1,0 +1,11 @@
+=== before ===
+local function show(id)
+  local customer = find(id)
+
+  -- The newest order.
+  local order = latest(id)
+  if not customer or not order then
+    return nil
+  end
+  return customer.name
+end

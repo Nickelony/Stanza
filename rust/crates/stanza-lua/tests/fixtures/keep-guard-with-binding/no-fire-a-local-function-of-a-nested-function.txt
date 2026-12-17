@@ -1,0 +1,6 @@
+=== before ===
+local x = compute()
+
+if not run(function() local function x() end return x end) then
+  return
+end

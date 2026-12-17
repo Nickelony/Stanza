@@ -1,0 +1,15 @@
+=== receiver-roots ===
+item
+=== receiver-comparison ===
+path
+=== before ===
+fn run(item: &mut Item) {
+    item.child.call1();
+
+    item.child.name = name;
+}
+=== after ===
+fn run(item: &mut Item) {
+    item.child.call1();
+    item.child.name = name;
+}

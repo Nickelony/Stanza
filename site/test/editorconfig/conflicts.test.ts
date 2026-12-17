@@ -7,7 +7,7 @@ import { catalog, config, option, realCatalog, rule } from '../fixtures.ts';
 
 const pairs: RulePair[] = [
 	{ first: 'ZA0101', second: 'ZA0102', defaultHalf: 'ZA0102', ownerWhenBothEnabled: 'ZA0102' },
-	{ first: 'ZA0306', second: 'ZA0307', defaultHalf: 'ZA0306', ownerWhenBothEnabled: 'ZA0307' },
+	{ first: 'ZA0306', second: 'ZA0307', defaultHalf: 'ZA0306', ownerWhenBothEnabled: 'ZA0306' },
 ];
 
 const small = catalog(
@@ -49,9 +49,9 @@ describe('the conflicts of a pair', () => {
 		);
 	});
 
-	it('give the gap to the other half in the arrow pair, as the pair table says', () => {
+	it('give the gap to the owner the pair table names when lines of the file enable both halves', () => {
 		const [conflict] = findConflicts(small, config({ rules: { ZA0306: 'warning', ZA0307: 'warning' } }));
-		expect(conflict).toMatchObject({ owner: 'ZA0307' });
+		expect(conflict).toMatchObject({ owner: 'ZA0306' });
 	});
 
 	it('count silent as enabled, and none and the default as not enabled', () => {
@@ -76,24 +76,28 @@ describe('the conflicts of a pair', () => {
 
 describe('the conflicts of a pair across a level', () => {
 	it('count a half the preset file enables, but not one that ships on without a file', () => {
-		// ZA0306 is moderate and ZA0307 is strong in the fixtures' terms: ZA0306 is on by default, and ZA0307 is set by its own line.
+		// ZA0306 is Recommended and ZA0307 is Stanza in the fixtures' terms: ZA0306 is on by default, and ZA0307 is set by its own line.
 		expect(findConflicts(small, config({ rules: { ZA0307: 'warning' } }))).toEqual([]);
 
 		// At warning the package adds a preset file that states ZA0306, so a file enables it.
 		const found = findConflicts(small, config({ severity: 'warning', rules: { ZA0307: 'warning' } }));
 
 		expect(found.map((conflict) => conflict.ids)).toEqual([['ZA0306', 'ZA0307']]);
+
+		// The line of the file beats the preset file, so ZA0307 owns the gap though the pair table names ZA0306.
 		expect(found[0]!.owner).toBe('ZA0307');
+		expect(found[0]!.message).toContain('ZA0306 reports nothing');
 	});
 
 	it('count a half the expanded file writes', () => {
-		expect(findConflicts(small, config({ everySetting: true, rules: { ZA0307: 'warning' } })).map((conflict) => conflict.ids)).toEqual([
-			['ZA0306', 'ZA0307'],
-		]);
+		const found = findConflicts(small, config({ everySetting: true, rules: { ZA0307: 'warning' } }));
+
+		expect(found.map((conflict) => conflict.ids)).toEqual([['ZA0306', 'ZA0307']]);
+		expect(found[0]!.owner).toBe('ZA0306');
 	});
 
 	it('are none for the halves the level enables, since no level enables both', () => {
-		for (const level of ['minimal', 'moderate', 'strong'] as const) {
+		for (const level of ['minimal', 'recommended', 'stanza'] as const) {
 			for (const formatter of ['stanza-format', 'csharpier'] as const) {
 				expect(findConflicts(realCatalog, config({ level, formatter, severity: 'warning' })).filter((conflict) => conflict.kind === 'pair')).toEqual(
 					[],

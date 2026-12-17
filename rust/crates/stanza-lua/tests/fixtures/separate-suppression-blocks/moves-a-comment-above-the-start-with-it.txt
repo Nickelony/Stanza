@@ -1,0 +1,20 @@
+=== before ===
+load()
+-- The table is aligned by hand.
+-- stylua: ignore start
+local a   = 1
+local bcd = 2
+-- stylua: ignore end
+-- Then use it.
+apply(a, bcd)
+=== after ===
+load()
+
+-- The table is aligned by hand.
+-- stylua: ignore start
+local a   = 1
+local bcd = 2
+-- stylua: ignore end
+
+-- Then use it.
+apply(a, bcd)

@@ -1,0 +1,17 @@
+=== before ===
+call(
+  first,
+  -- The callback.
+  function()
+    return first
+  end
+)
+=== after ===
+call(
+  first,
+
+  -- The callback.
+  function()
+    return first
+  end
+)

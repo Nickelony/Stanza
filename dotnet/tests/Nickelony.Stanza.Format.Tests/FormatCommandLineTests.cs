@@ -113,6 +113,17 @@ public sealed class FormatCommandLineTests
 	}
 
 	[TestMethod]
+	public void ResetAndCheckAreRefusedTogetherWhicheverComesFirst()
+	{
+		const string expected =
+			"--reset cannot be combined with --check, as a check would have to reset and format a copy of the projects. "
+			+ "To enforce the reset, run 'stanza-format --reset --all', then 'git diff --exit-code'.";
+
+		Assert.AreEqual(expected, ReadError(["--reset", "--check"]));
+		Assert.AreEqual(expected, ReadError(["--check", "--since", "main", "--reset"]));
+	}
+
+	[TestMethod]
 	public void SinceScopesACheckToo()
 	{
 		FormatOptions options = Parse(["--check", "--since", "main"]).Options;
@@ -176,6 +187,33 @@ public sealed class FormatCommandLineTests
 
 		Assert.AreEqual("App.slnx", options.Path);
 		Assert.AreSequenceEqual(["src/A.cs"], options.Includes);
+	}
+
+	[TestMethod]
+	public void ExcludesCanRepeatAlongsideIncludesAndTheSolutionPath()
+	{
+		FormatOptions options = Parse([
+			"--exclude",
+			"**/obj/**",
+			"--include",
+			"src",
+			"--exclude=-*.cs",
+			"App.slnx",
+		]).Options;
+
+		Assert.AreEqual("App.slnx", options.Path);
+		Assert.AreSequenceEqual(["src"], options.Includes);
+		Assert.AreSequenceEqual(["**/obj/**", "-*.cs"], options.Excludes);
+	}
+
+	[TestMethod]
+	public void AnExcludeNeedsAValueAndNeverTakesAnOption()
+	{
+		const string expected = "the --exclude option needs a value.";
+
+		Assert.AreEqual(expected, ReadError(["--exclude"]));
+		Assert.AreEqual(expected, ReadError(["--exclude="]));
+		Assert.AreEqual(expected, ReadError(["--exclude", "--all"]));
 	}
 
 	[TestMethod]

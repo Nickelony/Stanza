@@ -1,0 +1,18 @@
+=== before ===
+impl Total {
+    pub fn new() -> Self { Self }
+    pub fn add(&mut self) {}
+    fn check(&self) {}
+    fn log(&self) {}
+    pub(crate) fn reset(&mut self) {}
+}
+=== after ===
+impl Total {
+    pub fn new() -> Self { Self }
+    pub fn add(&mut self) {}
+
+    fn check(&self) {}
+    fn log(&self) {}
+
+    pub(crate) fn reset(&mut self) {}
+}

@@ -20,7 +20,8 @@ public enum Level
 ```
 
 - The rule judges the same lists as [`ZA0198`](ZA0198-Add-a-trailing-comma.md), which writes the comma instead.
-  [The pair table](../Which-rule-owns-which-gap.md#pairs-and-their-default-halves) names the [default half](../../Terms.md), and a file that enables both gets `ZA0198`.
+  [The pair table](../Which-rule-owns-which-gap.md#pairs-and-their-default-halves) names the [default half](../../Terms.md), and `ZA0198` owns the list where both halves are enabled from one source.
+- [`ZA0197`](ZA0197-Remove-the-trailing-pattern-comma.md) removes the comma in property and list patterns.
 - A list on one line, a list whose closing token follows its last element on the same line, and a list that ends without a comma are left alone.
   So is a comma on a line of its own.
 - The blanks before the comma go with it, unless a comment follows the comma with no blank between them.

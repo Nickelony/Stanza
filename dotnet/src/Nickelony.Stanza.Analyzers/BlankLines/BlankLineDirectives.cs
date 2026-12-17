@@ -48,7 +48,12 @@ internal static class BlankLineDirectives
 	}
 
 	/// <summary>Whether the owner pads the directive on that side, unless a pragma silences the owner there.</summary>
-	private static bool IsKeptDirective(DirectiveTriviaSyntax? directive, GapOwners.DirectiveOwner owner, MarkerSides side, CancellationToken cancellationToken)
+	private static bool IsKeptDirective(
+		DirectiveTriviaSyntax? directive,
+		GapOwners.DirectiveOwner owner,
+		MarkerSides side,
+		CancellationToken cancellationToken
+	)
 	{
 		if (directive is null || (owner.Block.ReadSides(directive, owner.Pads) & side) == 0)
 			return false;

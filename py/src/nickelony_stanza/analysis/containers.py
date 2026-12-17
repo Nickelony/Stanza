@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import ast
+
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from nickelony_stanza.analysis.model import Container, ContainerKind, Gap, LeadComment, Restriction, Unit
-from nickelony_stanza.analysis.source import SourceFile
-from nickelony_stanza.analysis.syntax import ends_with_definition, is_definition, is_docstring_statement
+from nickelony_stanza.analysis.regions import read_regions, read_suppressions
+from nickelony_stanza.analysis.source import SourceFile, is_file_directive, is_next_line_directive
+from nickelony_stanza.analysis.syntax import ends_with_definition, is_definition, is_docstring_statement, is_import
 
 _BLOCK_FIELDS = ("body", "orelse", "finalbody")
 _TRY = (ast.Try, getattr(ast, "TryStar", ast.Try))
@@ -45,7 +47,6 @@ def _walk_blocks(tree: ast.AST) -> Iterator[ast.AST]:
 def _first_line(source: SourceFile, node: ast.stmt, floor: int) -> int:
     """Reads the first line of a statement, which for a decorated definition is its first decorator."""
     decorators: list[ast.expr] = getattr(node, "decorator_list", [])
-
     if not decorators:
         return int(node.lineno)
 
@@ -132,7 +133,6 @@ def _classify_lines(source: SourceFile, first: int, last: int, indent: int) -> _
 
         comment = source.comments_by_line.get(number)
         width = source.indent_width(number)
-
         if comment is None or not comment.standalone or width < indent:
             return _Lines(comments, trailing_end, unsafe=True)
 
@@ -157,10 +157,10 @@ def _read_clause_blank_lines(lines: _Lines, previous: Unit, first: int, last: in
 
 
 def _create_gap(
-    source: SourceFile, kind: ContainerKind, index: int, units: list[Unit], owner: ast.AST | None = None
+    source: SourceFile, kind: ContainerKind, index: int, units: list[Unit], body_start: int, owner: ast.AST | None
 ) -> Gap:
     previous, following = units[index], units[index + 1]
-    body_start = 1 if units[0].is_preamble else 0
+
     restriction = None if kind == "header" else _read_restriction(kind, index, previous, following, body_start)
     first = previous.last_line + 1
     last = following.first_line - 1
@@ -197,9 +197,14 @@ def _create_gap(
     has_comment = bool(lines.comments) or (trailing is not None and not trailing.standalone)
     is_blank = lead_start - 1 >= first and source.is_whitespace_line(lead_start - 1)
 
-    joined = (
-        lines.unsafe or source.in_fmt_region(lead_start) or any(source.in_fmt_region(n) for n in range(first, last + 1))
-    )
+    # A header that ends above the run of comments that opens a suppression block takes its blank line directly
+    # below it, whatever blank line stands inside the block.
+    if restriction == "module-header" and not lines.unsafe and _opens_block(source, lines, first):
+        lead_start, is_blank = first, False
+
+    # A region that opens in the gap leaves the file header free: its blank line goes above the region opener.
+    in_region = restriction != "module-header" and any(source.in_fmt_region(n) for n in range(first, last + 1))
+    joined = lines.unsafe or source.in_fmt_region(lead_start) or in_region
 
     if kind in ("clause", "header"):
         # A tool directive in the gap keeps it as written, as a preprocessor directive does for the C# rules.
@@ -220,15 +225,84 @@ def _create_gap(
     )
 
 
-def _create_gaps(
+def create_gaps(
     source: SourceFile, kind: ContainerKind, units: list[Unit], owner: ast.AST | None = None
 ) -> tuple[Gap, ...]:
-    return tuple(_create_gap(source, kind, index, units, owner) for index in range(len(units) - 1))
+    body_start = sum(1 for unit in units if unit.is_preamble)
+    return tuple(_create_gap(source, kind, index, units, body_start, owner) for index in range(len(units) - 1))
 
 
 def _create_preamble(source: SourceFile) -> Unit | None:
     last = source.preamble_last_line
     return Unit(node=None, first_line=1, last_line=last, is_preamble=True) if last else None
+
+
+def _create_header_comments(
+    source: SourceFile, first: ast.stmt, after: int, skip: frozenset[int] = frozenset()
+) -> Unit | None:
+    """
+    Reads the plain comments that open the file above a docstring or an import, as one unit of the file header.
+
+    The header is the first run of comment lines, which a blank line ends, so a comment that a blank line sets apart
+    from the header keeps leading the statement below it. A comment above any other statement leads that statement.
+    A directive that looks forward, such as `# pylint: disable-next=...`, stays with the line below it,
+    and the header ends above the first comment of the run that opens a suppression block.
+    Above any other statement the comments may describe it, so the header there ends at the last directive for the
+    whole file, such as `# type: ignore` or `# mypy: strict`.
+    A paired region marker in the run above that block makes it no header,
+    as `ZA0022` leaves a gap that holds a `#region` alone:
+    the comments lead the statement below, and the region rule judges the lines beside the marker.
+    The lines in `skip` are the empty regions ZA3407 takes away, so the header is read as the removal leaves it.
+    """
+    run: list[int] = []
+    markers = read_regions(source).paired_lines
+
+    for number in range(after + 1, first.lineno):
+        comment = source.comments_by_line.get(number)
+
+        if number in skip:
+            continue
+
+        if comment is not None and comment.standalone:
+            run.append(number)
+        elif not source.is_whitespace_line(number) or run:
+            break
+
+    openers = read_suppressions(source).opening_lines
+
+    # The comment that opens a block stays with the block, and so do the comments below it,
+    # so the header ends above the first opening comment of the run, whether or not a blank line stands below it.
+    cut = next((index for index, number in enumerate(run) if number in openers), None)
+
+    if cut is not None:
+        del run[cut:]
+
+    # A run that meets a marker above the block is no header, so its gap stays as written,
+    # as `ZA0022` keeps one with a `#region`.
+    if any(number in markers for number in run):
+        return None
+    elif run and run[-1] == first.lineno - 1:
+        while run and _belongs_to_line_below(source, run[-1]):
+            run.pop()
+
+    if not (is_docstring_statement(first) or is_import(first)):
+        while run and not is_file_directive(source.comments_by_line[run[-1]].text):
+            run.pop()
+
+    return Unit(node=None, first_line=run[0], last_line=run[-1], is_preamble=True) if run else None
+
+
+def read_head_last_line(source: SourceFile, skip: frozenset[int] = frozenset()) -> int:
+    """Reads the last line of the preamble and the header comments above the first statement, or 0."""
+    preamble = _create_preamble(source)
+    after = preamble.last_line if preamble else 0
+    header = _create_header_comments(source, source.tree.body[0], after, skip) if source.tree.body else None
+
+    return header.last_line if header else after
+
+
+def _belongs_to_line_below(source: SourceFile, number: int) -> bool:
+    return is_next_line_directive(source.comments_by_line[number].text)
 
 
 def _read_units(source: SourceFile, statements: list[ast.stmt], floor: int) -> list[Unit]:
@@ -244,7 +318,6 @@ def _read_keyword_line(source: SourceFile, previous: ast.stmt, first: int) -> in
     """Reads the line of the clause keyword between a block and the first line of the clause that follows it."""
     for number in range((previous.end_lineno or previous.lineno) + 1, first + 1):
         comment = source.comments_by_line.get(number)
-
         if not source.is_whitespace_line(number) and (comment is None or not comment.standalone):
             return number
 
@@ -278,14 +351,13 @@ def _collect_clauses(source: SourceFile, node: ast.AST) -> Iterator[Container]:
     """Reads the gap before each clause keyword, as a container of the last statement above it and the keyword line."""
     for block, first in _read_clauses(node):
         line = _read_keyword_line(source, block[-1], first)
-
         if line is None:
             continue
 
         units = [_create_unit(source, block[-1], node.lineno if hasattr(node, "lineno") else 0)]
         units.append(Unit(node=node, first_line=line, last_line=line))
 
-        yield Container(kind="clause", node=node, units=tuple(units), gaps=_create_gaps(source, "clause", units))
+        yield Container(kind="clause", node=node, units=tuple(units), gaps=create_gaps(source, "clause", units))
 
 
 def _is_elif(source: SourceFile, node: ast.AST, field: str, statements: list[ast.stmt]) -> bool:
@@ -314,7 +386,6 @@ def _read_header_end(source: SourceFile, first: int) -> int | None:
     """Reads the last line of a block header, which is the nearest line above the body that is no blank or comment."""
     for number in range(first - 1, 0, -1):
         comment = source.comments_by_line.get(number)
-
         if not source.is_whitespace_line(number) and (comment is None or not comment.standalone):
             return number
 
@@ -324,13 +395,12 @@ def _read_header_end(source: SourceFile, first: int) -> int | None:
 def _create_header(source: SourceFile, node: ast.AST, following: Unit) -> Container | None:
     """Reads the gap between the last line of a block header and the first unit of its body."""
     end = _read_header_end(source, following.first_line)
-
     if end is None or not _starts_line(source, following):
         return None
 
     units = [Unit(node=None, first_line=end, last_line=end), following]
 
-    return Container(kind="header", node=node, units=tuple(units), gaps=_create_gaps(source, "header", units, node))
+    return Container(kind="header", node=node, units=tuple(units), gaps=create_gaps(source, "header", units, node))
 
 
 def _collect_headers(source: SourceFile, node: ast.AST) -> Iterator[Container]:
@@ -360,31 +430,36 @@ def _collect_headers(source: SourceFile, node: ast.AST) -> Iterator[Container]:
             yield header
 
 
-def collect_containers(source: SourceFile, *, clauses: bool = False, headers: bool = False) -> list[Container]:
+def collect_containers(
+    source: SourceFile, *, clauses: bool = False, headers: bool = False, skip: frozenset[int] = frozenset()
+) -> list[Container]:
     """
     Reads every container of a file that holds at least two units, with the gaps between its units.
 
     With `clauses`, the gap between a block and the keyword that continues its statement is a container of two units.
     With `headers`, so is the gap between the last line of a block header and the first unit of its body.
+    The lines in `skip` are the empty regions ZA3407 takes away, which the file header is read without.
     """
     containers: list[Container] = []
 
     for node in _walk_blocks(source.tree):
         for field in _BLOCK_FIELDS:
             statements = getattr(node, field, None)
-
             if not isinstance(statements, list) or not statements or not isinstance(statements[0], ast.stmt):
                 continue
 
             kind = _read_container_kind(node, field)
             units = _read_units(source, statements, floor=(node.lineno if hasattr(node, "lineno") else 0))
 
-            if kind == "module" and (preamble := _create_preamble(source)) is not None:
-                units.insert(0, preamble)
+            if kind == "module":
+                preamble = _create_preamble(source)
+                header = _create_header_comments(source, statements[0], preamble.last_line if preamble else 0, skip)
+
+                units[:0] = [unit for unit in (preamble, header) if unit is not None]
 
             if len(units) >= 2:
                 containers.append(
-                    Container(kind=kind, node=node, units=tuple(units), gaps=_create_gaps(source, kind, units))
+                    Container(kind=kind, node=node, units=tuple(units), gaps=create_gaps(source, kind, units))
                 )
 
         if clauses:
@@ -401,8 +476,22 @@ def collect_containers(source: SourceFile, *, clauses: bool = False, headers: bo
                     kind="match",
                     node=node,
                     units=tuple(case_units),
-                    gaps=_create_gaps(source, "match", case_units),
+                    gaps=create_gaps(source, "match", case_units),
                 )
             )
 
     return containers
+
+
+def _opens_block(source: SourceFile, lines: _Lines, first: int) -> bool:
+    """Tells whether the run of comments that starts at `first` holds the opening comment of a suppression block."""
+    openers = read_suppressions(source).opening_lines
+    number = first
+
+    while number in lines.comments:
+        if number in openers:
+            return True
+
+        number += 1
+
+    return False

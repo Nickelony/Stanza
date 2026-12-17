@@ -6,7 +6,7 @@ import { createAddRule } from '../createAddRule.ts';
 
 /** Reads the index of the last import of the imports that open a container, or -1 when none do. */
 function findLastLeadingImport(container: Container): number {
-	const first = countLeadingUnits(container, 0, (unit) => unit.isShebang || isDirective(unit.node));
+	const first = countLeadingUnits(container, 0, (unit) => unit.isShebang || unit.isHeader || isDirective(unit.node));
 	const imports = countLeadingUnits(container, first, (unit) => isImport(unit.node));
 
 	return imports > 0 ? first + imports - 1 : -1;

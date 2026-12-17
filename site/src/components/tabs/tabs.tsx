@@ -19,6 +19,7 @@ const kinds = tabs.map((tab) => tab.kind);
 /** The tabs of the rules and the options; the selection follows the tab, and the tab remembers its last selection. */
 export function Tabs() {
 	const { catalog, store } = usePage();
+
 	const state = useAppState();
 	const remembered = useRef<Partial<Record<Selection['kind'], Selection>>>({});
 	const shown = state.selection?.kind === 'option' ? 'option' : 'rule';

@@ -1,0 +1,8 @@
+=== before ===
+struct Total(u32);
+
+fn add(total: &mut Total) {
+    total.0 += 1;
+
+    log(total.0);
+}

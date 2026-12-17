@@ -9,6 +9,23 @@ namespace Nickelony.Stanza.Markup.Core.Tests;
 public sealed class MarkupParserTests
 {
 	[TestMethod]
+	[DataRow("preserve")]
+	[DataRow("preserve ")]
+	[DataRow(" pre&#115;erve ")]
+	public void ADescendantInheritsPreservedSpaceUntilTheReaderResetsIt(string value)
+	{
+		var source = MarkupSourceText.Build(
+			$"<r xml:space='{value}'><a/><b xml:space=' default '><c/></b><d/></r>"
+		);
+
+		MarkupElement root = MarkupParser.Parse(source, maxDocumentCharacters: 0).Root!;
+
+		Assert.IsTrue(root.ChildElements[0].IsSpacePreserved);
+		Assert.IsFalse(root.ChildElements[1].ChildElements[0].IsSpacePreserved);
+		Assert.IsTrue(root.ChildElements[2].IsSpacePreserved);
+	}
+
+	[TestMethod]
 	public void EachElementIsGivenTheTextItWasReadFromWhenItOpens()
 	{
 		var source = MarkupSourceText.Build(

@@ -3,13 +3,18 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.Bodies;
-using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Bodies;
 
 [TestClass]
 public sealed class KeepArrowOnSignatureLineTests
 {
+	private static readonly IReadOnlyDictionary<string, ReportDiagnostic> s_arrowWithBreak =
+		TestRuleSets.Only(
+			DiagnosticDescriptors.KeepArrowOnSignatureLine,
+			DiagnosticDescriptors.BreakExpressionOffSignatureLine
+		);
+
 	[TestMethod]
 	public async Task AWrappedExpressionIsLeftToTheBodyShapeRules()
 	{
@@ -53,7 +58,7 @@ public sealed class KeepArrowOnSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<KeepArrowOnSignatureLineAnalyzer>(
 				source,
-				TestRuleSets.Only(DiagnosticDescriptors.KeepArrowOnSignatureLine)
+				s_arrowWithBreak
 			);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -119,7 +124,7 @@ public sealed class KeepArrowOnSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<KeepArrowOnSignatureLineAnalyzer>(
 				source,
-				TestRuleSets.Only(DiagnosticDescriptors.KeepArrowOnSignatureLine)
+				s_arrowWithBreak
 			);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -149,7 +154,7 @@ public sealed class KeepArrowOnSignatureLineTests
 	}
 
 	[TestMethod]
-	public async Task APragmaThatSilencesTheLeadingRuleLeavesTheTieToThisOne()
+	public async Task APragmaThatSilencesTheLeadingRuleHandsItsGapToThisOne()
 	{
 		const string source = """
 			class C
@@ -181,11 +186,17 @@ public sealed class KeepArrowOnSignatureLineTests
 			}
 			""";
 
+		// A level enables this rule and the file enables the leading one, so the file's line owns the gap.
+		IReadOnlyDictionary<string, ReportDiagnostic> file = TestRuleSets.Only(
+			DiagnosticDescriptors.PutArrowOnLineAfterSignature
+		);
+
 		// The control: while the leading rule owns the gap, the trailing one says nothing.
 		AnalyzerRunResult steppedAside =
 			await RoslynTestHarness.RunAsync<KeepArrowOnSignatureLineAnalyzer>(
 				source,
-				TestRuleSets.ArrowRulesEnabled
+				treeOptions: file,
+				globalOptions: s_arrowWithBreak
 			);
 
 		Assert.IsEmpty(steppedAside.Diagnostics);
@@ -193,7 +204,8 @@ public sealed class KeepArrowOnSignatureLineTests
 		AnalyzerRunResult reported =
 			await RoslynTestHarness.RunAsync<KeepArrowOnSignatureLineAnalyzer>(
 				withPragma,
-				TestRuleSets.ArrowRulesEnabled
+				treeOptions: file,
+				globalOptions: s_arrowWithBreak
 			);
 
 		Assert.HasCount(1, reported.Diagnostics);
@@ -201,70 +213,29 @@ public sealed class KeepArrowOnSignatureLineTests
 		RoslynTestHarness.AssertFixedText(fixedSource, reported);
 	}
 
-	// Each source holds an arrow this rule would move, so a report shows the rule took the gap.
-	public static IEnumerable<object[]> FileKeysForTheLeadingRule { get; } =
-	[
-		[
-			"the leading key alone",
-
-			"""
-				class C
-				{
-					int Build(int value)
-						=> value + 1;
-				}
-				""",
-
-			new Dictionary<string, ReportDiagnostic>
-			{
-				[DiagnosticDescriptors.PutArrowOnLineAfterSignature.Id] = ReportDiagnostic.Warn,
-			},
-		],
-
-		[
-			"the keys of both rules",
-
-			"""
-				class C
-				{
-					int Build(int value)
-						=>
-						value + 1;
-				}
-				""",
-
-			new Dictionary<string, ReportDiagnostic>
-			{
-				[DiagnosticDescriptors.KeepArrowOnSignatureLine.Id] = ReportDiagnostic.Warn,
-				[DiagnosticDescriptors.PutArrowOnLineAfterSignature.Id] = ReportDiagnostic.Warn,
-			},
-		],
-	];
-
 	[TestMethod]
-	[DynamicData(
-		nameof(FileKeysForTheLeadingRule),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public async Task AFileThatEnablesTheLeadingRuleLeavesTheTrailingRuleAlone(
-		string name,
-		string source,
-		IReadOnlyDictionary<string, ReportDiagnostic> treeOptions
-	)
+	public async Task AFileThatEnablesTheLeadingRuleLeavesTheTrailingRuleAlone()
 	{
+		// The source holds an arrow this rule would move, so a report would show the rule took the gap.
+		const string source = """
+			class C
+			{
+				int Build(int value)
+					=> value + 1;
+			}
+			""";
+
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<KeepArrowOnSignatureLineAnalyzer>(
 				source,
-				analyzerConfigOptions: null,
 
 				diagnosticOptions: TestRuleSets.Only(
 					DiagnosticDescriptors.KeepArrowOnSignatureLine
 				),
 
-				treeOptions: treeOptions
+				treeOptions: TestRuleSets.Only(DiagnosticDescriptors.PutArrowOnLineAfterSignature)
 			);
 
-		Assert.IsEmpty(result.Diagnostics, name);
+		Assert.IsEmpty(result.Diagnostics);
 	}
 }

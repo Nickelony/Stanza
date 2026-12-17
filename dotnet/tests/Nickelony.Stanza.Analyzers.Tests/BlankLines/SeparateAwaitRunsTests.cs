@@ -14,6 +14,9 @@ public sealed class SeparateAwaitRunsTests
 	private const int FirstBodyLine = 32;
 
 	private static readonly IReadOnlyDictionary<string, ReportDiagnostic> s_on = TestRuleSets.Only(
+		DiagnosticDescriptors.SeparateDeclarationRuns,
+		DiagnosticDescriptors.SeparateInvocationRuns,
+		DiagnosticDescriptors.SeparateAssertionRuns,
 		DiagnosticDescriptors.SeparateAwaitRuns
 	);
 

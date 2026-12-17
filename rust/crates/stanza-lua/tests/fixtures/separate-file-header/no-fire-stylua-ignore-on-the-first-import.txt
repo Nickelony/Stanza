@@ -1,0 +1,3 @@
+=== before ===
+-- stylua: ignore
+local   a = require("a")

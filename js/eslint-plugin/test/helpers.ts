@@ -10,7 +10,7 @@ import prettier from 'prettier';
 import tseslint from 'typescript-eslint';
 
 import plugin, { configs } from '../src/index.ts';
-import { optInRules, type Level } from '../src/presets.ts';
+import { optInRules, prettierRules, type Level } from '../src/presets.ts';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -78,12 +78,18 @@ export function fixRule(source: string, rules: Record<string, Linter.RuleEntry>,
  * Fixes a source one report at a time, always the first or always the last one that carries a fix, as an editor that applies a single fix does.
  * `check` reads the text after each fix.
  */
-export function fixOneByOne(source: string, config: Linter.Config[], pick: 'first' | 'last', check?: (text: string) => void): string {
+export function fixOneByOne(
+	source: string,
+	config: Linter.Config[],
+	pick: 'first' | 'last',
+	check?: (text: string) => void,
+	filename = 'file.ts',
+): string {
 	const linter = new Linter();
 	let text = source;
 
 	for (let step = 0; step < 1000; step += 1) {
-		const fixes = linter.verify(text, config, { filename: 'file.ts' }).flatMap((message) => message.fix ?? []);
+		const fixes = linter.verify(text, config, { filename }).flatMap((message) => message.fix ?? []);
 		const chosen = pick === 'first' ? fixes[0] : fixes.at(-1);
 
 		if (chosen === undefined) {
@@ -177,12 +183,12 @@ export function lines(...text: string[]): string {
 
 export type { Level };
 
-/** The preset runs of the suites that fix the corpus: each level, and the strong level with the opt-in rules. */
+/** The preset runs of the suites that fix the corpus: each level, and the Stanza level with the opt-in rules. */
 export const presetRuns: [name: string, level: Level, withOptIn: boolean][] = [
 	['minimal level', 'minimal', false],
-	['moderate level', 'moderate', false],
-	['strong level', 'strong', false],
-	['strong level with the opt-in rules', 'strong', true],
+	['Recommended level', 'recommended', false],
+	['Stanza level', 'stanza', false],
+	['Stanza level with the opt-in rules', 'stanza', true],
 ];
 
 /** Reads the rules a preset enables, without the plugin prefix; `withOptIn` adds each opt-in rule, as an entry of a project's own would. */
@@ -195,13 +201,18 @@ export function readPresetRules(level: Level, withOptIn = false): Record<string,
 	};
 }
 
+/** Reads the rules of a preset with the `prettier` config loaded after it, which gives Prettier the last word. */
+export function readPrettierRules(level: Level, withOptIn = false): Record<string, Linter.RuleEntry> {
+	return { ...readPresetRules(level, withOptIn), ...prettierRules };
+}
+
 /** Reads the first level whose preset enables the rule, or opt-in for a rule that no preset holds. */
 export function readRuleLevel(name: string): string | undefined {
 	if ((optInRules as readonly string[]).includes(name)) {
 		return 'opt-in';
 	}
 
-	return (['minimal', 'moderate', 'strong'] as const).find((level) => `stanza/${name}` in (configs[level].rules ?? {}));
+	return (['minimal', 'recommended', 'stanza'] as const).find((level) => `stanza/${name}` in (configs[level].rules ?? {}));
 }
 
 /** Lints a source with a preset and returns the messages ESLint reports. */
@@ -249,7 +260,7 @@ export function readShape(code: string): string {
 export const settingVariants: [name: string, settings: Record<string, unknown>][] = [
 	['all receiver roots', { stanza: { receiverRoots: ['*'], receiverComparison: 'root' } }],
 	['all receiver paths', { stanza: { receiverRoots: ['*'], receiverComparison: 'path' } }],
-	['named receiver paths and split declarations', { stanza: { receiverRoots: ['db'], receiverComparison: 'path', declarationShapes: 'split' } }],
+	['named receiver paths and merged declarations', { stanza: { receiverRoots: ['db'], receiverComparison: 'path', declarationShapes: 'merge' } }],
 ];
 
 /**
@@ -260,8 +271,8 @@ export const corpusRuns: { name: string; level: Level; withOptIn: boolean; setti
 	...presetRuns.map(([name, level, withOptIn]) => ({ name, level, withOptIn, settings: {} })),
 
 	...settingVariants.map(([variant, settings]) => ({
-		name: `strong level with the opt-in rules and ${variant}`,
-		level: 'strong' as const,
+		name: `Stanza level with the opt-in rules and ${variant}`,
+		level: 'stanza' as const,
 		withOptIn: true,
 		settings,
 	})),

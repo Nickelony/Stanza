@@ -36,11 +36,13 @@ Show(count);
 - Any other check, such as `Assert.Equal(3, count)` or `Debug.Assert(count == 3)`, checks a value,
   so the blank line that sets the assert phase of a test apart stays.
 - A phase that mixes narrowing and ordinary assertions keeps its blank line above.
-  A group made only of single-line narrowing assertions can attach the contiguous bindings it checks, whether or not [`ZA0012`](ZA0012-Separate-a-checked-stanza.md) is on.
+  A run of single-line narrowing assertions keeps the contiguous bindings it checks, even when an `if` guard follows.
+  This includes successive calls to `ThrowIfNull` and works with or without [`ZA0024`](ZA0024-Separate-a-narrowing-assertion-stanza.md).
 - The binding is a local declaration, a deconstruction included, or a statement that assigns a name with `=`, and it may span several lines.
   An assertion that spans several lines keeps the blank line.
 - A comment or a directive in the gap, a trailing comment included, keeps the blank line.
 - The rule owns the gap it keeps tight, so the separating rules ask for no blank line there, as [A keep rule and the other owners of its gap](../Which-rule-owns-which-gap.md#a-keep-rule-and-the-other-owners-of-its-gap) says.
 - The rule judges the gap above the assertion only, in a block, a switch section or at the top level of a file.
   The gap below it belongs to the other rules.
-- A boundary that a separating rule asks for inside the kept group moves above it, as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.
+- A boundary that a separating rule asks for inside the kept group is displaced above it,
+  as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.

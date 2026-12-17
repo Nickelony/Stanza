@@ -25,6 +25,7 @@ import ast
 import re
 import sys
 import tokenize
+
 from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -41,7 +42,7 @@ from nickelony_stanza.analysis.binding import (
     SourceIndex,
 )
 from nickelony_stanza.analysis.scopes import INERT_KINDS
-from nickelony_stanza.analysis.source import SourceFile
+from nickelony_stanza.analysis.source import SourceFile, generate_tokens
 from nickelony_stanza.options import NAMED_ARGUMENT_SOURCES, Options
 
 # The tokens between two arguments that carry no code.
@@ -92,7 +93,6 @@ def read_names(binding: Binding, call: ast.Call) -> tuple[str | None, ...]:
 def build_names(call: ast.Call, names: tuple[str | None, ...], start: int) -> ArgumentNames | None:
     """Names the arguments from `start` on, or None when one of them cannot take a name."""
     tail = names[start:]
-
     if not tail or any(name is None for name in tail):
         return None
 
@@ -108,10 +108,8 @@ class _Tokens:
     """The tokens of a file, to find where an argument list opens and where each argument starts."""
 
     def __init__(self, source: SourceFile) -> None:
-        lines = iter(source.lines)
-
         self._lines = source.lines
-        self._tokens = list(tokenize.generate_tokens(lambda: next(lines, "")))
+        self._tokens = list(generate_tokens(source.lines))
         self._starts = [token.start for token in self._tokens]
 
     def to_position(self, line: int, byte_column: int) -> Position:
@@ -125,7 +123,6 @@ class _Tokens:
 
         while index < len(self._tokens):
             token = self._tokens[index]
-
             if token.type == tokenize.OP and token.string == delimiter:
                 return index
 
@@ -164,13 +161,11 @@ class _Tokens:
 
         found = self._find_after(after, delimiter)
         first = None if found is None else self._first_after(found)
-
         if first is None:
             return None
 
         token = self._tokens[first]
         argument = call.args[index]
-
         if token.start > self.to_position(argument.lineno, argument.col_offset):
             return None
 
@@ -181,36 +176,18 @@ class _Tokens:
         return token.start
 
 
-def _read_segment(lines: Sequence[str], node: ast.expr) -> str | None:
-    """Reads the text of a node from the lines of its file, as `ast.get_source_segment` does but without a split."""
-    if node.end_lineno is None or node.end_col_offset is None:
-        return None
-
-    first, last = node.lineno - 1, node.end_lineno - 1
-
-    if first == last:
-        return lines[first].encode()[node.col_offset : node.end_col_offset].decode()
-
-    head = lines[first].encode()[node.col_offset :].decode()
-    tail = lines[last].encode()[: node.end_col_offset].decode()
-
-    return "".join([head, *lines[first + 1 : last], tail])
-
-
 def _is_self_documenting(field: ast.FormattedValue, lines: Sequence[str]) -> bool:
     """Tells whether an f-string field ends its expression with `=`, which prints the expression's own text."""
-    whole = _read_segment(lines, field)
-    expression = _read_segment(lines, field.value)
-
-    if whole is None or expression is None:
+    end = field.value.end_lineno
+    column = field.value.end_col_offset
+    if end is None or column is None or field.end_lineno is None:
         return True
 
-    # What follows the expression is closing parentheses, blanks and comments, then `=` or the end of the field.
-    # A comment runs to its line break, so an `=` inside it is not the one that ends the expression.
-    start = whole.find(expression)
-    rest = whole[start + len(expression) :] if start >= 0 else "="
+    # Start at the actual end of the expression, which a comment inside the field may repeat.
+    tail = lines[end - 1].encode()[column:].decode()
+    rest = tail + "".join(lines[end : field.end_lineno])
 
-    return re.match(r"(?:[\s)]|#[^\n]*(?=\n))*=", rest) is not None
+    return re.match(r"(?:[\s)]|#[^\r\n]*(?=[\r\n]))*=", rest) is not None
 
 
 _COMPOUND_STATEMENTS = (
@@ -225,9 +202,8 @@ _COMPOUND_STATEMENTS = (
     ast.AsyncFunctionDef,
     ast.ClassDef,
     ast.Match,
-    *((ast.TryStar,) if sys.version_info >= (3, 11) else ()),
+    getattr(ast, "TryStar", ast.Try),
 )
-
 
 # The nodes that hold no call and no child that could, so the walk never stacks them.
 _LEAVES = INERT_KINDS | {ast.Name, ast.Constant}
@@ -293,25 +269,25 @@ def find_named_calls(
 
     resolve_options = _resolve_options(options)
     patterns = options.named_argument_ignore
+    resolver = FileResolver(ModuleContext.build(source.tree, path, source.text), index, resolve_options)
 
-    resolvers: list[FileResolver] = []
-    refused: list[bool] = []
+    refused: bool | None = None
     tokens: list[_Tokens] = []
 
     def resolve(call: ast.Call) -> Binding | None:
+        nonlocal refused
+
         # A project that refuses every call leaves each call of the file alone, so no call is read any further.
         if refused or _is_ignored(ast.unparse(call.func), patterns):
             return None
 
-        if not resolvers:
-            resolvers.append(FileResolver(ModuleContext.build(source.tree, path, source.text), index, resolve_options))
-
-            if resolvers[0].refusal() is not None:
-                refused.append(True)
+        if refused is None:
+            refused = resolver.refusal() is not None
+            if refused:
                 return None
 
         try:
-            result = resolvers[0].resolve(call)
+            result = resolver.resolve(call)
         except ValueError:
             return None
 
@@ -329,7 +305,6 @@ def find_named_calls(
             return cached[0]
 
         owner = next(((code, naming) for code, check in checks if (naming := check(call, resolve_once, options))), None)
-
         if owner is None:
             continue
 
@@ -340,10 +315,10 @@ def find_named_calls(
                 return []
 
         code, naming = owner
+
         opening = tokens[0].find_opening(call)
         anchors = [tokens[0].find_argument(call, naming.start + offset) for offset in range(len(naming.names))]
-
-        if opening is None or any(anchor is None for anchor in anchors):
+        if opening is None or any(anchor is None or source.in_fmt_region(anchor[0]) for anchor in anchors):
             continue
 
         named.append(NamedCall(code, naming, statement_line, opening, cast("tuple[Position, ...]", tuple(anchors))))

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import ts from 'typescript';
 
-import { createBindings, isEmotionKeyframes } from '../emotion-tag.mjs';
+import { createBindings, importedTag } from '../emotion-tag.mjs';
 
 /** Reads whether the tag of the last tagged template of a source is the Emotion `keyframes`. */
 function isKeyframes(source) {
@@ -20,10 +20,10 @@ function isKeyframes(source) {
 
 	visit(sourceFile);
 
-	return isEmotionKeyframes(tag, checker);
+	return importedTag(tag, checker) === 'keyframes';
 }
 
-describe('isEmotionKeyframes', () => {
+describe('the keyframes binding', () => {
 	it('recognizes the keyframes export of the react and css packages', () => {
 		assert.equal(isKeyframes('import { keyframes } from "@emotion/react";\nkeyframes``;'), true);
 		assert.equal(isKeyframes('import { keyframes } from "@emotion/css";\nkeyframes``;'), true);

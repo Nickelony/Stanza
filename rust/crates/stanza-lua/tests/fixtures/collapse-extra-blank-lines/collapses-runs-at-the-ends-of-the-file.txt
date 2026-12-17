@@ -1,0 +1,18 @@
+=== before ===
+-- Notes on the module.
+
+
+
+local a = 1
+return a
+
+
+
+-- The end.
+=== after ===
+-- Notes on the module.
+
+local a = 1
+return a
+
+-- The end.

@@ -469,8 +469,22 @@ public sealed class SeparateMultiLineMarkupElementsTests
 		RoslynTestHarness.AssertFixedText(fixedSource, listed);
 	}
 
+	private static readonly DiagnosticDescriptor[] s_gapRules =
+	[
+		DiagnosticDescriptors.SeparateMultiLineMarkupElements,
+		DiagnosticDescriptors.KeepMultiLineMarkupElementsTogether,
+		DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether,
+		DiagnosticDescriptors.SeparateCommentedMarkupElement,
+		DiagnosticDescriptors.CollapseExtraBlankLinesBetweenMarkupElements,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf)> GapStates =>
+		RuleStates.BuildRows(s_gapRules);
+
 	[TestMethod]
-	public async Task EveryStateOfTheMarkupGapRulesSettlesWithAListedElement()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GapStates))]
+	public async Task TheMarkupGapRulesSettleWithAListedElement(string enabled, bool crlf)
 	{
 		const string source = """"
 			class C
@@ -495,17 +509,10 @@ public sealed class SeparateMultiLineMarkupElementsTests
 			}
 			"""";
 
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
-
-			toggled:
-			[
-				DiagnosticDescriptors.SeparateMultiLineMarkupElements,
-				DiagnosticDescriptors.KeepMultiLineMarkupElementsTogether,
-				DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether,
-				DiagnosticDescriptors.SeparateCommentedMarkupElement,
-				DiagnosticDescriptors.CollapseExtraBlankLinesBetweenMarkupElements,
-			],
+			selection: (enabled, crlf),
+			toggled: s_gapRules,
 
 			analyzerConfigOptions: new Dictionary<string, string>
 			{

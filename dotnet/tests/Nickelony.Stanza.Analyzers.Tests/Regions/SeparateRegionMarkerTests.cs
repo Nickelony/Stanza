@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.Regions;
 
@@ -10,6 +12,77 @@ public sealed class SeparateRegionMarkerTests
 {
 	private static Dictionary<string, string> TightRegions { get; } =
 		new() { ["stanza_region_padding"] = "tight" };
+
+	[TestMethod]
+	public async Task OnlyAMissingOrOutOfRangeEditReadsTheCurrentRegionPadding()
+	{
+		const string source = """
+			class C
+			{
+				#region Fields
+				int value;
+
+				#endregion
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				#region Fields
+
+				int value;
+
+				#endregion
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+		Assert.HasCount(1, result.Diagnostics);
+		Diagnostic reported = result.Diagnostics[0];
+
+		int carried = await RoslynTestHarness.CountOfferedFixesAsync(
+			source,
+			descriptor: reported.Descriptor,
+			span: reported.Location.SourceSpan,
+			properties: reported.Properties,
+			analyzerConfigOptions: TightRegions
+		);
+
+		int bare = await RoslynTestHarness.CountOfferedFixesAsync(
+			source,
+			descriptor: reported.Descriptor,
+			span: reported.Location.SourceSpan,
+			analyzerConfigOptions: TightRegions
+		);
+
+		FixOptions stale = new(Change: new TextChange(new TextSpan(source.Length + 1, 0), "\n"));
+
+		int tight = await RoslynTestHarness.CountOfferedFixesAsync(
+			source,
+			descriptor: reported.Descriptor,
+			span: reported.Location.SourceSpan,
+			properties: stale.ToProperties(),
+			analyzerConfigOptions: TightRegions
+		);
+
+		int padded = await RoslynTestHarness.CountOfferedFixesAsync(
+			source,
+			descriptor: reported.Descriptor,
+			span: reported.Location.SourceSpan,
+			properties: stale.ToProperties()
+		);
+
+		Assert.AreEqual(1, carried);
+		Assert.AreEqual(0, bare);
+		Assert.AreEqual(0, tight);
+		Assert.AreEqual(1, padded);
+	}
 
 	[TestMethod]
 	public async Task TheFourGapsOfARegionArePadded()
@@ -40,8 +113,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(4, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -65,8 +140,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.IsEmpty(result.Diagnostics, "A separated region is separated again.");
 	}
@@ -100,8 +177,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -137,8 +216,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(4, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -177,8 +258,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(4, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -204,8 +287,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -235,8 +320,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -273,8 +360,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(4, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -297,8 +386,10 @@ public sealed class SeparateRegionMarkerTests
 			#endregion
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -324,7 +415,8 @@ public sealed class SeparateRegionMarkerTests
 
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunFixWithoutAdditionalLocationsAsync<SeparateRegionMarkerAnalyzer>(
-				source
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
 			);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -357,8 +449,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -392,8 +486,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -438,8 +534,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(3, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -490,8 +588,10 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		Assert.HasCount(4, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -537,8 +637,10 @@ public sealed class SeparateRegionMarkerTests
 				}
 				""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -585,8 +687,10 @@ public sealed class SeparateRegionMarkerTests
 				}
 				""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -636,8 +740,10 @@ public sealed class SeparateRegionMarkerTests
 				}
 				""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -699,8 +805,10 @@ public sealed class SeparateRegionMarkerTests
 				}
 				""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -748,8 +856,10 @@ public sealed class SeparateRegionMarkerTests
 				}
 				""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -804,8 +914,10 @@ public sealed class SeparateRegionMarkerTests
 				}
 				""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker)
+		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -837,11 +949,11 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
-				source,
-				analyzerConfigOptions: TightRegions
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker),
+			analyzerConfigOptions: TightRegions
+		);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -871,11 +983,11 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
-				source,
-				analyzerConfigOptions: TightRegions
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker),
+			analyzerConfigOptions: TightRegions
+		);
 
 		Assert.IsEmpty(result.Diagnostics, "Only the outside of the region is judged.");
 	}
@@ -913,11 +1025,15 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
-				source,
-				analyzerConfigOptions: new Dictionary<string, string> { ["stanza_region_padding"] = value }
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker),
+
+			analyzerConfigOptions: new Dictionary<string, string>
+			{
+				["stanza_region_padding"] = value,
+			}
+		);
 
 		Assert.HasCount(4, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -953,13 +1069,18 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
-				source,
-				analyzerConfigOptions: TightRegions
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker),
+			analyzerConfigOptions: TightRegions
+		);
 
-		Assert.HasCount(1, result.Diagnostics, "The braces of the class and the comment that moves with the marker decide.");
+		Assert.HasCount(
+			1,
+			result.Diagnostics,
+			"The braces of the class and the comment that moves with the marker decide."
+		);
+
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
@@ -998,11 +1119,11 @@ public sealed class SeparateRegionMarkerTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
-				source,
-				analyzerConfigOptions: TightRegions
-			);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateRegionMarkerAnalyzer>(
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.SeparateRegionMarker),
+			analyzerConfigOptions: TightRegions
+		);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);

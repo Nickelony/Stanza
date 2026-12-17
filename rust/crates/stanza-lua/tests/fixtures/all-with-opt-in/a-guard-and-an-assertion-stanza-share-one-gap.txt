@@ -1,0 +1,18 @@
+=== before ===
+local function ship(id, ready)
+  audit(id)
+  if not ready then return end
+  local order = find(id)
+  assert(order)
+  send(order)
+end
+=== after ===
+local function ship(id, ready)
+  audit(id)
+
+  if not ready then return end
+
+  local order = find(id)
+  assert(order)
+  send(order)
+end

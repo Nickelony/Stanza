@@ -2,20 +2,20 @@
 
 Report a vulnerability privately through [GitHub's private vulnerability reporting](https://github.com/Nickelony/Stanza/security/advisories/new),
 not in a public issue.
-Include the affected version and a minimal reproduction if you have one.
+Include a minimal reproduction if you have one.
+Identify the affected package version, the commit you built from or the configurator page URL.
 
 ## Supported versions
 
 Security fixes go to the latest released version of each package.
+See the [product table](README.md#products) for tools and packages that have no release yet.
 
 ## What counts
 
-- `Nickelony.Stanza.Analyzers` runs inside the compiler and the IDE of anyone who installs it.
-- `Nickelony.Stanza.Markup` reads and writes files on disk and parses XML, including entities the document declares.
-- `Nickelony.Stanza.Format` runs `git`, `dotnet format`, CSharpier and `stanza-markup` over a repository and writes its files.
-
-Untrusted input, such as a file from someone else, that makes a package hang, crash, corrupt a file or run code it should not is a security report.
-Any other crash is a bug; report it in a public issue.
+Report a vulnerability privately if untrusted input makes a [Stanza product](README.md#products)
+or the [configurator](site/README.md) hang, crash, corrupt a file or run code it should not.
+The input could be a source file from someone else or a configuration file you import into the configurator.
+Report other crashes as bugs in public issues.
 
 ## What a run trusts
 

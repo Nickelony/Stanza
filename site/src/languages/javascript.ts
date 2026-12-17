@@ -28,12 +28,12 @@ export const javascript: Language = {
 
 	levelHints: {
 		minimal:
-			'The file header: the shebang, the directives and the imports, and the blank lines between single-line list elements, single-line switch cases and stacked case labels.',
+			'Removes extra blank lines, gaps between single-line declarators or stacked case labels, and gaps between a JSDoc block or decorator and its declaration.',
 
-		moderate: 'Minimal, plus the multi-line, switch case, run, member, test and two-unit rules. The preset to start from.',
+		recommended: 'Minimal, plus a blank line after the file header and after imports, following the Google style guides.',
 
-		strong:
-			'Moderate, plus the import group, await, yield, assignment, guard, base call, jump, comment, modifier, list element and JSX child rules, and the rules that gather loose runs.',
+		stanza:
+			'Recommended, plus the shebang, directives, region markers, closing region marker names, empty regions and suppression blocks. Stanza groups runs, members, tests, documented siblings and commented siblings. It lays out two-unit bodies, multi-line constructs, single-line switch cases, multi-line switch cases, single-line list elements, multi-line list elements, multi-line declarators and JSX children. It adds import group, await, yield, assignment, guard, base call, jump and modifier rules, and rules that gather loose runs. The prettier config turns the separating declarator rule off.',
 
 		none: 'Registers the plugin and enables no rule of JS Stanza; enable rules one by one below. No level enables the opt-in rules.',
 	},
@@ -57,7 +57,7 @@ export const javascript: Language = {
 	outputs: [
 		{
 			title: 'eslint.config.mjs',
-			note: 'load the plugin after eslint-config-prettier',
+			note: 'needs eslint-config-prettier and typescript-eslint',
 			label: 'Generated eslint.config.mjs',
 			syntax: 'js',
 			compact: false,

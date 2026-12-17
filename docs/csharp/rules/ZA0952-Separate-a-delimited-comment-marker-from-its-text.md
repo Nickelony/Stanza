@@ -1,6 +1,6 @@
 # ZA0952 - Separate a delimited comment marker from its text
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Separates comment text from either marker when the text touches it.
 
 ```csharp

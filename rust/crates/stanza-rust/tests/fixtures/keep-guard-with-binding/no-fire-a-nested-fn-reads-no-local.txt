@@ -1,0 +1,9 @@
+=== before ===
+fn check(xs: &[u8]) -> bool {
+    let x = limit();
+
+    if xs.iter().any(|v| { fn h(y: u8) -> bool { x > y } h(*v) }) {
+        return false;
+    }
+    x > 0
+}

@@ -1,0 +1,6 @@
+=== before ===
+// #region A
+// stanza: ignore remove-empty-regions
+// #region B
+// #endregion B
+// #endregion A

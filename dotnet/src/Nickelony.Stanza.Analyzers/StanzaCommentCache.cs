@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
@@ -55,8 +57,19 @@ internal static class StanzaCommentCache
 	public static ImmutableArray<SyntaxTrivia> GetDocumentationComments(SyntaxTree syntaxTree, CancellationToken cancellationToken) =>
 		GetTriviaSnapshot(syntaxTree, cancellationToken).DocumentationComments;
 
-	public static ImmutableArray<SyntaxTrivia> GetRegionMarkers(SyntaxTree syntaxTree, CancellationToken cancellationToken) =>
+	/// <summary>Includes unverified markers so a label cannot cross one to name another region.</summary>
+	public static ImmutableArray<SyntaxTrivia> GetAllRegionMarkers(SyntaxTree syntaxTree, CancellationToken cancellationToken) =>
 		GetTriviaSnapshot(syntaxTree, cancellationToken).RegionMarkers;
+
+	public static ImmutableArray<SyntaxTrivia> GetRegionMarkers(SyntaxTree syntaxTree, CancellationToken cancellationToken)
+	{
+		TriviaSnapshot snapshot = GetTriviaSnapshot(syntaxTree, cancellationToken);
+
+		if (snapshot.RegionMarkers.IsEmpty || snapshot.ConditionalDirectiveMarkers.IsEmpty)
+			return snapshot.RegionMarkers;
+
+		return s_regions.GetOrCompute(syntaxTree, state: cancellationToken, static (tree, token) => ReadVerifiedRegions(tree, token));
+	}
 
 	/// <summary>The <c>#pragma warning</c> directives of a tree.</summary>
 	public static ImmutableArray<SyntaxTrivia> GetPragmaMarkers(SyntaxTree syntaxTree, CancellationToken cancellationToken) =>
@@ -80,7 +93,16 @@ internal static class StanzaCommentCache
 		// Whether a file has a comment is read from its text without a walk, and Roslyn keeps a flag for directives,
 		// so a file that carries neither is answered with no walk at all.
 		if (!root.ContainsDirectives && !ReadTriviaMarkers(syntaxTree, cancellationToken).HasComment)
-			return new TriviaSnapshot(Comments: [], DocumentationComments: [], RegionMarkers: [], ConditionalBlockMarkers: [], ConditionalDirectiveMarkers: [], PragmaMarkers: []);
+		{
+			return new TriviaSnapshot(
+				Comments: [],
+				DocumentationComments: [],
+				RegionMarkers: [],
+				ConditionalBlockMarkers: [],
+				ConditionalDirectiveMarkers: [],
+				PragmaMarkers: []
+			);
+		}
 
 		ImmutableArray<SyntaxTrivia>.Builder comments = ImmutableArray.CreateBuilder<SyntaxTrivia>();
 		ImmutableArray<SyntaxTrivia>.Builder documentationComments = ImmutableArray.CreateBuilder<SyntaxTrivia>();
@@ -103,21 +125,22 @@ internal static class StanzaCommentCache
 				continue;
 			}
 
-			SyntaxNode? structure = trivia.GetStructure();
+			if (trivia.GetStructure() is not DirectiveTriviaSyntax directive)
+				continue;
 
-			if (structure is RegionDirectiveTriviaSyntax or EndRegionDirectiveTriviaSyntax)
+			if (directive is RegionDirectiveTriviaSyntax or EndRegionDirectiveTriviaSyntax)
 				regionMarkers.Add(trivia);
 
-			if (structure is IfDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)
+			if (directive is IfDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)
 				conditionalBlockMarkers.Add(trivia);
 
-			if (structure is IfDirectiveTriviaSyntax or ElifDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)
+			if (StanzaSyntax.IsConditionalDirective(trivia))
 				conditionalDirectiveMarkers.Add(trivia);
 
-			if (structure is PragmaWarningDirectiveTriviaSyntax)
+			if (directive is PragmaWarningDirectiveTriviaSyntax)
 				pragmaMarkers.Add(trivia);
 
-			if (structure is DirectiveTriviaSyntax directive && !CarriesAMessage(directive))
+			if (!CarriesAMessage(directive))
 				CollectDirectiveComments(directive, comments);
 		}
 
@@ -129,6 +152,81 @@ internal static class StanzaCommentCache
 			ConditionalDirectiveMarkers: conditionalDirectiveMarkers.ToImmutable(),
 			PragmaMarkers: pragmaMarkers.ToImmutable()
 		);
+	}
+
+	/// <summary>
+	/// Checks every branch together, since a string can hide even the directive that activates a marker.
+	/// </summary>
+	private static ImmutableArray<SyntaxTrivia> ReadVerifiedRegions(SyntaxTree syntaxTree, CancellationToken cancellationToken)
+	{
+		TriviaSnapshot snapshot = GetTriviaSnapshot(syntaxTree, cancellationToken);
+		ImmutableArray<SyntaxTrivia> boundaries = snapshot.ConditionalDirectiveMarkers;
+		HashSet<int> visible = ReadVisibleMarkers(syntaxTree, boundaries, cancellationToken);
+		ImmutableArray<SyntaxTrivia>.Builder verified = ImmutableArray.CreateBuilder<SyntaxTrivia>();
+
+		int index = 0;
+		int depth = 0;
+
+		bool uncertain = false;
+
+		foreach (SyntaxTrivia candidate in snapshot.RegionMarkers)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+
+			while (index < boundaries.Length && boundaries[index].SpanStart < candidate.SpanStart)
+			{
+				SyntaxTrivia boundary = boundaries[index++];
+
+				if (boundary.IsKind(SyntaxKind.IfDirectiveTrivia))
+					depth++;
+				else if (boundary.IsKind(SyntaxKind.EndIfDirectiveTrivia) && depth > 0)
+					depth--;
+
+				// A missing boundary can change which branch the parser reads. Resume only after a visible outer end.
+				if (!visible.Contains(boundary.SpanStart))
+					uncertain = true;
+				else if (depth == 0 && boundary.IsKind(SyntaxKind.EndIfDirectiveTrivia))
+					uncertain = false;
+			}
+
+			if (!uncertain && visible.Contains(candidate.SpanStart))
+				verified.Add(candidate);
+		}
+
+		return verified.ToImmutable();
+	}
+
+	private static HashSet<int> ReadVisibleMarkers(
+		SyntaxTree syntaxTree,
+		ImmutableArray<SyntaxTrivia> boundaries,
+		CancellationToken cancellationToken
+	)
+	{
+		// Comment out the conditional directives without shifting positions or removing any string delimiters.
+		// Inside a string or block comment the replacement stays data, so no comment starts at that position.
+		List<TextChange> changes = new(boundaries.Length);
+
+		foreach (SyntaxTrivia boundary in boundaries)
+			changes.Add(new TextChange(new TextSpan(boundary.SpanStart, 2), "//"));
+
+		SourceText text = syntaxTree.GetText(cancellationToken).WithChanges(changes);
+		SyntaxTree tree = CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)syntaxTree.Options, cancellationToken: cancellationToken);
+		HashSet<int> visible = [];
+
+		foreach (SyntaxTrivia trivia in tree.GetRoot(cancellationToken).DescendantTrivia())
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+
+			if (
+				trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)
+				|| trivia.GetStructure() is RegionDirectiveTriviaSyntax { IsActive: true } or EndRegionDirectiveTriviaSyntax { IsActive: true }
+			)
+			{
+				visible.Add(trivia.SpanStart);
+			}
+		}
+
+		return visible;
 	}
 
 	/// <summary>Collects the comments on a directive line, which the trivia walk of the tree does not enter.</summary>
@@ -147,6 +245,11 @@ internal static class StanzaCommentCache
 
 	/// <summary>One trivia walk per tree serves every comment rule, instead of one walk for each.</summary>
 	private static readonly WeakCache<SyntaxTree, TriviaSnapshot> s_triviaCache = new();
+
+	/// <summary>
+	/// The region rules share one extra parse only on trees that have regions and conditional directives.
+	/// </summary>
+	private static readonly WeakCache<SyntaxTree, ImmutableArray<SyntaxTrivia>> s_regions = new();
 
 	private readonly record struct TriviaMarkers(bool HasDocumentationComment, bool HasComment);
 

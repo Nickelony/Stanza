@@ -1,0 +1,5 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: keep-receiver-groups-together (DeleteLines { lines: 3..4 })

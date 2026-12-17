@@ -28,7 +28,7 @@ export const realPython: SourceCatalog = extractPython(readPython(repositoryRoot
 
 /** Changes one file of the real JS sources and expects the extraction to fail with a message that names the file and matches. */
 export function failsOnJavascript(
-	file: keyof JsSources | `rules:${string}` | `ruleCode:${string}` | `stylelintRules:${string}`,
+	file: keyof JsSources | `rules:${string}` | `stylelintRules:${string}`,
 	change: (text: string) => string,
 	message: RegExp,
 ): void {
@@ -74,6 +74,7 @@ export function failsOnPythonMetadata(change: (metadata: MetadataJson) => void, 
 /** Replaces the text of the named source in place: a single file by its key, or one of a list as `key:file name`. */
 function swapFile(sources: JsSources | PythonSources, file: string, change: (text: string) => string): void {
 	const [key, name] = file.split(':') as [keyof (JsSources & PythonSources), string | undefined];
+
 	const entry = (sources as unknown as Record<string, SourceFile | SourceFile[]>)[key]!;
 	const target = Array.isArray(entry) ? entry.find((candidate) => candidate.file.endsWith(`/${name}`)) : entry;
 
@@ -175,7 +176,7 @@ export function rule(id: string, overrides: RuleOverrides = {}): Rule<Snippet> {
 		summary: 'Adds a blank line',
 		tier: 'suggestion',
 		onByDefault,
-		level: onByDefault ? 'moderate' : 'strong',
+		level: onByDefault ? 'recommended' : 'stanza',
 
 		csharp: {
 			csharpier: csharpier ?? null,
@@ -200,6 +201,7 @@ export function rule(id: string, overrides: RuleOverrides = {}): Rule<Snippet> {
  */
 export function option(key: string, overrides: OptionOverrides = {}): Option<Snippet> {
 	const { markupDefaultValue, markupDefaultByProfile, audience, perFile, words, values, ...own } = overrides;
+
 	const defaultValue = own.defaultValue === undefined ? '100' : own.defaultValue;
 	const isNumber = (own.kind ?? 'number') === 'number';
 

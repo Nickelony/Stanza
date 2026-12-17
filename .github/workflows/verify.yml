@@ -37,6 +37,15 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  matrix:
+    permissions:
+      contents: read
+
+    uses: ./.github/workflows/matrix.yml
+    with:
+      version: ${{ inputs.version }}
+      cache: ${{ inputs.cache }}
+
   # Linux distinguishes letter case in paths, so it exercises what Windows hides.
   # macOS keeps the case of a name on a volume that ignores it, and runs the Unix code paths on another file system.
   # Packing and the checks on the packages run once, on Windows.
@@ -47,19 +56,12 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
 
     permissions:
       contents: read
 
-    # The version argument of the build and the pack, empty when the caller names no version.
     env:
-      VERSION_PROPERTY: ${{ inputs.version != '' && format('-p:Version={0}', inputs.version) || '' }}
-
-    # The solution, its SDK pin and its tool manifest live in dotnet/.
-    defaults:
-      run:
-        working-directory: dotnet
+      RELEASE_VERSION: ${{ inputs.version }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,13 +77,6 @@ jobs:
       - uses: ./.github/actions/setup-dotnet
         with:
           cache: ${{ inputs.cache }}
-
-      # Keeps the tested and packaged assemblies in the same configuration.
-      - name: Build
-        shell: pwsh
-        run: |
-          $version = @($env:VERSION_PROPERTY) -ne ''
-          dotnet build Nickelony.Stanza.slnx -c Release --no-incremental @version
 
       # The link tests of the markup tool skip on a runner that cannot make a file symbolic link, and the skip check then fails the run.
       # This step makes the same call first, turns on Developer Mode if it fails, and fails with the cause if the call still does.
@@ -117,40 +112,18 @@ jobs:
             }
           }
 
-      # The solution names each test project, so a new one runs here without a step of its own.
-      - name: Test the solution
-        shell: pwsh
-        run: dotnet test Nickelony.Stanza.slnx -c Release --no-build --logger trx --results-directory "$env:RUNNER_TEMP/test-results"
-
-      # A runner that cannot make a link or deny a directory skips those tests silently, so only a skip a test states by design passes.
-      - name: Check the skipped tests
-        shell: pwsh
-        run: ../.github/scripts/Assert-ExpectedSkips.ps1 -Results (Join-Path $env:RUNNER_TEMP 'test-results')
-
-      - name: Check formatting and analyzer rules
-        shell: pwsh
-        run: ./format.ps1 -Check
-
-      # The solution packs each packable project; PackageLayoutGuardTests holds what each package carries.
-      - name: Pack
-        if: runner.os == 'Windows'
+      # Windows tests and packs the same build.
+      - name: Build and test
         shell: pwsh
         run: |
-          $version = @($env:VERSION_PROPERTY) -ne ''
+          $parts = if ($IsWindows) { 'dotnet,pack' } else { 'dotnet' }
+          ./verify.ps1 -Only $parts -Version $env:RELEASE_VERSION -Rebuild
 
-          # A leftover package would be uploaded beside the fresh ones, so the directory starts empty.
-          if (Test-Path artifacts) {
-            Remove-Item artifacts -Recurse -Force
-          }
-
-          dotnet pack Nickelony.Stanza.slnx -c Release --no-build -o artifacts @version
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Packing the solution failed (exit code $LASTEXITCODE)."
-          }
-
-          # The release publishes this directory, so it holds the packages of package-ids.txt and nothing else.
-          ../.github/scripts/Assert-PackageSet.ps1
+      # The check runs after a failed earlier step too, so a red step does not hide formatting debt.
+      - name: Check formatting, analyzer rules and markup
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: pwsh
+        run: ./verify.ps1 -Only format
 
       - name: Upload the packages
         if: runner.os == 'Windows'
@@ -165,7 +138,6 @@ jobs:
       - name: Check the repository's own markup from the package
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: .
         run: |
           $tools = Join-Path $env:RUNNER_TEMP 'markup-tool'
           ./.github/scripts/Install-Package.ps1 -Id Nickelony.Stanza.Markup -ToolPath $tools -Directory dotnet/artifacts
@@ -176,8 +148,8 @@ jobs:
             throw "The packed stanza-markup found a problem in the repository's markup (exit code $LASTEXITCODE)."
           }
 
-      # Each leg checks, because a build, a test or a formatter can write a file on one platform alone.
-      - name: The gate leaves no change behind
+      - name: The packed tool leaves no change behind
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $dirty = @(git status --porcelain)
@@ -186,8 +158,6 @@ jobs:
             throw "The gate left the checkout dirty: $($dirty -join '; ')"
           }
 
-  # The release script and the changelog check run for real only when a release is cut, so these steps run them on fixture changelogs.
-  # The test also runs release.ps1 in a throwaway git repository.
   release-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -200,21 +170,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test the changelog steps of the release scripts
+      - name: Test the release and verification scripts
         shell: pwsh
-        run: ./.github/scripts/Test-ReleaseScripts.ps1
+        run: ./verify.ps1 -Only release
+
+  survey-script:
+    permissions:
+      contents: read
+
+    uses: ./.github/workflows/survey.yml
+    with:
+      cache: ${{ inputs.cache }}
 
   # The analyzers build against the oldest Roslyn they load in, and a current host runs them on a newer Roslyn that parses C# 14.
   newest-roslyn:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
 
     permissions:
       contents: read
-
-    defaults:
-      run:
-        working-directory: dotnet
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -225,45 +198,9 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
 
-      # The newest listed stable versions on nuget.org, so the leg moves with Roslyn while the pins in Directory.Packages.props stay.
-      # The registration index carries the listing, which the flat container leaves out.
-      - name: Find the newest Roslyn
-        id: newest
-        shell: pwsh
-        run: |
-          foreach ($package in @('Microsoft.CodeAnalysis.CSharp', 'System.Composition')) {
-            $index = Invoke-RestMethod -Uri "https://api.nuget.org/v3/registration5-gz-semver2/$($package.ToLowerInvariant())/index.json"
-
-            # A long list of versions is paged, and a page links its entries instead of holding them.
-            $entries = foreach ($page in $index.items) {
-              if ($page.items) { $page.items } else { (Invoke-RestMethod -Uri $page.'@id').items }
-            }
-
-            $version = @(
-              $entries |
-                Where-Object { $_.catalogEntry.listed -ne $false -and $_.catalogEntry.version -notmatch '-' } |
-                ForEach-Object { $_.catalogEntry.version } |
-                Sort-Object { [version] $_ }
-            )[-1]
-
-            if (-not $version) {
-              throw "nuget.org lists no stable version of $package."
-            }
-
-            "$($package.Replace('.', ''))=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            Write-Host "$package $version"
-          }
-
       - name: Test the analyzers on the newest Roslyn
-        env:
-          ROSLYN: ${{ steps.newest.outputs.MicrosoftCodeAnalysisCSharp }}
-          COMPOSITION: ${{ steps.newest.outputs.SystemComposition }}
-        run: dotnet test tests/Nickelony.Stanza.Analyzers.Tests/Nickelony.Stanza.Analyzers.Tests.csproj -c Release -p:StanzaNewestRoslyn=true "-p:StanzaNewestRoslynVersion=$ROSLYN" "-p:StanzaNewestCompositionVersion=$COMPOSITION" --logger trx --results-directory "$RUNNER_TEMP/test-results"
-
-      # The C# 14 tests fail on this leg instead of skipping, so a skip here needs a design a test states.
-      - name: Check the skipped tests
         shell: pwsh
-        run: ../.github/scripts/Assert-ExpectedSkips.ps1 -Results (Join-Path $env:RUNNER_TEMP 'test-results')
+        run: ./verify.ps1 -Only roslyn
 
   # dotnet/Directory.Build.props keeps the audit codes warnings, so no build fails on an advisory;
   # this job turns them into errors, so a known advisory in any package the solution restores stops the release before it publishes.
@@ -279,7 +216,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # No step of this job runs the tests, so it skips the .NET 8 SDK they run on.
+      # No step of this job runs the tests, so it skips the .NET 8 SDK the ordinary tests run on.
       - uses: ./.github/actions/setup-dotnet
         with:
           test-runtime: 'false'
@@ -287,8 +224,8 @@ jobs:
 
       # Restore audits the direct and the transitive packages of every project the solution names.
       - name: Audit the packages
-        working-directory: dotnet
-        run: dotnet restore Nickelony.Stanza.slnx --force -p:StanzaAuditStrict=true
+        shell: pwsh
+        run: ./verify.ps1 -Only audit
 
   # The runner ships a .NET 8 runtime, which each tool would pick,
   # so the smoke steps set DOTNET_ROLL_FORWARD around the tool's own calls to run it on the newest runtime installed;
@@ -307,7 +244,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # No step of this job runs the tests, so it skips the .NET 8 SDK they run on.
+      # No step of this job runs the tests, so it skips the .NET 8 SDK the ordinary tests run on.
       - uses: ./.github/actions/setup-dotnet
         with:
           test-runtime: 'false'
@@ -392,18 +329,7 @@ jobs:
             Remove-Item Class1.cs -Force
             Pop-Location
 
-            # ZA0017 reports the missing blank line before the property,
-            # and the namespace and the static methods keep CA1050 and CA1822 quiet, so the Stanza fix is the one change a run makes.
-            $broken = @(
-              'namespace Consumer;'
-              ''
-              'public sealed class Smoke'
-              '{'
-              '    public static int M() => 1;'
-              '    public static int N() => 2;'
-              '    public int Value { get; set; }'
-              '}'
-            )
+            & (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/Write-AnalyzerSample.ps1') -Directory Consumer
 
             $fixed = @(
               'namespace Consumer;'
@@ -417,7 +343,6 @@ jobs:
               '}'
             )
 
-            Set-Content -Path Consumer/Smoke.cs -Value $broken
             $build = dotnet build | Out-String
 
             if ($LASTEXITCODE -ne 0) {
@@ -438,7 +363,7 @@ jobs:
             $env:DOTNET_ROLL_FORWARD = 'LatestMajor'
 
             foreach ($name in $runs.Keys) {
-              Set-Content -Path Consumer/Smoke.cs -Value $broken
+              & (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/Write-AnalyzerSample.ps1') -Directory Consumer
               $arguments = $runs[$name]
 
               & $tool @arguments
@@ -509,16 +434,7 @@ jobs:
 
             Pop-Location
 
-            Set-Content -Path Consumer/Smoke.cs -Value @(
-              'namespace Consumer;'
-              ''
-              'public sealed class Smoke'
-              '{'
-              '    public static int M() => 1;'
-              '    public static int N() => 2;'
-              '    public int Value { get; set; }'
-              '}'
-            )
+            & (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/Write-AnalyzerSample.ps1') -Directory Consumer
 
             # The build below compiles with the toolset only when the tasks assembly comes from its package.
             $tasks = dotnet msbuild Consumer -getProperty:RoslynTasksAssembly -p:RoslynCompilerType=Custom

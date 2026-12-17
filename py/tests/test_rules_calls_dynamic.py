@@ -7,6 +7,8 @@ name is a `TypeError` where the original ran.
 
 from __future__ import annotations
 
+import sys
+
 from pathlib import Path
 
 import pytest
@@ -31,6 +33,7 @@ _INDIRECT_NAMESPACE_BODIES = {
 }
 
 
+@pytest.mark.skipif(sys.version_info >= (3, 14), reason="a class body has no __annotations__ to read from Python 3.14")
 @pytest.mark.parametrize("body", _INDIRECT_NAMESPACE_BODIES.values(), ids=_INDIRECT_NAMESPACE_BODIES)
 @pytest.mark.parametrize("kind", ["dataclass", "namedtuple"])
 def test_a_class_body_that_reaches_its_namespace_indirectly_leaves_the_call_unnamed(kind: str, body: str) -> None:
@@ -38,7 +41,6 @@ def test_a_class_body_that_reaches_its_namespace_indirectly_leaves_the_call_unna
     imports = "import builtins\nimport builtins as later\nfrom dataclasses import dataclass\nfrom typing import NamedTuple\n\n"
     before = f"{imports}{head}\n    a: int\n    b: int\n    {body}\n\nx = C(True, 2)\n"
     expected = repr(run_module(before)["x"])
-
     fixed = fix_with(before, "ZA3502")
 
     assert repr(run_module(fixed)["x"]) == expected
@@ -48,6 +50,7 @@ def test_a_class_body_that_reaches_its_namespace_indirectly_leaves_the_call_unna
 _FREE_NAMESPACE_SPELLINGS = [
     ("@dataclass\nclass C:\n    text: str\n    name: str\n    exec: str = 'x'\n", "C('x', True, 'y')", "name=True"),
     ("class C(NamedTuple):\n    eval: int\n    name: Literal['vars', 'locals']\n", "C(True, 'vars')", "eval=True"),
+
     (
         "class C(NamedTuple):\n    source: str\n    mode: str = getattr(str, 'upper').__name__\n",
         "C(True, 'x')",
@@ -62,7 +65,6 @@ def test_a_field_named_like_a_namespace_function_or_a_string_that_spells_one_doe
 ) -> None:
     imports = "from dataclasses import dataclass\nfrom typing import Literal, NamedTuple\n\n"
     before = f"{imports}{declaration}\nx = {call}\n"
-
     fixed = fix_with(before, "ZA3502")
 
     assert named in fixed.splitlines()[-1]
@@ -85,6 +87,7 @@ _NAMESPACE_WRITES = {
     "exec of the module": f"exec('target = {_REBIND}')",
     "exec with globals": f"exec('target = {_REBIND}', globals())",
     "exec with a name": f"scope = globals()\nexec('target = {_REBIND}', scope)",
+
     "exec with a global statement in a function": (
         f"def install():\n    exec('global target; target = {_REBIND}')\n\n\ninstall()"
     ),
@@ -104,7 +107,6 @@ _NAMESPACE_WRITES = {
 def test_a_module_that_can_write_its_own_namespace_resolves_no_name(write: str) -> None:
     before = f"import builtins\nimport builtins as later\n\n{_TARGET}{write}\n\nresult = target(1, 2, 3, 4)\n"
     expected = run_module(before)["result"]
-
     fixed = fix_with(before, "ZA3501")
 
     assert run_module(fixed)["result"] == expected
@@ -120,16 +122,18 @@ _NAMESPACE_READS = {
     "vars of an object": "def info(item):\n    return vars(item)",
     "eval in a function": "def info(x):\n    return eval('x + 1')",
     "exec with a dict of its own": "exec('value = 1', {})",
-    "exec with a keyword dict of its own": "exec('value = 1', globals={'a': 1})",
     "an eval method": "def info(model):\n    return model.eval()",
     "a string that spells exec": "text = 'exec(globals())'",
 }
+
+# `exec` takes its namespaces as keywords from Python 3.13, so an older one cannot run this case.
+if sys.version_info >= (3, 13):
+    _NAMESPACE_READS["exec with a keyword dict of its own"] = "exec('value = 1', globals={'a': 1})"
 
 
 @pytest.mark.parametrize("read", _NAMESPACE_READS.values(), ids=_NAMESPACE_READS)
 def test_a_module_that_only_reads_its_namespace_still_resolves_its_names(read: str) -> None:
     before = f"{_TARGET}{read}\n\nresult = target(1, 2, 3, 4)\n"
-
     fixed = fix_with(before, "ZA3501")
 
     assert fixed.endswith("result = target(a=1, b=2, c=3, d=4)\n")
@@ -170,7 +174,6 @@ def test_a_function_whose_signature_the_module_replaces_is_not_resolved(mutation
     head = "import functools\nimport inspect\nimport types\n\nnames = ('__code__',)\n\n"
     before = f"{head}{_TARGET}{_OTHER}{mutation}\n\nresult = target(1, 2, 3, 4)\n"
     expected = run_module(before)["result"]
-
     fixed = fix_with(before, "ZA3501")
 
     assert run_module(fixed)["result"] == expected
@@ -205,12 +208,14 @@ _NOT_THE_METHOD = {
     "an attribute that holds a function": "class K:\n    f = target\n",
     "an attribute set after a def": "class K:\n    def f(self):\n        pass\n\n    f = target\n",
     "an attribute set in an if": "class K:\n    if True:\n        f = target\n    else:\n        def f(self):\n            pass\n",
+
     "a name captured by a match": (
         "class K:\n    def f(self):\n        pass\n\n    match target:\n        case f:\n            pass\n"
     ),
     "an attribute set after the class": "class K:\n    def f(self):\n        pass\n\n\nK.f = target\n",
     "an attribute set by name": "class K:\n    def f(self):\n        pass\n\n\nsetattr(K, 'f', target)\n",
     "an attribute set by a computed name": "class K:\n    def f(self):\n        pass\n\n\nsetattr(K, 'F'.lower(), target)\n",
+
     "an attribute set through the cls of a classmethod": (
         "class K:\n    def f(self):\n        pass\n\n    @classmethod\n    def install(cls):\n        cls.f = target\n\n\nK.install()\n"
     ),
@@ -220,6 +225,7 @@ _NOT_THE_METHOD = {
     "an attribute set by a helper": _METHOD + "def install(cls):\n    setattr(cls, 'f', target)\n\n\ninstall(K)\n",
     "an attribute set by a computed name in a loop": _METHOD + "for name in ['f']:\n    setattr(K, name, target)\n",
     "an attribute set by a call with a star": _METHOD + "setattr(*(K, 'f', target))\n",
+
     "a staticmethod that the module defines": (
         "def staticmethod(fn):\n    return target\n\n\nclass K:\n    @staticmethod\n    def f(self):\n        pass\n"
     ),
@@ -230,6 +236,7 @@ _NOT_THE_METHOD = {
         "def deco(fn):\n    return target\n\n\nclass K:\n    @deco\n    def f(self):\n        pass\n"
     ),
     "a class bound twice": "class K:\n    def f(self):\n        pass\n\n\nclass K:\n    f = target\n",
+
     "a class bound again in a function": (
         "class K:\n    def f(self):\n        pass\n\n\ndef make():\n    class K:\n        f = target\n\n    return K\n"
     ),
@@ -271,7 +278,6 @@ _SIGNATURE_NEIGHBORS = {
 @pytest.mark.parametrize("neighbor", _SIGNATURE_NEIGHBORS.values(), ids=_SIGNATURE_NEIGHBORS)
 def test_an_attribute_that_leaves_the_signature_alone_does_not_stop_the_call(neighbor: str) -> None:
     before = f"import functools\n\n{_TARGET}{_OTHER}{neighbor}\n\nresult = target(1, 2, 3, 4)\n"
-
     fixed = fix_with(before, "ZA3501")
 
     assert fixed.endswith("result = target(a=1, b=2, c=3, d=4)\n")

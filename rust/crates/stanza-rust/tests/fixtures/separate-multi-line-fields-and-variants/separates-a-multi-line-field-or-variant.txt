@@ -1,0 +1,38 @@
+=== before ===
+struct Order {
+    id: u32,
+    lines: HashMap<
+        u32,
+        Line,
+    >,
+    total: u32,
+}
+
+enum Shape {
+    Dot,
+    Square {
+        side: u32,
+    },
+    Line(u32),
+}
+=== after ===
+struct Order {
+    id: u32,
+
+    lines: HashMap<
+        u32,
+        Line,
+    >,
+
+    total: u32,
+}
+
+enum Shape {
+    Dot,
+
+    Square {
+        side: u32,
+    },
+
+    Line(u32),
+}

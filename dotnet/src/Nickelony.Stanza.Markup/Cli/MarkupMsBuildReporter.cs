@@ -1,7 +1,9 @@
-using System.Collections.Immutable;
+using System.Collections.Generic;
 using System.IO;
+using Nickelony.Stanza.Markup.Configuration;
 using Nickelony.Stanza.Markup.Core;
-using Nickelony.Stanza.Markup.Core.Formatting;
+using Nickelony.Stanza.Markup.Core.Options;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Shared;
 
@@ -26,14 +28,34 @@ internal sealed class MarkupMsBuildReporter(TextWriter output, TextWriter error)
 		);
 	}
 
-	public override void ReportChanged(string displayPath, ImmutableArray<MarkupEdit> edits, bool write)
+	public override void ReportChanged(MarkupFileResult result, IReadOnlyDictionary<string, string> values, bool write)
 	{
-		foreach (MarkupEdit edit in edits)
+		foreach (MarkupEdit edit in result.Edits)
 		{
+			string level = ResolveLevel(values, edit.Id);
+
 			Output.WriteLine(
-				$"{MarkupLocation.Format(displayPath, edit.Line, edit.Column)}: warning {edit.Id}: {ToolHost.ToReportLine(edit.Message)}"
+				$"{MarkupLocation.Format(result.DisplayPath, edit.Line, edit.Column)}: {level} {edit.Id}: {ToolHost.ToReportLine(edit.Message)}"
 			);
 		}
+	}
+
+	/// <summary>MSBuild logs a suggestion or a silent fix as a message, with the severity as its label.</summary>
+	private static string ResolveLevel(IReadOnlyDictionary<string, string> values, string id)
+	{
+		// The reprint is a formatter step, so no rule severity governs it.
+		if (id == MarkupDiagnostics.ReprintDocumentationMemberBodyId)
+			return "warning";
+
+		string? severity = MarkupConfiguration.FindSeverity(values, id);
+
+		if (MarkupOptionReader.Names(severity, "error"))
+			return "error";
+
+		if (MarkupOptionReader.Names(severity, "suggestion"))
+			return "suggestion";
+
+		return MarkupOptionReader.Names(severity, "silent") || MarkupOptionReader.Names(severity, "refactoring") ? "silent" : "warning";
 	}
 
 	/// <summary>MSBuild has no note level, so a note stays a plain line, which a build logs as a message.</summary>

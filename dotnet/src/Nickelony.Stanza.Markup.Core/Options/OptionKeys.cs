@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Nickelony.Stanza.Markup.Core.Options;
 
-/// <summary>The <c>.editorconfig</c> keys the analyzers and <c>stanza-markup</c> read, held once.</summary>
+/// <summary>The <c>.editorconfig</c> keys the analyzers and the tools read, held once.</summary>
 /// <remarks>
 /// Every <c>stanza_</c> key is in <see cref="Known"/>, which a guard checks against the option pages.
 /// </remarks>
@@ -21,6 +21,8 @@ internal static class OptionKeys
 	public const string MarkupSeparatedElements = "stanza_markup_separated_elements";
 	public const string MarkupLiterals = "stanza_markup_literals";
 
+	public const string FormatReportOnly = "stanza_format_report_only";
+
 	public const string MaxLineLength = "stanza_max_line_length";
 	public const string DocMaxLineLength = "stanza_doc_max_line_length";
 	public const string DocBlockElements = "stanza_doc_block_elements";
@@ -31,14 +33,18 @@ internal static class OptionKeys
 	public const string DocIndentSize = "stanza_doc_indent_size";
 	public const string DocTextIndent = "stanza_doc_text_indent";
 	public const string DocLangwords = "stanza_doc_langwords";
+	public const string DocLowercaseWords = "stanza_doc_lowercase_words";
 
 	public const string AssertionRoots = "stanza_assertion_roots";
+	public const string BaseCallGaps = "stanza_base_call_gaps";
+	public const string ReturnGaps = "stanza_return_gaps";
 	public const string GuardRoots = "stanza_guard_roots";
 	public const string AssignmentTargets = "stanza_assignment_targets";
 	public const string DeclarationShapes = "stanza_declaration_shapes";
 	public const string DeclarationTyping = "stanza_declaration_typing";
 	public const string LocalFunctionModifiers = "stanza_local_function_modifiers";
 	public const string ReceiverRoots = "stanza_receiver_roots";
+	public const string Survey = "stanza_survey";
 	public const string ReceiverComparison = "stanza_receiver_comparison";
 	public const string RegionPadding = "stanza_region_padding";
 	public const string ConditionalBlockPadding = "stanza_conditional_block_padding";
@@ -76,6 +82,7 @@ internal static class OptionKeys
 		MarkupDocReprint,
 		MarkupSeparatedElements,
 		MarkupLiterals,
+		FormatReportOnly,
 		MaxLineLength,
 		DocMaxLineLength,
 		DocBlockElements,
@@ -86,13 +93,17 @@ internal static class OptionKeys
 		DocIndentSize,
 		DocTextIndent,
 		DocLangwords,
+		DocLowercaseWords,
 		AssertionRoots,
+		BaseCallGaps,
+		ReturnGaps,
 		GuardRoots,
 		AssignmentTargets,
 		DeclarationShapes,
 		DeclarationTyping,
 		LocalFunctionModifiers,
 		ReceiverRoots,
+		Survey,
 		ReceiverComparison,
 		RegionPadding,
 		ConditionalBlockPadding,

@@ -1,0 +1,9 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 8: separate-jump-statements (InsertBlankLine { before: 7 })
+line 12: separate-jump-statements (InsertBlankLine { before: 11 })
+line 16: separate-jump-statements (InsertBlankLine { before: 15 })
+line 22: separate-jump-statements (InsertBlankLine { before: 21 })
+line 28: separate-jump-statements (InsertBlankLine { before: 27 })

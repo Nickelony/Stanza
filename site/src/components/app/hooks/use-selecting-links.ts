@@ -12,7 +12,17 @@ export function useSelectingLinks() {
 		}
 
 		const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-select]');
-		const selected = link?.dataset.select ? selectionOf(catalog, link.dataset.select) : null;
+
+		if (!link?.dataset.select) {
+			return;
+		}
+
+		const selected = selectionOf(catalog, link.dataset.select);
+
+		// Counterparts in other languages may share the same rule name.
+		if (selected?.kind === 'rule' && catalog.rules.find((rule) => rule.id === selected.id)?.pageUrl !== link.href.split('#')[0]) {
+			return;
+		}
 
 		if (selected) {
 			event.preventDefault();

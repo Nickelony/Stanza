@@ -1,0 +1,13 @@
+=== before ===
+local function start(config)
+  local server = Server.new(config)
+
+  server:listen(8080)
+  server:serve()
+end
+=== after ===
+local function start(config)
+  local server = Server.new(config)
+  server:listen(8080)
+  server:serve()
+end

@@ -1,5 +1,5 @@
 import { blobUrl } from '../address/links.ts';
-import { generatePyproject, pyprojectOptionLines, pyprojectRuleLines } from '../writers/pyproject.ts';
+import { generatePyproject, tomlOptionLines, tomlRuleLines } from '../writers/toml.ts';
 
 import type { Language } from './language.ts';
 
@@ -21,13 +21,15 @@ export const python: Language = {
 	severityHints: {},
 
 	levelHints: {
-		minimal: 'The file header and the imports, and the padding below a block header, before a clause keyword or between single-line case clauses.',
-		moderate: 'Minimal, plus the multi-line, run, member and two-unit rules. The default.',
+		minimal:
+			'Applies the blank-line cap and adds a blank line below a class docstring. Removes padding below a decorator, below a block header, before a clause keyword and between single-line list elements.',
 
-		strong:
-			'Moderate, plus the await, yield, assignment, guard, jump, comment, type, subscription and base call rules, the rules that gather loose runs, and the rules that name call arguments.',
+		recommended: 'Minimal, plus a blank line after imports and no blank line between a function docstring and its body. This is the default.',
 
-		none: 'Enables no rule; enable rules one by one below. No level enables the opt-in rules.',
+		stanza:
+			'Recommended, plus the file header, region markers, closing region marker names, empty regions and suppression blocks. Stanza groups runs and members, keeps a guard with its binding and lays out multi-line constructs and two-unit bodies. It separates multi-line case clauses and keeps single-line case clauses together. It adds await, yield, assignment, guard, jump, comment, type, subscription, base call, import group and separating element rules, and rules that gather loose runs and name call arguments. last-word = "formatter" turns off import group separation and picks the tight element rules.',
+
+		none: 'Enables no rule. Enable rules one by one below.',
 	},
 
 	elsewhere: null,
@@ -62,6 +64,6 @@ export const python: Language = {
 		},
 	],
 
-	ruleLines: pyprojectRuleLines,
-	optionLines: (_catalog, option, config) => pyprojectOptionLines(option, config),
+	ruleLines: tomlRuleLines,
+	optionLines: (_catalog, option, config) => tomlOptionLines(option, config),
 };

@@ -32,6 +32,6 @@ item.Child.Call2();
 - Blocks, switch sections and top-level statements qualify; member and list containers do not.
 - The rule adds no blank line at the start or the end of a block.
   A gap that a keep rule or an earlier separating rule owns stays as that rule leaves it.
-- [`ZA0012`](ZA0012-Separate-a-checked-stanza.md) owns a gap both rules ask for,
+- A gap that [`ZA0023`](ZA0023-Separate-a-checked-stanza.md) or [`ZA0024`](ZA0024-Separate-a-narrowing-assertion-stanza.md) also asks for belongs to that rule,
   including the gap above a kept group that takes an edge from inside it, so this rule reports nothing there.
 - [`ZA0064`](ZA0064-Keep-a-receiver-group-together.md) removes the blank lines inside a group, and both rules can be enabled.

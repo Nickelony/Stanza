@@ -6,6 +6,8 @@ import contextlib
 import os
 import shutil
 import tempfile
+
+from dataclasses import dataclass
 from pathlib import Path
 
 # The extension of the temporary file a killed write leaves, which no scan reads because it is not `.py`.
@@ -15,17 +17,50 @@ TEMPORARY_SUFFIX = ".stanza-tmp"
 MAX_NAME_START = 32
 
 
-def write_atomically(path: Path, data: bytes) -> None:
+@dataclass(frozen=True)
+class FileSnapshot:
+    """The resolved destination and the identity and bytes of the same open file."""
+
+    path: Path
+    target: Path
+    identity: os.stat_result
+    data: bytes
+
+    @classmethod
+    def read(cls, path: Path) -> FileSnapshot:
+        target = Path(os.path.realpath(path, strict=True))
+
+        with target.open("rb") as stream:
+            return cls(path, target, os.fstat(stream.fileno()), stream.read())
+
+    def matches(self) -> bool:
+        """Checks the destination before and after reading, since a save can replace it during the read."""
+        if not os.path.samestat(self.identity, self.target.lstat()):
+            return False
+
+        with self.target.open("rb") as stream:
+            if stream.read(len(self.data) + 1) != self.data:
+                return False
+
+        return Path(os.path.realpath(self.path, strict=True)) == self.target and os.path.samestat(
+            self.identity, self.target.lstat()
+        )
+
+
+def _require_writable(target: Path) -> None:
+    if not os.access(target, os.W_OK):
+        raise PermissionError("the file is read-only, so it was left alone.")
+
+
+def write_atomically(original: FileSnapshot, data: bytes) -> None:
     """
     Replaces a file with the bytes, keeping its mode, and writes through a link to the file it points at.
 
     A read-only file is refused, because that is the author's mark that it stays as it is.
     The file is untouched or replaced whole, and a failure removes the temporary file.
     """
-    target = Path(os.path.realpath(path))
-
-    if not os.access(target, os.W_OK):
-        raise PermissionError("the file is read-only, so it was left alone.")
+    target = original.target
+    _require_writable(target)
 
     descriptor, name = tempfile.mkstemp(
         dir=target.parent, prefix=f"{target.name[:MAX_NAME_START]}.", suffix=TEMPORARY_SUFFIX
@@ -39,9 +74,15 @@ def write_atomically(path: Path, data: bytes) -> None:
             stream.flush()
             os.fsync(stream.fileno())
 
-        # The new file starts private, so a mode that cannot be copied does not fail the write.
-        with contextlib.suppress(OSError):
-            shutil.copymode(target, temporary)
+        # Windows copies only the read-only flag, which would prevent cleanup if the write failed.
+        if os.name != "nt":
+            with contextlib.suppress(OSError):
+                shutil.copymode(target, temporary)
+
+        _require_writable(target)
+
+        if not original.matches():
+            raise OSError("the file changed since it was read, so it was left alone.")
 
         os.replace(temporary, target)
     except BaseException:

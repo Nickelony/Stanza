@@ -1,0 +1,20 @@
+=== before ===
+local function ship(id)
+  audit(id)
+  local order = find(id)
+  if not order then return false end
+  if closed(order) then return false end
+  send(order)
+  return true
+end
+=== after ===
+local function ship(id)
+  audit(id)
+
+  local order = find(id)
+  if not order then return false end
+  if closed(order) then return false end
+
+  send(order)
+  return true
+end

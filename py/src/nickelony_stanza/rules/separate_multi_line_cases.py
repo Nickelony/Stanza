@@ -16,7 +16,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 RULE = Rule(
     code="ZA3111",
     name="separate-multi-line-cases",
-    level="moderate",
+    level="stanza",
     message="Add a blank line between these case clauses.",
     description="Separate two case clauses of a match statement when either spans several lines.",
     claim=_claim,

@@ -1,0 +1,9 @@
+=== before ===
+local t = {}
+
+for _, x in ipairs(xs) do
+  if x then
+    local t = {}
+    t[1] = x
+  end
+end

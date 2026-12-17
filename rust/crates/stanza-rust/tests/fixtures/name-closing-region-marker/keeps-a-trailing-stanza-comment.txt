@@ -1,0 +1,48 @@
+=== before ===
+// #region A
+static A: u8 = 1;
+// #endregion // stanza: ignore name-closing-region-marker
+
+// #region B
+static B: u8 = 1;
+// #endregion // stanza: ignore
+
+// #region C
+static C: u8 = 1;
+// #endregion // stanza: ignore separate-region-markers
+
+// #region D
+static D: u8 = 1;
+// #endregion Old // note
+
+// #region E
+static E: u8 = 1;
+// #endregion // stanza: ignore-file
+
+// #region F
+static F: u8 = 1;
+// #endregion // stanza: ignor name-closing-region-marker
+=== after ===
+// #region A
+static A: u8 = 1;
+// #endregion // stanza: ignore name-closing-region-marker
+
+// #region B
+static B: u8 = 1;
+// #endregion // stanza: ignore
+
+// #region C
+static C: u8 = 1;
+// #endregion C // stanza: ignore separate-region-markers
+
+// #region D
+static D: u8 = 1;
+// #endregion D
+
+// #region E
+static E: u8 = 1;
+// #endregion E // stanza: ignore-file
+
+// #region F
+static F: u8 = 1;
+// #endregion F // stanza: ignor name-closing-region-marker

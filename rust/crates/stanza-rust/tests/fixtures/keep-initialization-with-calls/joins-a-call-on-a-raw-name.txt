@@ -1,0 +1,22 @@
+=== before ===
+fn run() {
+    let mut answer = read();
+
+    r#answer.prepare();
+}
+
+fn send() {
+    let mut r#answer = read();
+
+    answer.send();
+}
+=== after ===
+fn run() {
+    let mut answer = read();
+    r#answer.prepare();
+}
+
+fn send() {
+    let mut r#answer = read();
+    answer.send();
+}

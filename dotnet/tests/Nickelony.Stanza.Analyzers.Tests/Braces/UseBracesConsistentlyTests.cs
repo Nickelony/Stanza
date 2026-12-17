@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.Braces;
@@ -568,22 +569,37 @@ public sealed class UseBracesConsistentlyTests
 	[TestMethod]
 	[DataRow(
 		"if (!flag)\nforeach (int item in items)\nHelpers.Call(\n\titem, 2);",
-		"if (!flag)\n{\nforeach (int item in items)\n{\nHelpers.Call(\n\titem, 2);\n}\n}",
+		"if (!flag)\n{\n\tforeach (int item in items)\n\t{\n\t\tHelpers.Call(\n\t\t\titem, 2);\n\t}\n}",
 		2
 	)]
 	[DataRow(
 		"using (a)\nlock (b)\nHelpers.Call(\n\t1, 2);",
-		"using (a)\n{\nlock (b)\n{\nHelpers.Call(\n\t1, 2);\n}\n}",
+		"using (a)\n{\n\tlock (b)\n\t{\n\t\tHelpers.Call(\n\t\t\t1, 2);\n\t}\n}",
+		2
+	)]
+	[DataRow(
+		"while (flag)\nwhile (flag)\nwhile (flag)\nwhile (flag)\nwhile (flag)\nHelpers.Call(\n\t1, 2); // Here.",
+		"while (flag)\n{\n\twhile (flag)\n\t{\n\t\twhile (flag)\n\t\t{\n\t\t\twhile (flag)\n\t\t\t{\n\t\t\t\twhile (flag)\n\t\t\t\t{\n\t\t\t\t\tHelpers.Call(\n\t\t\t\t\t\t1, 2); // Here.\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}",
+		5
+	)]
+	[DataRow(
+		"while (flag)\nif (!flag)\n\twhile (flag)\n\t// Why.\n\tHelpers.Call(\n\t\t1, 2);\nelse\nHelpers.Call(3, 4);",
+		"while (flag)\n{\n\tif (!flag)\n\t{\n\t\twhile (flag)\n\t\t{\n\t\t\t// Why.\n\t\t\tHelpers.Call(\n\t\t\t\t1, 2);\n\t\t}\n\t}\n\telse\n\t{\n\t\tHelpers.Call(3, 4);\n\t}\n}",
+		4
+	)]
+	[DataRow(
+		"while (flag)\nusing (b)\nusing (a)\nHelpers.Call(\n\t1, 2);",
+		"while (flag)\n{\n\tusing (b)\n\tusing (a)\n\t{\n\t\tHelpers.Call(\n\t\t\t1, 2);\n\t}\n}",
 		2
 	)]
 	[DataRow(
 		"using (a)\nusing (b)\nHelpers.Call(\n\t1, 2);",
-		"using (a)\nusing (b)\n{\nHelpers.Call(\n\t1, 2);\n}",
+		"using (a)\nusing (b)\n{\n\tHelpers.Call(\n\t\t1, 2);\n}",
 		1
 	)]
 	[DataRow(
 		"using (a)\nusing (b)\nusing (a)\nHelpers.Call(\n\t1, 2);",
-		"using (a)\nusing (b)\nusing (a)\n{\nHelpers.Call(\n\t1, 2);\n}",
+		"using (a)\nusing (b)\nusing (a)\n{\n\tHelpers.Call(\n\t\t1, 2);\n}",
 		1
 	)]
 	public async Task FixAllBracesFlatNestedStatementsWithoutLosingABrace(
@@ -603,7 +619,92 @@ public sealed class UseBracesConsistentlyTests
 
 		Assert.HasCount(expectedDiagnostics, result.Diagnostics);
 
-		// The nested statements stand flat, so the fix wraps each without a step of indentation.
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	// The rule waits for the collapse of an empty block that alone makes a body multi-line, so the fix of the body around it waits too.
+	[TestMethod]
+	public async Task AFlatBodyLeavesTheBracesOfAnEmptyBlockToTheCollapse()
+	{
+		AnalyzerRunResult result = await RoslynTestHarness.RunFixAllAsync(
+			Wrap("while (flag)\nwhile (flag)\nwhile (flag)\n{\n}"),
+			TestRuleSets.Only(DiagnosticDescriptors.UseBracesConsistently),
+			assertFixedPoint: false
+		);
+
+		RoslynTestHarness.AssertFixedText(
+			Wrap("while (flag)\n{\n\twhile (flag)\n\twhile (flag)\n\t{\n\t}\n}"),
+			result
+		);
+	}
+
+	private static string FlatCallOfStrings(int count)
+	{
+		string arguments = string.Join(",\n", Enumerable.Repeat("\"text\"", count));
+		return Wrap($"while (true)\nHelpers.Call(\n{arguments});");
+	}
+
+	private static string FlatRunOfLoops(int count) =>
+		Wrap(string.Concat(Enumerable.Repeat("while (true)\nHelpers.Call(\n1,\n2);\n", count)));
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public void TheCostGrowsLinearlyWithTheLinesOfAFlatBody(bool manyBodies)
+	{
+		Func<int, string> build = manyBodies ? FlatRunOfLoops : FlatCallOfStrings;
+
+		LinearCost.AssertLinear(
+			build(250),
+			build(1000),
+
+			static root =>
+			{
+				SourceText sourceText = root.SyntaxTree.GetText();
+
+				foreach (
+					WhileStatementSyntax loop in root.DescendantNodes()
+						.OfType<WhileStatementSyntax>()
+				)
+				{
+					foreach (
+						BraceTarget target in BraceEdits.FindBodiesToWrap(
+							sourceText,
+							BraceTargets.GetTargets(loop)
+						)
+					)
+					{
+						Assert.HasCount(
+							1,
+
+							BraceEdits.CreateBraceInsertions(
+								sourceText,
+								target.HeaderSpan,
+								target.Body
+							)
+						);
+					}
+				}
+			}
+		);
+	}
+
+	// A line inside a string keeps its indentation, which can be content.
+	[TestMethod]
+	public async Task AFlatBodyMovesInWithoutChangingItsStrings()
+	{
+		string source = Wrap(
+			"while (true)\nConsole.WriteLine(@\"a\nb\", $@\"c\n{1}\", // Here.\n\n\t1);"
+		);
+
+		string fixedSource = Wrap(
+			"while (true)\n{\n\tConsole.WriteLine(@\"a\nb\", $@\"c\n{1}\", // Here.\n\n\t\t1);\n}"
+		);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<UseBracesConsistentlyAnalyzer>(
+			source
+		);
+
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 

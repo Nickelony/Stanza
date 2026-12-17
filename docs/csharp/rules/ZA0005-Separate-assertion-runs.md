@@ -1,6 +1,6 @@
 # ZA0005 - Separate assertion runs
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Separates a [run](../../Terms.md) of two or more neighboring assertions that share a root from its neighbors,
 so the arrange, act and assert steps of a test read as three stanzas.
 

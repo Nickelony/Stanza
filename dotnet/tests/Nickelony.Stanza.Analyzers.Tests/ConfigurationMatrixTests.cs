@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -10,9 +11,6 @@ using Nickelony.Stanza.Tests.Shared;
 namespace Nickelony.Stanza.Analyzers.Tests;
 
 /// <summary>Fixes one corpus under many rule sets until nothing changes.</summary>
-/// <remarks>
-/// CI's quick gate leaves its category to the release gate, since it takes most of a run's time.
-/// </remarks>
 [TestClass]
 [TestCategory(RuleTestCoverageTests.MatrixCategory)]
 public sealed class ConfigurationMatrixTests
@@ -334,34 +332,16 @@ public sealed class ConfigurationMatrixTests
 	private static Dictionary<string, ReportDiagnostic> AllEnabled() =>
 		new(TestRuleSets.AllRulesEnabled, StringComparer.Ordinal);
 
-	// All the rules on, less the candidates whose bit is set in the mask.
-	private static Dictionary<string, ReportDiagnostic> AllEnabledLeavingOut(
-		DiagnosticDescriptor[] candidates,
-		int off
-	)
-	{
-		Dictionary<string, ReportDiagnostic> rules = AllEnabled();
-
-		for (int bit = 0; bit < candidates.Length; bit++)
-		{
-			if ((off & (1 << bit)) != 0)
-				rules[candidates[bit].Id] = ReportDiagnostic.Suppress;
-		}
-
-		return rules;
-	}
-
 	public static IEnumerable<object[]> DisabledRules { get; } =
 	[
 		.. TestRuleSets
-			.Declared.Select(rule => rule.Descriptor.Id)
+			.Listed.Select(rule => rule.Descriptor.Id)
 			.Order(StringComparer.Ordinal)
-			.Select(id => new object[] { id }),
+			.Select((id, index) => new object[] { id, index % 2 != 0 }),
 	];
 
-	// Each of the run rules off or on, so a project that switches one kind of run off is a state of its own.
-	public static IEnumerable<object[]> RunRuleStates { get; } =
-	[.. Enumerable.Range(0, 1 << TestRuleSets.RunRules.Length).Select(off => new object[] { off })];
+	public static IEnumerable<(string Enabled, bool CrLf)> RunRuleStates =>
+		RuleStates.BuildRows(TestRuleSets.RunRules);
 
 	// The guard rule, the jump rule, the loose run rules and the two-unit rule share the gaps around the guards.
 	private static readonly DiagnosticDescriptor[] s_guardNeighbors =
@@ -372,8 +352,8 @@ public sealed class ConfigurationMatrixTests
 		DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
 	];
 
-	public static IEnumerable<object[]> GuardNeighborStates { get; } =
-	[.. Enumerable.Range(0, 1 << s_guardNeighbors.Length).Select(off => new object[] { off })];
+	public static IEnumerable<(string Enabled, bool CrLf)> GuardNeighborStates =>
+		RuleStates.BuildRows(s_guardNeighbors);
 
 	public static IEnumerable<object[]> Seeds { get; } =
 	[.. Enumerable.Range(1, RandomMapCount).Select(seed => new object[] { seed })];
@@ -392,8 +372,14 @@ public sealed class ConfigurationMatrixTests
 
 			_ = ids.Add(rule.Descriptor.Id);
 
-			foreach (DiagnosticDescriptor target in (rule.DefersTo.IsDefault ? [] : rule.DefersTo).Concat(rule.Reads.IsDefault ? [] : rule.Reads))
+			foreach (
+				DiagnosticDescriptor target in (
+					rule.DefersTo.IsDefault ? [] : rule.DefersTo
+				).Concat(rule.Reads.IsDefault ? [] : rule.Reads)
+			)
+			{
 				_ = ids.Add(target.Id);
+			}
 
 			if (rule.Pair is { } pair)
 			{
@@ -405,6 +391,21 @@ public sealed class ConfigurationMatrixTests
 		return ids;
 	}
 
+	// Compare line endings once and share only immutable results, so no row repeats the all-on analysis or holds a syntax tree.
+	private static readonly Lazy<Task<(ImmutableHashSet<string> Ids, string Reports)>> s_baseline =
+		new(async () =>
+		{
+			AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
+				s_corpus,
+				AllEnabled()
+			);
+
+			return (
+				[.. result.Diagnostics.Select(diagnostic => diagnostic.Id)],
+				DescribeReports(result)
+			);
+		});
+
 	// A rule that never reports on the corpus and takes no part in a pair, a deferral or a read leaves the settled text as it was
 	// when it is disabled, so its row settles nothing and checks that the other rules report as they did.
 	// The rows are the declared rules, and the corpus decides at run time which of them report, so discovery runs no analysis.
@@ -414,7 +415,7 @@ public sealed class ConfigurationMatrixTests
 		DynamicDataDisplayName = nameof(RowNames.GetRowName),
 		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
 	)]
-	public async Task TheCorpusSettlesWithOneRuleDisabled(string id)
+	public async Task TheCorpusSettlesWithOneRuleDisabled(string id, bool crlf)
 	{
 		Dictionary<string, ReportDiagnostic> rules = new(AllEnabled())
 		{
@@ -423,17 +424,22 @@ public sealed class ConfigurationMatrixTests
 
 		if (!s_sharingRules.Contains(id))
 		{
-			AnalyzerRunResult reported = await RoslynTestHarness.ReportAllAsync(
-				s_corpus,
-				AllEnabled()
-			);
+			(ImmutableHashSet<string> Ids, string Reports) baseline = await s_baseline.Value;
 
-			if (!reported.Diagnostics.Any(diagnostic => diagnostic.Id == id))
+			if (!baseline.Ids.Contains(id))
 			{
-				AnalyzerRunResult without = await RoslynTestHarness.ReportAllAsync(s_corpus, rules);
+				AnalyzerRunResult without = await RoslynTestHarness.ReportAsync(
+					s_corpus.ReplaceLineEndings(crlf ? "\r\n" : "\n"),
+
+					new RunOptions(RoslynTestHarness.AllAnalyzers)
+					{
+						DiagnosticOptions = rules,
+						BothEndings = false,
+					}
+				);
 
 				Assert.AreEqual(
-					DescribeReports(reported),
+					baseline.Reports,
 					DescribeReports(without),
 					$"{id} reports nothing here and shares no gap, yet disabling it changed what the other rules report."
 				);
@@ -442,7 +448,7 @@ public sealed class ConfigurationMatrixTests
 			}
 		}
 
-		_ = await SettleAsync(new Configuration(Rules: rules));
+		_ = await SettleAsync(new Configuration(Rules: rules), crlf);
 	}
 
 	private static string DescribeReports(AnalyzerRunResult result)
@@ -459,47 +465,42 @@ public sealed class ConfigurationMatrixTests
 	}
 
 	[TestMethod]
-	[DynamicData(
-		nameof(RunRuleStates),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public async Task TheCorpusSettlesWithAnySetOfRunRulesDisabled(int off)
-	{
-		Dictionary<string, ReportDiagnostic> rules = AllEnabledLeavingOut(
-			TestRuleSets.RunRules,
-			off
-		);
-
-		_ = await SettleAsync(new Configuration(Rules: rules));
-	}
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(RunRuleStates))]
+	public Task TheCorpusSettlesWithTheSelectedRunRules(string enabled, bool crlf) =>
+		SettleWithRulesAsync(source: s_corpus, candidates: TestRuleSets.RunRules, enabled, crlf);
 
 	[TestMethod]
-	[DynamicData(
-		nameof(GuardNeighborStates),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public async Task TheCorpusSettlesWithAnySetOfTheGuardNeighborsDisabled(int off)
-	{
-		Dictionary<string, ReportDiagnostic> rules = AllEnabledLeavingOut(s_guardNeighbors, off);
-		_ = await SettleAsync(new Configuration(Rules: rules, Source: GuardRepros));
-	}
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GuardNeighborStates))]
+	public Task TheGuardCorpusSettlesWithTheSelectedGuardNeighbors(string enabled, bool crlf) =>
+		SettleWithRulesAsync(source: GuardRepros, candidates: s_guardNeighbors, enabled, crlf);
 
 	[TestMethod]
-	[DynamicData(
-		nameof(RunRuleStates),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public async Task TheGuardCorpusSettlesWithAnySetOfRunRulesDisabled(int off)
-	{
-		Dictionary<string, ReportDiagnostic> rules = AllEnabledLeavingOut(
-			TestRuleSets.RunRules,
-			off
-		);
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(RunRuleStates))]
+	public Task TheGuardCorpusSettlesWithTheSelectedRunRules(string enabled, bool crlf) =>
+		SettleWithRulesAsync(source: GuardRepros, candidates: TestRuleSets.RunRules, enabled, crlf);
 
-		_ = await SettleAsync(new Configuration(Rules: rules, Source: GuardRepros));
+	private static Task<string> SettleWithRulesAsync(
+		string source,
+		DiagnosticDescriptor[] candidates,
+		string enabled,
+		bool crlf
+	)
+	{
+		Dictionary<string, ReportDiagnostic> rules = AllEnabled();
+
+		foreach (
+			DiagnosticDescriptor rule in candidates.Except(
+				RuleStates.ReadEnabled(candidates, enabled)
+			)
+		)
+		{
+			rules[rule.Id] = ReportDiagnostic.Suppress;
+		}
+
+		return SettleAsync(new Configuration(Rules: rules, Source: source), crlf);
 	}
 
 	[TestMethod]
@@ -512,13 +513,13 @@ public sealed class ConfigurationMatrixTests
 	{
 		var random = new Random(seed);
 
-		var rules = TestRuleSets.Declared.ToDictionary(
+		var rules = TestRuleSets.Listed.ToDictionary(
 			rule => rule.Descriptor.Id,
 			_ => random.Next(2) == 0 ? ReportDiagnostic.Suppress : ReportDiagnostic.Warn,
 			StringComparer.Ordinal
 		);
 
-		_ = await SettleAsync(new Configuration(Rules: rules));
+		_ = await SettleAsync(new Configuration(Rules: rules), crlf: seed % 2 == 0);
 	}
 
 	[TestMethod]
@@ -546,8 +547,8 @@ public sealed class ConfigurationMatrixTests
 			[multiLine.Id] = ReportDiagnostic.Suppress,
 		};
 
-		string fromOwn = await SettleAsync(new Configuration(TreeOptions: own));
-		string fromBulk = await SettleAsync(new Configuration(TreeOptions: bulk));
+		string fromOwn = await SettleAsync(new Configuration(TreeOptions: own), crlf: true);
+		string fromBulk = await SettleAsync(new Configuration(TreeOptions: bulk), crlf: true);
 
 		AssertSameText(fromOwn, fromBulk, nameof(ABulkSeverityKeyTurnsARuleOffAsItsOwnKeyDoes));
 	}
@@ -585,7 +586,7 @@ public sealed class ConfigurationMatrixTests
 	{
 		string source = s_corpus.Replace(
 			"internal sealed class Sample",
-			"[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage(\"Formatting\", \"ZA0001\")]\n\ninternal sealed class Sample",
+			"[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage(\"Stanza.Layout\", \"ZA0001\")]\n\ninternal sealed class Sample",
 			StringComparison.Ordinal
 		);
 
@@ -607,8 +608,8 @@ public sealed class ConfigurationMatrixTests
 			StringComparer.Ordinal
 		);
 
-		string unset = await SettleAsync(new Configuration());
-		string set = await SettleAsync(new Configuration(Rules: defaults));
+		string unset = await SettleAsync(new Configuration(), crlf: true);
+		string set = await SettleAsync(new Configuration(Rules: defaults), crlf: true);
 
 		AssertSameText(unset, set, nameof(ASeverityOfDefaultFixesAsNoSeverityLineDoes));
 	}
@@ -627,7 +628,7 @@ public sealed class ConfigurationMatrixTests
 		{
 			["stanza_receiver_roots"] = roots,
 			["stanza_receiver_comparison"] = comparison,
-			["stanza_declaration_shapes"] = "split",
+			["stanza_declaration_shapes"] = "merge",
 		};
 
 		_ = await SettleAsync(
@@ -635,7 +636,9 @@ public sealed class ConfigurationMatrixTests
 				Rules: AllEnabled(),
 				Source: SourceGenerators.CreateReceiverSource(new Random(1)),
 				Options: options
-			)
+			),
+
+			crlf: comparison == "root"
 		);
 	}
 
@@ -643,22 +646,21 @@ public sealed class ConfigurationMatrixTests
 	private const int CorpusFixRounds = 100;
 
 	// Fixes the corpus one diagnostic at a time and with a Fix All per ID in both orders, and returns the settled text.
-	private static async Task<string> SettleAsync(Configuration configuration)
+	private static async Task<string> SettleAsync(Configuration configuration, bool crlf = false)
 	{
-		string source = configuration.Source ?? s_corpus;
+		string source = (configuration.Source ?? s_corpus).ReplaceLineEndings(crlf ? "\r\n" : "\n");
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
-			source,
+		RunOptions options = new(RoslynTestHarness.AllAnalyzers)
+		{
+			DiagnosticOptions = configuration.Rules,
+			AnalyzerConfigOptions = configuration.Options ?? s_options,
+			GlobalOptions = configuration.GlobalOptions,
+			TreeOptions = configuration.TreeOptions,
+			MaxFixRounds = CorpusFixRounds,
+			BothEndings = false,
+		};
 
-			new RunOptions(RoslynTestHarness.AllAnalyzers)
-			{
-				DiagnosticOptions = configuration.Rules,
-				AnalyzerConfigOptions = configuration.Options ?? s_options,
-				GlobalOptions = configuration.GlobalOptions,
-				TreeOptions = configuration.TreeOptions,
-				MaxFixRounds = CorpusFixRounds,
-			}
-		);
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source, options);
 
 		Assert.AreSequenceEqual(
 			ConvergenceTests.ReadComments(source),
@@ -666,19 +668,7 @@ public sealed class ConfigurationMatrixTests
 			"a fix changed the text of a comment."
 		);
 
-		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
-			expected: result.FixedText,
-			source,
-
-			new RunOptions(RoslynTestHarness.AllAnalyzers)
-			{
-				DiagnosticOptions = configuration.Rules,
-				AnalyzerConfigOptions = configuration.Options ?? s_options,
-				GlobalOptions = configuration.GlobalOptions,
-				TreeOptions = configuration.TreeOptions,
-				MaxFixRounds = CorpusFixRounds,
-			}
-		);
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(result.FixedText, source, options);
 
 		return result.FixedText;
 	}

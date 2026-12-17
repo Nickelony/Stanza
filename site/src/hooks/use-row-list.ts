@@ -10,7 +10,7 @@ import { rovingFocus } from '../util/roving-focus.ts';
 export interface RowFacts {
 	id: string;
 
-	/** The lowercase text the filter words must appear in. */
+	/** The text the filter words must appear in. */
 	haystack: string;
 	changed: boolean;
 

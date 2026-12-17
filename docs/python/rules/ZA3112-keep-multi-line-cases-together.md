@@ -26,7 +26,7 @@ match state:
 - A comment between the clauses keeps the blank line, and so does a `# fmt: off` region.
 - A case that ends in a function or class keeps the blank line, because Black writes it there.
 - A pair of single-line clauses belongs to [`ZA3113`](ZA3113-keep-single-line-cases-together.md).
-- No level enables the rule, because `ZA3111` separates the clauses at the `moderate` level and the formatters keep the blank line either way.
+- No level enables the rule, because `ZA3111` separates the clauses at the `stanza` level and the formatters keep the blank line either way.
 
 ## C# counterpart
 

@@ -23,6 +23,7 @@ The sentence below breaks two ways:
 	/// the value from the section.
 ```
 
+- The whole value `none` in any case lists no word. Write `none,` to list the word itself.
 - A word in the text matches a listed word when both are equal after case and surrounding punctuation are removed,
   so `The,` matches `the` and `theme` does not.
 - A listed word is a cost, not a ban: if no other break fits, the word stays at the line end,

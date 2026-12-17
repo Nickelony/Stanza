@@ -1,0 +1,7 @@
+=== before ===
+local t = {
+  --#region Fields
+  x = 1,
+  --#endregion
+}
+--#endregion

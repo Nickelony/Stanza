@@ -1,0 +1,18 @@
+=== before ===
+local config = {
+  name = "x",
+  options = {
+    debug = true,
+  },
+  size = 1,
+}
+=== after ===
+local config = {
+  name = "x",
+
+  options = {
+    debug = true,
+  },
+
+  size = 1,
+}

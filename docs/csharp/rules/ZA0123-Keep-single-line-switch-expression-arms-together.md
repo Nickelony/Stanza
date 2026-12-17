@@ -1,6 +1,6 @@
 # ZA0123 - Keep single-line switch expression arms together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line when both arms span one line.
 
 ```csharp

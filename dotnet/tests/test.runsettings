@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The runner stops a test that outlasts TestTimeout, so a loop that never ends fails its own test and not the job. -->
-<!-- Keep it above the slowest test that takes it; a run-rule matrix and a soak test state a timeout of their own. -->
+<!-- Keep it above the slowest test that takes it; a soak test states a timeout of its own. -->
 <RunSettings>
 	<MSTest>
 		<TestTimeout>300000</TestTimeout>

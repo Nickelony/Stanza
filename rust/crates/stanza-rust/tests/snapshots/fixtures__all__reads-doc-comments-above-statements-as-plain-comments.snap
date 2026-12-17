@@ -1,0 +1,11 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 19: separate-multi-line-constructs (InsertBlankLine { before: 18 })
+line 25: separate-multi-line-constructs (InsertBlankLine { before: 24 })
+line 31: separate-multi-line-constructs (InsertBlankLine { before: 30 })
+line 36: separate-multi-line-constructs (InsertBlankLine { before: 35 })
+line 42: separate-multi-line-constructs (InsertBlankLine { before: 41 })
+line 45: separate-multi-line-constructs (InsertBlankLine { before: 43 })
+line 46: keep-attribute-with-item (DeleteLines { lines: 45..46 })

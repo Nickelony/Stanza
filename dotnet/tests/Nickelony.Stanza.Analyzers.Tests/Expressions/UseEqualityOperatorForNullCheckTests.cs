@@ -10,6 +10,63 @@ namespace Nickelony.Stanza.Analyzers.Tests.Expressions;
 [TestClass]
 public sealed class UseEqualityOperatorForNullCheckTests
 {
+	[TestMethod]
+	public async Task CallsInBodiesLeaveNullChecksInHeadersAvailable()
+	{
+		string patterns = NullCheckViews
+			.Headers.Replace("== null", "is null", System.StringComparison.Ordinal)
+			.Replace("!= null", "is not null", System.StringComparison.Ordinal);
+
+		string fixedSource = NullCheckViews.Headers;
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunFixAllAsync(
+			patterns,
+
+			new RunOptions([new UseEqualityOperatorForNullCheckAnalyzer()])
+			{
+				DiagnosticOptions = Rule,
+			}
+		);
+
+		Assert.HasCount(8, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task FixAllCanStillFixAnotherLambdaAfterAnUnsafeEdit()
+	{
+		const string source = """
+			class Pair
+			{
+				public static object operator ==(Pair left, Pair right) => left;
+				public static object operator !=(Pair left, Pair right) => right;
+				public override bool Equals(object other) => true;
+				public override int GetHashCode() => 0;
+			}
+			class C
+			{
+				int Pick(Func<object, object, bool?> f) => 1;
+				int Pick(Func<Pair, int, bool> f) => 2;
+				int Run() => Pick((x, y) => y is null
+			#pragma warning disable ZA0652
+					|| x is null || x is null || x is null || x is null);
+			#pragma warning restore ZA0652
+				bool Empty(List<string> names) => names.Exists(name => name is null);
+			}
+			""";
+
+		string fixedSource = source.Replace(
+			"name is null",
+			"name == null",
+			System.StringComparison.Ordinal
+		);
+
+		RoslynTestHarness.AssertFixedText(
+			fixedSource,
+			await RoslynTestHarness.RunFixAllAsync(source, Rule, assertFixedPoint: false)
+		);
+	}
+
 	private const string Token =
 		"class Token\n{\n"
 		+ "\tpublic static bool operator ==(Token left, Token right) => true;\n"
@@ -35,8 +92,8 @@ public sealed class UseEqualityOperatorForNullCheckTests
 		+ "}\n\n";
 
 	private const string RecordWithEquality =
-		"record Order(int Id)\n{\n"
-		+ "\tpublic virtual bool Equals(Order other) => true;\n"
+		"sealed record Order(int Id)\n{\n"
+		+ "\tpublic bool Equals(Order other) => true;\n"
 		+ "\tpublic override int GetHashCode() => Id;\n"
 		+ "}\n\n";
 
@@ -68,8 +125,8 @@ public sealed class UseEqualityOperatorForNullCheckTests
 		["a string", "", "string name", "name is null", "name == null"],
 
 		[
-			"a record",
-			"record Order(int Id);\n\n",
+			"a sealed record",
+			"sealed record Order(int Id);\n\n",
 			"Order order",
 			"order is not null",
 			"order != null",
@@ -226,6 +283,24 @@ public sealed class UseEqualityOperatorForNullCheckTests
 			"value is { /* any */ }",
 		],
 	];
+
+	[TestMethod]
+	[DataRow("Select(x => x is null)")]
+	[DataRow("from x in this select x is null")]
+	[DataRow("Select(x => x is null || x is null)")]
+	public async Task EqualityCanPickAnotherLambdaOrQueryOverload(string call)
+	{
+		string source = $$"""
+			class C
+			{
+				public int Select(Func<object, bool?> f) => 1;
+				public int Select(Func<int, bool> f) => 2;
+				int Run() => {{call}};
+			}
+			""";
+
+		Assert.IsEmpty((await RunAsync(source)).Diagnostics);
+	}
 
 	[TestMethod]
 	[DynamicData(
@@ -398,6 +473,101 @@ public sealed class UseEqualityOperatorForNullCheckTests
 		);
 	}
 
+	[TestMethod]
+	[DataRow("x is\n#if EXTRA\nstring\n#else\nnull\n#endif\n")]
+	[DataRow("x is not\n#if EXTRA\nstring\n#else\nnull\n#endif\n")]
+	[DataRow("#if EXTRA\ntoken\n#else\nx\n#endif\n is null")]
+	[DataRow("#if EXTRA\ntoken\n#else\nx\n#endif\n is not { }")]
+	[DataRow("#if EXTRA\nbox.\n#endif\nx is null")]
+	[DataRow("x is null\n#if EXTRA\nor string\n#endif\n")]
+	public async Task ASplitCheckStaysInBothConfigurations(string expression)
+	{
+		string source = Member(
+			NullCheckViews.Operators + "class Box { public Token x; }\n",
+			"object x, object y, Token token, Box box",
+			"\n" + expression
+		);
+
+		AnalyzerRunResult result = await RunAsync(source);
+
+		NullCheckViews.AssertSameOperators(source, result);
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("partial class Token { }\n#if EXTRA\n", "#endif\n", "Token x")]
+	[DataRow(
+		"#if EXTRA\nusing Input = Token;\n#else\nusing Input = System.Object;\n#endif\n",
+		"",
+		"Input x"
+	)]
+	[DataRow("#if EXTRA\n", "#endif\n", "\n#if EXTRA\nToken\n#else\nobject\n#endif\n x")]
+	public async Task AConditionalTypeKeepsTheCheckInBothConfigurations(
+		string prefix,
+		string suffix,
+		string parameter
+	)
+	{
+		string source = Member(prefix + NullCheckViews.Operators + suffix, parameter, "x is null");
+		AnalyzerRunResult result = await RunAsync(source);
+
+		NullCheckViews.AssertSameOperators(source, result);
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("parameter")]
+	[DataRow("field")]
+	[DataRow("alias")]
+	[DataRow("modifier")]
+	[DataRow("name")]
+	[DataRow("interface")]
+	public async Task AConditionalDeclarationKeepsItsOperatorInBothConfigurations(string shape)
+	{
+		string source = NullCheckViews.ReadConditionalDeclaration(shape, "x is null");
+		AnalyzerRunResult result = await RunAsync(source);
+
+		NullCheckViews.AssertSameOperators(source, result);
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task AParameterOutsideTheBranchStillAllowsTheCheckToChange()
+	{
+		const string parameters = "\n#if EXTRA\nint a,\n#else\nint b,\n#endif\nobject x";
+
+		string source = Member("", parameters, "x is null");
+		string fixedSource = Member("", parameters, "x == null");
+
+		AnalyzerRunResult result = await RunAsync(source);
+
+		NullCheckViews.AssertSameOperators(source, result);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task AWholeCheckInOneBranchStillCompilesInBothConfigurations()
+	{
+		const string parameters = "object x, object y";
+
+		string source = Member(
+			"",
+			parameters,
+			"\n#if EXTRA\nx is null\n#else\nx is null\n#endif\n"
+		);
+
+		string fixedSource = Member(
+			"",
+			parameters,
+			"\n#if EXTRA\nx is null\n#else\nx == null\n#endif\n"
+		);
+
+		AnalyzerRunResult result = await RunAsync(source);
+
+		NullCheckViews.AssertSameOperators(source, result);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
 	private static string Member(string types, string parameters, string condition) =>
 		$"{types}class C\n{{\n\tbool M({parameters}) => {condition};\n}}\n";
 
@@ -415,5 +585,80 @@ public sealed class UseEqualityOperatorForNullCheckTests
 				RequireCompiles = false,
 			}
 		);
+	}
+
+	[TestMethod]
+	public async Task ABaseRecordKeepsTheCallToDerivedEqualityUnchanged()
+	{
+		const string source = """
+			#if EXTRA
+			class Other { }
+			#endif
+			record Base;
+			sealed record Derived : Base
+			{
+				public bool Equals(Derived other) => true;
+				public override int GetHashCode() => 0;
+			}
+			sealed record Leaf : Base;
+			class C
+			{
+				bool Check(Base x, Leaf y) => x is null || x is not null || y is null;
+			}
+			""";
+
+		const string fixedSource = """
+			#if EXTRA
+			class Other { }
+			#endif
+			record Base;
+			sealed record Derived : Base
+			{
+				public bool Equals(Derived other) => true;
+				public override int GetHashCode() => 0;
+			}
+			sealed record Leaf : Base;
+			class C
+			{
+				bool Check(Base x, Leaf y) => x is null || x is not null || y == null;
+			}
+			""";
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			fixedSource,
+			source,
+
+			new RunOptions([new UseEqualityOperatorForNullCheckAnalyzer()])
+			{
+				DiagnosticOptions = Rule,
+			}
+		);
+	}
+
+	[TestMethod]
+	public async Task ComputedValuesCanSelectAnEqualityOperatorInAnotherBuild()
+	{
+		string source = NullCheckViews.Computed.Replace(
+			"== null",
+			"is null",
+			System.StringComparison.Ordinal
+		);
+
+		string fixedSource = source
+			.Replace(
+				"stable?.Me()?.Read() is null",
+				"stable?.Me()?.Read() == null",
+				System.StringComparison.Ordinal
+			)
+			.Replace("await task is null", "await task == null", System.StringComparison.Ordinal);
+
+		var options = new RunOptions([new UseEqualityOperatorForNullCheckAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+
+		NullCheckViews.AssertSameOperators(source, await RunAsync(source));
 	}
 }

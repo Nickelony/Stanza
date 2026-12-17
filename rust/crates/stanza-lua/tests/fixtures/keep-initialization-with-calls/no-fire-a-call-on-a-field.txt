@@ -1,0 +1,6 @@
+=== before ===
+local function start(config)
+  local server = Server.new(config)
+
+  server.http:listen(8080)
+end

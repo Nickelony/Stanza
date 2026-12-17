@@ -36,5 +36,5 @@ public int Value
 - A comment or directive in the [gap](../../Terms.md) follows [the gap rules](../Which-rule-owns-which-gap.md#a-comment-or-a-directive-in-a-gap).
 - The [tight rule](../../Terms.md) is [`ZA0102`](ZA0102-Keep-multi-line-accessors-together.md);
   [the pair table](../Which-rule-owns-which-gap.md#pairs-and-their-default-halves) names the [default half](../../Terms.md).
-- No level enables the rule, because the `minimal` level holds its tight half,
+- No level enables the rule, because the `stanza` level holds its tight half,
   and [CSharpier undoes](../Working-with-formatters.md#layout-that-csharpier-undoes) the blank line it writes.

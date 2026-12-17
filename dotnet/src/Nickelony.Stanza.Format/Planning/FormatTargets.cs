@@ -25,17 +25,15 @@ internal static class FormatTargets
 		if (shared.IsEmpty)
 			return [new FormatTarget(facts.Solution, Filter: RepositoryFilter)];
 
-		ImmutableArray<string> projects = CollectProjects(facts.CompiledFiles);
 		ImmutableArray<string> excluded = [.. CollectExclusions(shared, views.Keys).Select(ArgumentPath.ToPrefixed)];
 
-		// An exclusion list cannot be split across commands, so a list too long for one formats each project in turn.
+		// Exclusions cannot span commands, so batch the files the solution includes when the exclusions do not fit.
 		if (CommandBatches.Measure(excluded) > CommandBatches.ArgumentBudget)
-			return [.. projects.Select(static project => new FormatTarget(project, Filter: RepositoryFilter))];
+			return ForIncludedFiles(facts, sources: views.Keys, views, throughSolution: static _ => true);
 
-		HashSet<string> owners = new(shared.SelectMany(path => views[path]), PathComparison.Comparer);
 		FormatTarget solution = new(facts.Solution, Filter: [.. RepositoryFilter, "--exclude", .. excluded]);
 
-		return [solution, .. projects.Where(owners.Contains).Select(static project => new FormatTarget(project, Filter: RepositoryFilter))];
+		return [solution, .. ForIncludedFiles(facts, sources: shared, views, throughSolution: static _ => false)];
 	}
 
 	/// <summary>Routes a selected source by its views, and leaves one no project compiles to the layout step.</summary>
@@ -43,7 +41,39 @@ internal static class FormatTargets
 	public static ImmutableArray<FormatTarget> ForSelectedSources(FormatFacts facts, ImmutableArray<string> sources)
 	{
 		Dictionary<string, ImmutableArray<string>> views = ReadViews(facts.CompiledFiles);
-		List<string> unshared = [];
+
+		// Projects of the same view can suppress different diagnostics, so a file they share needs the solution.
+		HashSet<string> linked = new(PathComparison.Comparer);
+
+		foreach (CompiledFile file in facts.CompiledFiles)
+		{
+			if (!PathComparison.Comparer.Equals(file.Project, views[file.Path][0]))
+				linked.Add(file.Path);
+		}
+
+		// Each project starts a process per pass, so a wider selection shares a solution pass for the files of one view.
+		const int projectLimit = 2;
+
+		bool useSolution = sources
+			.Where(source => !linked.Contains(source))
+			.Select(source => views.GetValueOrDefault(source))
+			.Where(static owners => !owners.IsDefault && owners.Length == 1)
+			.Select(static owners => owners[0])
+			.Distinct(PathComparison.Comparer)
+			.Skip(projectLimit)
+			.Any();
+
+		return ForIncludedFiles(facts, sources, views, throughSolution: source => useSolution || linked.Contains(source));
+	}
+
+	private static ImmutableArray<FormatTarget> ForIncludedFiles(
+		FormatFacts facts,
+		IEnumerable<string> sources,
+		Dictionary<string, ImmutableArray<string>> views,
+		Func<string, bool> throughSolution
+	)
+	{
+		List<string> solutionFiles = [];
 		Dictionary<string, List<string>> includes = new(PathComparison.Comparer);
 
 		foreach (string source in sources)
@@ -51,9 +81,9 @@ internal static class FormatTargets
 			if (!views.TryGetValue(source, out ImmutableArray<string> owners))
 				continue;
 
-			if (owners.Length == 1)
+			if (owners.Length == 1 && throughSolution(source))
 			{
-				unshared.Add(ArgumentPath.ToPrefixed(source));
+				solutionFiles.Add(ArgumentPath.ToPrefixed(source));
 				continue;
 			}
 
@@ -68,7 +98,7 @@ internal static class FormatTargets
 
 		return
 		[
-			.. CommandBatches.Split(unshared).Select(batch => new FormatTarget(facts.Solution, Filter: ["--include", .. batch])),
+			.. CommandBatches.Split(solutionFiles).Select(batch => new FormatTarget(facts.Solution, Filter: ["--include", .. batch])),
 
 			.. from project in CollectProjects(facts.CompiledFiles)
 			where includes.ContainsKey(project)

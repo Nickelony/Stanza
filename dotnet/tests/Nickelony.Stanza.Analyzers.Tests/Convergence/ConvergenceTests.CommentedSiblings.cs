@@ -515,15 +515,21 @@ public sealed partial class ConvergenceTests
 		);
 	}
 
-	// The commented sibling rule on beside the rules that ship on, less the ones named.
+	// The commenting and grouping rules beside the single-line tight rules, less the ones named.
 	private static Dictionary<string, ReportDiagnostic> CommentedSiblingRuleSet(
 		params DiagnosticDescriptor[] disabled
 	)
 	{
 		Dictionary<string, ReportDiagnostic> rules = new(
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateCommentedSibling),
+			TestRuleSets.GroupingRules,
 			StringComparer.Ordinal
-		);
+		)
+		{
+			[DiagnosticDescriptors.SeparateCommentedSibling.Id] = ReportDiagnostic.Warn,
+		};
+
+		foreach (DiagnosticDescriptor descriptor in s_singleLineTightRules)
+			rules[descriptor.Id] = ReportDiagnostic.Warn;
 
 		foreach (DiagnosticDescriptor descriptor in disabled)
 			rules[descriptor.Id] = ReportDiagnostic.Suppress;
@@ -531,7 +537,7 @@ public sealed partial class ConvergenceTests
 		return rules;
 	}
 
-	// The commented sibling rule on beside the rules that ship on, and the one tight rule named.
+	// The same rules with the named multi-line tight rule.
 	private static Dictionary<string, ReportDiagnostic> CommentedSiblingRuleSetWith(
 		DiagnosticDescriptor tight
 	)
@@ -543,12 +549,14 @@ public sealed partial class ConvergenceTests
 		return rules;
 	}
 
-	// The commented sibling rule and the documentation comment rule on beside the rules that ship on, less the ones named.
+	// The same gaps with documentation comments attached to the declarations they document.
 	private static Dictionary<string, ReportDiagnostic> DocumentedCommentedSiblingRuleSet(
 		params DiagnosticDescriptor[] disabled
 	)
 	{
 		Dictionary<string, ReportDiagnostic> rules = CommentedSiblingRuleSet(disabled);
+
+		rules[DiagnosticDescriptors.SeparateDocumentedSibling.Id] = ReportDiagnostic.Warn;
 
 		rules[DiagnosticDescriptors.KeepDocumentationCommentWithDeclaration.Id] =
 			ReportDiagnostic.Warn;
@@ -581,10 +589,10 @@ public sealed partial class ConvergenceTests
 			)
 		);
 
-		// The single-line tight rules ship on beside it, and they leave the gap above a comment to it.
+		// The single-line tight rules leave the gap above a comment to it.
 		AnalyzerRunResult reported = await RoslynTestHarness.ReportAllAsync(
 			source,
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateCommentedSibling)
+			CommentedSiblingRuleSet()
 		);
 
 		Assert.IsTrue(

@@ -1,0 +1,6 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: separate-suppression-blocks (InsertBlankLine { before: 1 })
+line 5: separate-suppression-blocks (InsertBlankLine { before: 4 })

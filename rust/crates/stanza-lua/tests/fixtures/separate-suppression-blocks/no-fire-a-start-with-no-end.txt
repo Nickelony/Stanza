@@ -1,0 +1,4 @@
+=== before ===
+x()
+-- stylua: ignore start
+local a   = 1

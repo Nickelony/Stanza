@@ -1,0 +1,17 @@
+=== before ===
+fn show(code: u32) {
+    let name = lookup(code);
+    match name {
+        Some(name) => print(name),
+        None => {}
+    }
+}
+
+fn run(work: bool) {
+    prepare();
+    if work {
+        go();
+    } else {
+        stop();
+    }
+}

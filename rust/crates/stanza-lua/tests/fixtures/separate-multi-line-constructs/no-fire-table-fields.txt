@@ -1,0 +1,11 @@
+=== before ===
+local t = {
+  first = function()
+    work()
+  end,
+  second = {
+    1,
+    2,
+  },
+  third = 3,
+}

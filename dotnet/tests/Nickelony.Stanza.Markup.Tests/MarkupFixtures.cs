@@ -4,11 +4,12 @@ using System.Threading;
 using Nickelony.Stanza.Markup.Cli;
 using Nickelony.Stanza.Markup.Collection;
 using Nickelony.Stanza.Markup.Configuration;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Core.Options;
 using Nickelony.Stanza.Markup.Files;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Markup.Paths;
+using Nickelony.Stanza.Shared;
 using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Markup.Tests;
@@ -46,18 +47,17 @@ internal static class MarkupFixtures
 
 	internal static MarkupConfiguration CreateConfiguration(
 		string workingDirectory,
-		out MarkupNotices notices,
-		bool reprintForced = false
+		out MarkupNotices notices
 	)
 	{
 		notices = new MarkupNotices(strict: false);
-		return new MarkupConfiguration(new MarkupPaths(workingDirectory), notices, reprintForced);
+		return new MarkupConfiguration(new MarkupPaths(workingDirectory), notices);
 	}
 
 	internal static MarkupCollectionContext CreateCollectionContext(
 		string workingDirectory,
 		MarkupNotices notices,
-		MarkupExcludeSet? excludes = null,
+		ExcludeSet? excludes = null,
 		CancellationToken cancellationToken = default
 	)
 	{
@@ -67,7 +67,7 @@ internal static class MarkupFixtures
 			paths,
 			forced: null,
 			configuration: new MarkupConfiguration(paths, notices),
-			excludes: excludes ?? MarkupExcludeSet.Empty,
+			excludes: excludes ?? ExcludeSet.Empty,
 			notices,
 			cancellationToken
 		);

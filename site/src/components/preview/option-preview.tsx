@@ -17,6 +17,7 @@ import { Example, Segments } from './parts/examples.ts';
 export function OptionPreview({ option }: { option: Option<Snippet> }) {
 	const { catalog, language } = usePage();
 	const { config } = useAppState();
+
 	const value = config.options[optionId(option)];
 	const line = language.optionLines(catalog, option, config).join('\n') || null;
 

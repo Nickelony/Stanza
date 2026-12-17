@@ -1,0 +1,20 @@
+=== before ===
+fn report() {
+    open();
+    /// Writes the body.
+    fn write() {}
+    /// The size of the buffer.
+    struct Size(u8);
+    write();
+}
+=== after ===
+fn report() {
+    open();
+
+    /// Writes the body.
+    fn write() {}
+
+    /// The size of the buffer.
+    struct Size(u8);
+    write();
+}

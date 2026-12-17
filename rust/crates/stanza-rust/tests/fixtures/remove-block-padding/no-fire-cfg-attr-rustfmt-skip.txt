@@ -1,0 +1,24 @@
+=== before ===
+#[cfg_attr(rustfmt, rustfmt::skip)]
+fn kept() {
+
+    work();
+
+}
+
+#[cfg_attr(rustfmt, rustfmt_skip)]
+fn also_kept() {
+
+    work();
+
+}
+
+mod inner {
+    #![cfg_attr(rustfmt, rustfmt::skip)]
+
+    fn kept_too() {
+
+        work();
+
+    }
+}

@@ -8,27 +8,13 @@ namespace Nickelony.Stanza.Markup.Collection;
 /// <summary>Walks a directory tree, listing each directory by name, past links and skipped or excluded ones.</summary>
 internal static class MarkupDirectoryWalker
 {
-	private static readonly HashSet<string> s_skippedDirectories = new(StringComparer.OrdinalIgnoreCase)
-	{
-		".git",
-		".hg",
-		".svn",
-		".vs",
-		".idea",
-		"bin",
-		"obj",
-		"node_modules",
-		".venv",
-		"venv",
-		"__pycache__",
-		"dist",
-	};
-
-	/// <summary>The directory names a scan never enters, whatever their case; a test seam.</summary>
-	public static IReadOnlyCollection<string> SkippedDirectories => s_skippedDirectories;
-
 	/// <summary>Lists the files below a directory, to <paramref name="maxDepth"/> levels when it is set.</summary>
-	public static IEnumerable<FileSystemInfo> EnumerateFiles(string directory, MarkupCollectionContext context, int? maxDepth = null)
+	public static IEnumerable<FileSystemInfo> EnumerateFiles(
+		string directory,
+		MarkupCollectionContext context,
+		int? maxDepth = null,
+		List<(string Directory, int? MaxDepth)>? excluded = null
+	)
 	{
 		Stack<(string Directory, int Depth)> pending = new();
 		List<(string DisplayPath, string Reason)> unscanned = [];
@@ -63,8 +49,14 @@ internal static class MarkupDirectoryWalker
 					continue;
 				}
 
-				if (s_skippedDirectories.Contains(entry.Name) || context.Excludes.CoversPath(entry.FullName, context.Paths))
+				if (MarkupDirectories.Skipped.Contains(entry.Name))
 					continue;
+
+				if (context.Excludes.CoversPath(entry.FullName))
+				{
+					excluded?.Add((entry.FullName, maxDepth - depth));
+					continue;
+				}
 
 				pending.Push((entry.FullName, depth + 1));
 			}

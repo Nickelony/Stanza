@@ -19,6 +19,7 @@ import { Example, Pair } from './parts/examples.ts';
 export function RulePreview({ rule }: { rule: Rule<Snippet> }) {
 	const { catalog, language } = usePage();
 	const { config, variant } = useAppState();
+
 	const status = ruleStatus(language, catalog, rule, config);
 
 	return (

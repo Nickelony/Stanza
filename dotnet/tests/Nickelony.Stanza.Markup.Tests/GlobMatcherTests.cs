@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nickelony.Stanza.Markup.Paths;
+using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Markup.Tests;
 
@@ -71,6 +71,18 @@ public sealed class GlobMatcherTests
 		Assert.IsTrue(GlobMatcher.IsMatch("file[!0-9].xml", "filea.xml"));
 		Assert.IsFalse(GlobMatcher.IsMatch("file[!0-9].xml", "file1.xml"));
 		Assert.IsTrue(GlobMatcher.IsMatch("src/file[!0-9].xml", "src/filea.xml"));
+	}
+
+	[TestMethod]
+	[DataRow("[!-a]")]
+	[DataRow("[!a-]")]
+	public void AHyphenAtEitherEndOfANegatedClassIsLiteral(string pattern)
+	{
+		Assert.IsFalse(GlobMatcher.IsMatch(pattern, "-"));
+		Assert.IsFalse(GlobMatcher.IsMatch(pattern, "a"));
+		Assert.IsTrue(GlobMatcher.IsMatch(pattern, "1"));
+		Assert.IsTrue(GlobMatcher.IsMatch(pattern, "z"));
+		Assert.IsFalse(GlobMatcher.IsMatch("dir/a" + pattern + "b", "dir/a/b"));
 	}
 
 	[TestMethod]

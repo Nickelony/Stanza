@@ -186,7 +186,7 @@ internal static class NestedIfs
 		HashSet<string> declared = [];
 		MovedLines.CollectDesignations(inner.Condition, declared);
 
-		return declared.Count == 0 || !MovedLines.ReusesName(GetVariableScope(outer), declared, inner.Condition.Span, inner.Statement.Span);
+		return declared.Count == 0 || MovedLines.CanWidenScope(GetVariableScope(outer), declared, inner.Condition, inner.Statement);
 	}
 
 	private static SyntaxNode GetVariableScope(IfStatementSyntax outer)

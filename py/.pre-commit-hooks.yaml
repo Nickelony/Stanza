@@ -4,6 +4,7 @@
   name: stanza-py check
   description: Report the blank lines and argument names the Python Stanza rules ask for.
   entry: stanza-py check
+  args: ['--']
   language: python
   types: [python]
 
@@ -11,6 +12,7 @@
   name: stanza-py fix
   description: Write the blank lines and argument names the Python Stanza rules ask for.
   entry: stanza-py fix
+  args: ['--']
   language: python
   types: [python]
 
@@ -18,5 +20,6 @@
   name: stanza-py format
   description: Run the formatter, then write the blank lines and argument names the Python Stanza rules ask for.
   entry: stanza-py format
+  args: ['--']
   language: python
   types: [python]

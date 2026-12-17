@@ -13,9 +13,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
     if container.kind not in STATEMENT_KINDS or container.gaps[index].has_comment:
         return False
 
-    _, _, asserted_bindings = find_checked_stanza_gaps(container, context)
-
-    if index in asserted_bindings:
+    if index in find_checked_stanza_gaps(container, context).asserted_bindings:
         return True
 
     narrowed = narrowed_by_assert(container, index + 1, context.environment.options)

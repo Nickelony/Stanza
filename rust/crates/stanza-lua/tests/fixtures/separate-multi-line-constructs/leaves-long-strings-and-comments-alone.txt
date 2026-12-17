@@ -1,0 +1,29 @@
+=== before ===
+local text = [==[
+one
+
+two
+]==]
+--[[
+a long comment
+
+with a blank line inside
+]]
+local more = [[
+three
+]]
+=== after ===
+local text = [==[
+one
+
+two
+]==]
+
+--[[
+a long comment
+
+with a blank line inside
+]]
+local more = [[
+three
+]]

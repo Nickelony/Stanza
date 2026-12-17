@@ -143,7 +143,7 @@ jobs:
         with:
           global-json-file: dotnet/global.json
 
-      # PackageLayoutGuardTests packs the IDs of the same file, so the push below sends the packages the tests checked.
+      # The package checks read the same list before verification uploads these files.
       - name: The artifacts hold exactly the packages that ship
         shell: pwsh
         run: ./.github/scripts/Assert-PackageSet.ps1

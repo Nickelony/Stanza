@@ -4,7 +4,7 @@ using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Collection;
 using Nickelony.Stanza.Markup.Notices;
-using Nickelony.Stanza.Markup.Paths;
+using Nickelony.Stanza.Shared;
 using Nickelony.Stanza.Tests.Shared;
 
 using static Nickelony.Stanza.Markup.Tests.MarkupFixtures;
@@ -29,11 +29,7 @@ public sealed class MarkupFileCollectorTests
 
 		MarkupNotices notices = new(strict: false);
 
-		var excludes = MarkupExcludeSet.Resolve(
-			["src/gen"],
-			new MarkupPaths(directory.Root),
-			notices
-		);
+		var excludes = ExcludeSet.Resolve(["src/gen"], directory.Root, notices.AddError);
 
 		MarkupCollectionContext context = CreateCollectionContext(
 			directory.Root,

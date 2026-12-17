@@ -106,33 +106,57 @@ public sealed class DocFillTests
 	[TestMethod]
 	public void AMarkWithNoSpaceBeforeItStaysWithItsWord()
 	{
-		Assert.AreEqual("Returns the value. Done (see above).", Fill("Returns the value.   Done (see above).", width: 200));
+		Assert.AreEqual(
+			"Returns the value. Done (see above).",
+			Fill("Returns the value.   Done (see above).", width: 200)
+		);
 	}
 
 	[TestMethod]
 	public void SpacesAroundALoneMarkStillCollapseToOne()
 	{
-		Assert.AreEqual("( see above ) and [ a ] .", Fill("(   see\tabove   )  and  [  a  ]   .", width: 200));
+		Assert.AreEqual(
+			"( see above ) and [ a ] .",
+			Fill("(   see\tabove   )  and  [  a  ]   .", width: 200)
+		);
 	}
 
 	[TestMethod]
 	public void NoLineBreakComesBetweenALoneMarkAndItsWord()
 	{
-		const string text = "alpha beta ( see the notes above ) gamma [ delta epsilon ] zeta eta , theta iota ? kappa lambda";
+		const string text =
+			"alpha beta ( see the notes above ) gamma [ delta epsilon ] zeta eta , theta iota ? kappa lambda";
 
 		for (int width = 5; width <= 60; width++)
 		{
-			string[] lines = Fill(text, width, minTailWords: 0, minLineWords: 1, maxOverflowColumns: 0).Split('|');
+			string[] lines = Fill(
+					text,
+					width,
+					minTailWords: 0,
+					minLineWords: 1,
+					maxOverflowColumns: 0
+				)
+				.Split('|');
 
 			for (int index = 0; index < lines.Length; index++)
 			{
 				string[] words = lines[index].Split(' ');
 
 				if (index > 0)
-					Assert.IsFalse(words[0] is ")" or "]" or "," or "?", $"Width {width} starts a line with a closing mark: {string.Join("|", lines)}");
+				{
+					Assert.IsFalse(
+						words[0] is ")" or "]" or "," or "?",
+						$"Width {width} starts a line with a closing mark: {string.Join("|", lines)}"
+					);
+				}
 
 				if (index < lines.Length - 1)
-					Assert.IsFalse(words[^1] is "(" or "[", $"Width {width} ends a line on an opening mark: {string.Join("|", lines)}");
+				{
+					Assert.IsFalse(
+						words[^1] is "(" or "[",
+						$"Width {width} ends a line on an opening mark: {string.Join("|", lines)}"
+					);
+				}
 			}
 		}
 	}
@@ -150,7 +174,7 @@ public sealed class DocFillTests
 			Assert.IsTrue(reader.TryRead(" ) gamma [ ", () => atoms, _ => true));
 			reader.AddWord(atoms, "<c>x</c>");
 
-			DocLayoutOptions layout = MarkupFormatFixtures.ReprintLayout(contentWidth: width) with
+			DocLayoutOptions layout = DocLayoutFixtures.ReprintLayout(contentWidth: width) with
 			{
 				MinTailWords = 0,
 				MinLineWords = 1,
@@ -162,7 +186,11 @@ public sealed class DocFillTests
 			for (int index = 0; index < lines.Count - 1; index++)
 			{
 				string[] words = lines[index].Split(' ');
-				Assert.IsFalse(words[^1] is "(" or "[", $"Width {width} ends a line on an opening mark: {string.Join("|", lines)}");
+
+				Assert.IsFalse(
+					words[^1] is "(" or "[",
+					$"Width {width} ends a line on an opening mark: {string.Join("|", lines)}"
+				);
 			}
 		}
 	}
@@ -180,7 +208,7 @@ public sealed class DocFillTests
 
 		DocFill.AddWords(atoms, text, attached: false);
 
-		DocLayoutOptions layout = MarkupFormatFixtures.ReprintLayout(contentWidth: width) with
+		DocLayoutOptions layout = DocLayoutFixtures.ReprintLayout(contentWidth: width) with
 		{
 			MinTailWords = minTailWords,
 			MinLineWords = minLineWords,

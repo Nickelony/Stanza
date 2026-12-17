@@ -1,0 +1,7 @@
+=== before ===
+local function ship(id)
+  audit(id)
+  local order = find(id)
+  assert(order.count > 0)
+  send(order)
+end

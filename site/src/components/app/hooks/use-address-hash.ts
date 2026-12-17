@@ -25,7 +25,7 @@ export function useAddressHash(): void {
 
 		const onHashChange = (): void => {
 			if (addressHash() !== lastHash) {
-				store.set(patchFromHash(catalog, addressHash(), language));
+				store.set(patchFromHash(catalog, addressHash(), language, store.get()));
 			}
 		};
 

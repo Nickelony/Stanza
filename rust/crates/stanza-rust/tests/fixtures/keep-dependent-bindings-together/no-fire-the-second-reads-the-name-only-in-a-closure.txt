@@ -1,0 +1,7 @@
+=== before ===
+fn f() -> u8 {
+    let x = compute();
+
+    let y = map(|v| v + x);
+    y
+}

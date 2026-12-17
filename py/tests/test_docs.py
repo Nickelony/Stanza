@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+
 from dataclasses import asdict
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from nickelony_stanza.config import _KEYS
 from nickelony_stanza.rules import ALL_RULES, OWNER_ORDER, rules_of_level
 from nickelony_stanza.rules.base import LEVELS, Rule
 from tests.helpers import fix_with
+from tests.test_binding import write_tree
 
 ROOT = Path(__file__).parent.parent
 PAGES = ROOT.parent / "docs" / "python" / "rules"
@@ -41,7 +43,7 @@ def _examples(page: str) -> list[tuple[str, str]]:
     examples = []
 
     for match in re.finditer(rf"{FENCE}python\n(.*?)\n{FENCE}", page, flags=re.DOTALL):
-        before, rest = re.split(r"\n\n# After(?: - [^\n]+)?\n", match.group(1))
+        before, rest = re.split(r"\n{2,3}# After(?: - [^\n]+)?\n", match.group(1))
         after, *unchanged = re.split(r"\n\n# Unchanged[^\n]*\n", rest)
 
         assert all(text.strip() for text in unchanged), f"An Unchanged example is empty in:\n{match.group(1)}"
@@ -82,6 +84,9 @@ def test_a_page_names_its_title_its_level_and_its_counterparts(rule: Rule) -> No
 
     assert page.startswith(f"# {rule.code} - {rule.name}\n\n**Level: {rule.level}.**\n")
     assert "## JS counterpart\n\n" in page
+
+    if rule.level == "recommended":
+        assert "](https://" in page
 
     if _is_python_only(rule):
         assert "## C# counterpart\n\nNone." in page
@@ -183,6 +188,10 @@ CONSTRUCT_SWAPS = (
     ("file-scoped namespace", "file header"),
     ("event subscription", "subscription"),
     ("brace", "block"),
+    ("documentation comment with declaration", "docstring with body"),
+    ("region directive", "region-marker"),
+    ("directive block", "suppression-block"),
+    ("attribute with declaration", "decorator with definition"),
 )
 
 # The rules that take the name of a JS rule which the rule map of JS Stanza lists among the names that break the steps.
@@ -261,7 +270,9 @@ def _defaults() -> dict[str, object]:
         "enable": list(config.enable),
         "disable": list(config.disable),
         "exclude": list(config.exclude),
+        "report-only": list(config.report_only),
         "formatter": config.formatter,
+        "last-word": config.last_word,
     }
 
     for name, value in asdict(Options()).items():
@@ -318,7 +329,58 @@ def test_the_pre_commit_file_defines_a_hook_for_each_command() -> None:
 
     for command in ("check", "fix", "format"):
         assert f"id: stanza-py-{command}" in hooks
-        assert f"entry: stanza-py {command}\n" in hooks
+        assert f"entry: stanza-py {command}\n  args: ['--']\n" in hooks
+
+    example = (PAGES.parent / "Configuration.md").read_text(encoding="utf-8")
+
+    assert "entry: stanza-py fix\n        args: ['--']\n" in example
+
+
+def test_the_configuration_example_keeps_a_call_that_a_test_asserts_by_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = (PAGES.parent / "Configuration.md").read_text(encoding="utf-8")
+    example = page.partition("```toml\n")[2].partition("```")[0]
+    checkout = "from store import mail\n\n\ndef check_out(account):\n    mail.send(account, True)\n"
+
+    assert example.startswith("[tool.stanza]\n")
+
+    write_tree(
+        tmp_path,
+
+        {
+            "src/store/__init__.py": "",
+            "src/store/mail.py": "def send(account, urgent):\n    return account, urgent\n",
+            "src/store/checkout.py": checkout,
+
+            "tests/test_checkout.py": """
+                from unittest.mock import patch
+
+                from store.checkout import check_out
+
+
+                def test_check_out():
+                    with patch("store.checkout.mail") as mail:
+                        check_out("alice")
+
+                    mail.send.assert_called_once_with("alice", True)
+                """,
+        },
+    )
+
+    monkeypatch.chdir(tmp_path)
+
+    def fix_with_table(table: str) -> str:
+        write_tree(tmp_path, {"pyproject.toml": table, "src/store/checkout.py": checkout})
+        assert run(["fix", "src", "tests"]) == 0
+
+        return (tmp_path / "src/store/checkout.py").read_text(encoding="utf-8")
+
+    assert fix_with_table(example) == checkout
+    assert fix_with_table(f'{example}source-roots = ["src", "tests"]\n') == checkout
+
+    # The page warns about a root that leaves the tests out, because the fix then misses the patch.
+    assert "mail.send(account, urgent=True)" in fix_with_table(f'{example}source-roots = ["src"]\n')
 
 
 # A text for each half of a pair: one the separating half would change and one the tight half would.
@@ -328,9 +390,30 @@ PAIR_SAMPLES: dict[tuple[str, ...], list[str]] = {
         "if a:\n    x()\n\nelse:\n    y()\n",
         "if a:\n    x()\n\n# otherwise\nelse:\n    y()\n",
     ],
+
+    ("ZA3801", "ZA3905"): [
+        'def f():\n    """Doc."""\n    return 1\n',
+        'def f():\n    """Doc."""\n\n    return 1\n',
+    ],
+
     ("ZA3111", "ZA3112"): [
         "match v:\n    case 1:\n        a()\n    case 2:\n        b()\n",
         "match v:\n    case 1:\n        a()\n\n    case 2:\n        b()\n",
+    ],
+
+    ("ZA3141", "ZA3142"): [
+        "x = [\n    a(\n        1,\n    ),\n    b,\n]\n",
+        "x = [\n    a(\n        1,\n    ),\n\n    b,\n]\n",
+    ],
+
+    ("ZA3151", "ZA3152"): [
+        "f(\n    a(\n        1,\n    ),\n    b,\n)\n",
+        "f(\n    a(\n        1,\n    ),\n\n    b,\n)\n",
+    ],
+
+    ("ZA3161", "ZA3162"): [
+        "def f(\n    a=g(\n        1,\n    ),\n    b=2,\n):\n    pass\n",
+        "def f(\n    a=g(\n        1,\n    ),\n\n    b=2,\n):\n    pass\n",
     ],
 }
 

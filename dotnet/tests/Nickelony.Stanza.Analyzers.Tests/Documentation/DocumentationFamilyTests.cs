@@ -337,7 +337,7 @@ public sealed class DocumentationFamilyTests
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.LayOutItemsOfDocumentationList,
-				DiagnosticDescriptors.OrderItemsOfDocumentationList
+				DiagnosticDescriptors.OrderElementsOfDocumentationList
 			)
 		);
 
@@ -348,16 +348,10 @@ public sealed class DocumentationFamilyTests
 				.Distinct(StringComparer.Ordinal),
 		];
 
-		Assert.Contains(
-			DiagnosticDescriptors.LayOutItemsOfDocumentationList.Id,
-			reported,
-			"the layout rule reported nothing, so this fixture proves nothing."
-		);
-
-		Assert.Contains(
-			DiagnosticDescriptors.OrderItemsOfDocumentationList.Id,
-			reported,
-			"the order rule reported nothing, so this fixture proves nothing."
+		// The layout waits for the order, and the fixed text shows that it ran after it, since it takes the indentation out.
+		Assert.AreSequenceEqual(
+			[DiagnosticDescriptors.OrderElementsOfDocumentationList.Id],
+			reported
 		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);

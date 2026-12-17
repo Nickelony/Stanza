@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+
 from collections.abc import Collection, Sequence
 
 import pytest
@@ -113,7 +114,7 @@ RELATED = [
     "if not a: return\n\nif not xs: return",
 ]
 
-RELATIONSHIP_RULES = ["ZA3012", "ZA3010", *(rule.code for rule in TWO_UNIT_RULES)]
+RELATIONSHIP_RULES = ["ZA3023", "ZA3024", "ZA3010", *(rule.code for rule in TWO_UNIT_RULES)]
 
 
 def _generate_related(seed: int) -> str:
@@ -168,10 +169,8 @@ def test_a_relationship_body_settles_and_a_noqa_on_each_gap_of_a_keeper_is_the_k
     rng = random.Random(seed)
     chosen = [code for code in RELATIONSHIP_RULES if rng.random() < 0.5]
     options = rng.choice([Options(), *OPTION_VARIANTS.values()])
-    config = Config.create("strong", enable=chosen, options=options)
-
+    config = Config.create("stanza", enable=chosen, options=options)
     first = fix(text, config)
-
     edited = _edited_lines(lint(text, config))
 
     assert first.passes <= 1
@@ -181,13 +180,13 @@ def test_a_relationship_body_settles_and_a_noqa_on_each_gap_of_a_keeper_is_the_k
 
     # The keeper silenced is one that asks for a gap of the text: an enabled one first, else one enabled for this check.
     keepers = [rule.code for rule in KEEP_ORDER if rule.claim is not None]
-    enabled = [code for code in keepers if code in chosen]
-    others = [code for code in keepers if code not in chosen]
+    active = {rule.code for rule in config.rules}
+    enabled = [code for code in keepers if code in active]
+    others = [code for code in keepers if code not in active]
 
     for keeper in [*rng.sample(enabled, len(enabled)), *rng.sample(others, len(others))]:
-        config = Config.create("strong", enable=[*chosen, keeper], options=options)
+        config = Config.create("stanza", enable=[*chosen, keeper], options=options)
         marked = _claimed_lines(text, config, keeper)
-
         if marked:
             break
     else:
@@ -196,13 +195,12 @@ def test_a_relationship_body_settles_and_a_noqa_on_each_gap_of_a_keeper_is_the_k
     # A comment changes the gap below its line, so the keeper's gaps are read again until the comments add none.
     for _ in range(4):
         more = _claimed_lines(_mark(text, marked, "ZA0000"), config, keeper)
-
         if more <= marked:
             break
 
         marked |= more
 
-    off = Config.create("strong", enable=[code for code in chosen if code != keeper], options=options)
+    off = Config.create("stanza", enable=chosen, disable=[keeper], options=options)
     silenced = fix(_mark(text, marked, keeper), config)
 
     assert silenced.passes <= 1

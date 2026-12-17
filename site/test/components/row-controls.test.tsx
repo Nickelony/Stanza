@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+
 import { cleanup, render } from '@testing-library/preact';
 import { afterEach, describe, expect, it } from 'vitest';
 

@@ -185,87 +185,6 @@ describe('separate-checked-stanzas', () => {
 		assert.equal(stable(code, { ...rule, 'separate-guard-clauses': 'error' }), expected);
 	});
 
-	it('separates only above a narrowing assertion stanza', () => {
-		const code = lines('function ship() {', '  prepare();', '  const x = find();', '  assert(x != null);', '  use(x);', '}');
-		assert.equal(stable(code, rule), lines('function ship() {', '  prepare();', '', '  const x = find();', '  assert(x != null);', '  use(x);', '}'));
-	});
-
-	it('keeps a mixed narrowing and result assertion run in its test phase', () => {
-		const code = lines(
-			'function test() {',
-			'  log();',
-			'  const product = get();',
-			'  assert(product != null);',
-			'  assert(product.id === 1);',
-			'  cleanup();',
-			'}',
-		);
-
-		assert.equal(stable(code, rule), code);
-	});
-
-	it('sets an all-narrowing assertion chain apart above only', () => {
-		const code = lines(
-			'function test() {',
-			'  prepare();',
-			'  const x = find();',
-			'  const y = other();',
-			'  assert(x != null);',
-			'  assert(y != null);',
-			'  use(x, y);',
-			'}',
-		);
-
-		const expected = lines(
-			'function test() {',
-			'  prepare();',
-			'',
-			'  const x = find();',
-			'  const y = other();',
-			'  assert(x != null);',
-			'  assert(y != null);',
-			'  use(x, y);',
-			'}',
-		);
-
-		assert.equal(stable(code, rule), expected);
-	});
-
-	it('keeps a checked narrowing-assertion binding group whole without the keep-run rule', () => {
-		const code = lines(
-			'function test() {',
-			'  prepare();',
-			'  const x = find();',
-			'  const y = other();',
-			'',
-			'  assert(x != null);',
-			'  assert(y != null);',
-			'  use(x, y);',
-			'}',
-		);
-
-		const expected = lines(
-			'function test() {',
-			'  prepare();',
-			'',
-			'  const x = find();',
-			'  const y = other();',
-			'  assert(x != null);',
-			'  assert(y != null);',
-			'  use(x, y);',
-			'}',
-		);
-
-		const rules = { ...rule, 'separate-declaration-runs': 'error', 'keep-assertion-with-binding': 'error' } as const;
-
-		assert.equal(stable(code, rules), expected);
-	});
-
-	it('leaves a plain result assertion alone', () => {
-		const code = lines('function test() {', '  const result = run();', '  assert(result.status === 200);', '  cleanup();', '}');
-		assert.equal(stable(code, rule), code);
-	});
-
 	it('keeps a comment above the chain in place', () => {
 		const code = lines('function ship(order) {', '  prepare();', '  // Reject closed orders.', '  if (order.closed) return;', '  send(order);', '}');
 
@@ -302,29 +221,6 @@ describe('separate-checked-stanzas', () => {
 });
 
 describe('separate-checked-stanzas at a barrier', () => {
-	for (const comment of ['// Verification phase.', '// @ts-expect-error', '// eslint-disable-next-line no-console']) {
-		it(`ends a narrowing-assertion stanza at the comment ${comment}`, () => {
-			const source = lines('function f() {', ' log();', ' const value = get();', ' assert(value != null);', comment, ' assert(value.id === 1);', '}');
-			assert.equal(stable(source, rule), source.replace(' log();\n', ' log();\n\n'));
-		});
-	}
-
-	it('ends a narrowing-assertion stanza at a multi-line assertion, and keeps the stanza above it', () => {
-		const source = lines(
-			'function f() {',
-			' log();',
-			' const value = get();',
-			' assert(value);',
-			' assert(',
-			'  value.id === 1,',
-			' );',
-			' done();',
-			'}',
-		);
-
-		assert.equal(stable(source, rule), source.replace(' log();\n', ' log();\n\n'));
-	});
-
 	it('keeps an unread binding apart from the chain below when a guard only reads a callback parameter of the same name', () => {
 		const source = lines(
 			'function f(items) {',
@@ -414,7 +310,7 @@ describe('separate-checked-stanzas beside the jump rule', () => {
 			'}',
 		);
 
-		assert.equal(settled(source, { ...readPresetRules('strong'), ...rule }), expected);
+		assert.equal(settled(source, { ...readPresetRules('stanza'), ...rule }), expected);
 	});
 });
 
@@ -440,11 +336,6 @@ describe('separate-checked-stanzas with guardRoots', () => {
 	it('reads a guardRoots call that narrows its argument as a guard, which gets a blank line below as the C# and Python rules write', () => {
 		const source = lines('function f(id) {', 'const a = load(id);', 'check(a);', 'use(a);', '}');
 		assert.equal(settled(source, rule, settings('check')), source.replace('check(a);\n', 'check(a);\n\n'));
-	});
-
-	it('reads a call of an assertionRoots name that narrows as an assertion, which gets no blank line below', () => {
-		const source = lines('function f(id) {', 'log(id);', 'const a = load(id);', 'assert(a);', 'use(a);', '}');
-		assert.equal(settled(source, rule), source.replace('log(id);\n', 'log(id);\n\n'));
 	});
 });
 

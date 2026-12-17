@@ -1,0 +1,15 @@
+=== receiver-roots ===
+item
+=== receiver-comparison ===
+path
+=== before ===
+local function run(item, name)
+  item.child:call1()
+
+  item.child.name = name
+end
+=== after ===
+local function run(item, name)
+  item.child:call1()
+  item.child.name = name
+end

@@ -1,0 +1,7 @@
+=== before ===
+fn text() -> &'static str {
+    "first
+
+
+last"
+}

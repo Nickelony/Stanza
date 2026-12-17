@@ -1,0 +1,22 @@
+=== before ===
+if first then
+
+  one()
+
+elseif second then
+
+  two()
+
+else
+
+  three()
+
+end
+=== after ===
+if first then
+  one()
+elseif second then
+  two()
+else
+  three()
+end

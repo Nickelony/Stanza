@@ -1,0 +1,20 @@
+=== before ===
+local function run()
+  prep()
+  local x = f()
+
+  local y = g()
+
+  assert(x)
+  if not y then return end
+  use(x, y)
+end
+=== after ===
+local function run()
+  prep()
+  local x = f()
+  local y = g()
+  assert(x)
+  if not y then return end
+  use(x, y)
+end

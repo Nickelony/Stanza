@@ -1,0 +1,7 @@
+=== before ===
+fn b() {
+    two(
+        x,
+    ); /* c
+ */ let y = 2;
+}

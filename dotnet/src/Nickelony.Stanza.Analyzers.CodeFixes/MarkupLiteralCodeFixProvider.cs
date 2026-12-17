@@ -7,7 +7,8 @@ using Nickelony.Stanza.Analyzers.MarkupLiterals;
 
 namespace Nickelony.Stanza.Analyzers.CodeFixes;
 
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(MarkupLiteralCodeFixProvider)), Shared]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(MarkupLiteralCodeFixProvider))]
+[Shared]
 internal sealed class MarkupLiteralCodeFixProvider : StanzaCodeFixProvider
 {
 	private static readonly FixTable s_fixes = new([

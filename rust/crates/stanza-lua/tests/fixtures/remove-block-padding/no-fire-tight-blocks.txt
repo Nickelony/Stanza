@@ -1,0 +1,10 @@
+=== before ===
+function run()
+  work()
+end
+if flag then
+  one()
+else
+  two()
+end
+do work() end

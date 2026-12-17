@@ -1,0 +1,16 @@
+=== before ===
+-- stylua: ignore
+function kept()
+
+  work()
+
+end
+
+function formatted()
+  -- stylua: ignore
+  if flag then
+
+    work()
+
+  end
+end

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -23,9 +24,42 @@ public sealed class DocPerformanceTests
 	private const string Sentence =
 		"Binds the options from the configuration section and returns the value when it is missing";
 
-	private static readonly DocLayoutOptions s_layout = MarkupFormatFixtures.ReprintLayout(
+	private static readonly DocLayoutOptions s_layout = DocLayoutFixtures.ReprintLayout(
 		contentWidth: 60
 	);
+
+	[TestMethod]
+	[DataRow("\n)")]
+	[DataRow("\n(")]
+	[DataRow(" )")]
+	public void DoublingALongRunOfMarksAllocatesLessThanThreeTimesAsMuch(string part)
+	{
+		_ = MeasureRead(part, 32);
+
+		long small = MeasureRead(part, 1_000);
+		long large = MeasureRead(part, 2_000);
+
+		Assert.IsLessThan(3 * small, large, $"Allocated {small} and {large} bytes.");
+	}
+
+	private static long MeasureRead(string part, int count)
+	{
+		string marks = string.Concat(Enumerable.Repeat(part, count));
+		string text = part[1] == '(' ? marks.TrimStart() + " a" : "a" + marks;
+
+		List<DocAtom> atoms = [];
+		DocWordReader reader = new();
+
+		long start = GC.GetAllocatedBytesForCurrentThread();
+		bool read = reader.TryRead(text, atoms: () => atoms, readBreak: static _ => true);
+		long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+
+		Assert.IsTrue(read);
+		Assert.HasCount(1, atoms);
+		Assert.AreEqual(text.Replace('\n', ' '), atoms[0].Text);
+
+		return bytes;
+	}
 
 	[TestMethod]
 	public void ALongParagraphIsFilledInLinearWork()

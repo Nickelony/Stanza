@@ -292,7 +292,7 @@ internal static class BlankLineLooseRuns
 				lookup ??= borders.ToLookup(static border => border.Boundary);
 
 				if (
-					RequiredBlankLineAnalysis.IsHeldByAnotherRule(lookup, siblings, boundary)
+					RequiredBlankLineAnalysis.IsWaitingForAnotherRule(lookup, siblings, boundary)
 					&& !ReadStayingAsGathered(ReadStretchWrittenAbove(boundary, gathered.Boundaries)).Staying.Contains(boundary)
 				)
 				{
@@ -315,7 +315,10 @@ internal static class BlankLineLooseRuns
 				cancellationToken: container.CancellationToken
 			);
 
-			return stretch with { Written = [boundary - 1] };
+			return stretch with
+			{
+				Written = [boundary - 1],
+			};
 		}
 
 		(ImmutableHashSet<int> Staying, ImmutableArray<BlankLineGrouping.RunBorder> Borders) ReadStayingAsGathered(
@@ -329,7 +332,7 @@ internal static class BlankLineLooseRuns
 				gathered
 			);
 
-			// A jump asks for the blank line above it once the gathered gaps make its stanza two lines long.
+			// A jump judges the whole stanza the gathered gaps would make.
 			ImmutableHashSet<int> staying = ReadStayingBlankBoundaries(siblings, borders, asked, removable: gathered.Boundaries)
 				.Union(
 					BlankLineJumps.ReadStayingJumpBoundaries(
@@ -338,6 +341,7 @@ internal static class BlankLineLooseRuns
 						gapOwners,
 						standing: asked,
 						gathered,
+						returns: BlankLineReturns.Find(container),
 						cancellationToken: container.CancellationToken
 					)
 				);
@@ -368,9 +372,7 @@ internal static class BlankLineLooseRuns
 		// A gap held back is blank in the text, so it ends a run as a border and the second round holds nothing back.
 		for (int round = 1; ; round++)
 		{
-			ImmutableHashSet<int> staying = ReadStaying(
-				new BlankLineGrouping.GatheredStretch(removable, Start: 0, End: siblings.Length)
-			);
+			ImmutableHashSet<int> staying = ReadStaying(new BlankLineGrouping.GatheredStretch(removable, Start: 0, End: siblings.Length));
 
 			if (staying.IsEmpty)
 				return (ReadRegatheredBoundaries(candidates, removable, jumps, readStayingAround: ReadStayingAround), round);
@@ -480,6 +482,7 @@ internal static class BlankLineLooseRuns
 				jumps,
 				gapOwners,
 				standing: asked.ToImmutable(),
+				returns: BlankLineReturns.Find(container),
 				cancellationToken: container.CancellationToken
 			)
 		);
@@ -487,9 +490,9 @@ internal static class BlankLineLooseRuns
 		return asked.ToImmutable();
 	}
 
-	/// <summary>Splits the tight borders asked for now into those a fix writes and those held.</summary>
+	/// <summary>Splits the tight borders asked for now into those a fix writes and those waiting.</summary>
 	/// <remarks>
-	/// A held border waits for another rule's blank line above it, which ends the run that asks for it.
+	/// A blank line above a waiting border can end the run that asks for it.
 	/// </remarks>
 	private static (ImmutableHashSet<int> Pending, ImmutableHashSet<int> Waiting) ReadPendingBoundaries(
 		ImmutableArray<SyntaxNode> siblings,
@@ -508,7 +511,7 @@ internal static class BlankLineLooseRuns
 
 			asked ??= standing.ToLookup(static border => border.Boundary);
 
-			if (RequiredBlankLineAnalysis.IsHeldForGapAbove(asked, siblings, boundary))
+			if (RequiredBlankLineAnalysis.IsWaitingForGapAbove(asked, siblings, boundary))
 				waiting.Add(boundary);
 			else
 				pending.Add(boundary);

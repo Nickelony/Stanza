@@ -1,0 +1,20 @@
+=== before ===
+local function m(id)
+  audit()
+  local a = find(id)
+  local b <close> = a + 1
+  log(b)
+  log(id)
+  return nil
+end
+=== after ===
+local function m(id)
+  audit()
+  local a = find(id)
+  local b <close> = a + 1
+
+  log(b)
+  log(id)
+
+  return nil
+end

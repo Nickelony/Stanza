@@ -190,3 +190,87 @@ describe('the stylesheet files', () => {
 		assert.equal(fixed.code, '.a {\r\n\tcolor: red;\r\n\r\n\t&:hover {\r\n\t\tcolor: blue;\r\n\t}\r\n}\r\n');
 	});
 });
+
+describe('CSS tag bindings', () => {
+	const body = '`a {\n color: red;\n}\nb {\n color: blue;\n}`';
+	const fixed = body.replace('}\nb', '}\n\nb');
+
+	it('keeps the raw text a local or unrelated tag returns', async () => {
+		for (const declaration of [
+			'function css(s) { return s.raw[0] }',
+			'import { css } from "./messages";',
+			'import { keyframes as css } from "./messages";',
+			'import { other as css } from "@emotion/react";',
+			'import type { css } from "@emotion/react";',
+			'import { type css } from "@emotion/react";',
+			'',
+		]) {
+			const code = declaration + '\nconst text = css' + body + ';';
+
+			assert.deepEqual((await check(code)).results[0].warnings, [], declaration);
+			assert.equal((await check(code, true)).code, code, declaration);
+		}
+	});
+
+	it('distinguishes the imported tag from a parameter and a block binding in the same script', async () => {
+		for (const [declaration, name, tag] of [
+			['import { css } from "@emotion/css";', 'css', 'css'],
+			['import styled from "@emotion/styled";', 'styled', 'styled.div'],
+			['import styled from "styled-components";', 'styled', 'styled(Button)'],
+			['import { styled } from "styled-components";', 'styled', 'styled.div.attrs({})'],
+			['import { createGlobalStyle } from "styled-components";', 'createGlobalStyle', 'createGlobalStyle'],
+		]) {
+			const prefix =
+				declaration + '\nfunction raw(' + name + ') { return ' + tag + body + '; }\n{ const ' + name + ' = other; ' + tag + body + '; }\n';
+
+			const code = prefix + tag + body + ';';
+
+			assert.equal((await check(code, true)).code, prefix + tag + fixed + ';', tag);
+		}
+	});
+
+	it('skips an invalid stylesheet under a shadowed tag before parsing the imported CSS', async () => {
+		const prefix = 'import { css } from "styled-components";\nfunction raw(css) { return css`not { CSS`; }\n';
+		assert.equal((await check(prefix + 'css' + body, true)).code, prefix + 'css' + fixed);
+	});
+
+	it('checks styled callbacks only for the imported factory', async () => {
+		const prefix = 'import styled from "@emotion/styled";\nfunction raw(styled) { return styled.div(p => ' + body + '); }\n';
+		const code = prefix + 'styled.div(p => ' + body + ');';
+
+		assert.equal((await check(code, true)).code, prefix + 'styled.div(p => ' + fixed + ');');
+	});
+
+	it('restores escaped and ordinary shadowed identifiers even when the script contains a marker letter', async () => {
+		const prefix =
+			'import { css } from "@emotion/react";\nconst text = "一__";\nfunction raw(css) { return c\\u0073s' + body + ' + css' + body + '; }\n';
+
+		for (const extension of ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts']) {
+			const filename = 'src/example.' + extension;
+			const result = await check(prefix + 'css' + body, true, filename);
+
+			assert.equal(result.code, prefix + 'css' + fixed, extension);
+			assert.deepEqual((await check(result.code, false, filename)).results[0].warnings, []);
+		}
+	});
+
+	it('keeps an imported value alongside a type declaration of the same name', async () => {
+		for (const type of ['type css = string;', 'interface css {}', 'namespace css { export type Name = string; }']) {
+			const prefix = 'import { css } from "@emotion/react";\n' + type + '\nfunction label(css: any) { return css' + body + '; }\n';
+			const source = prefix + 'const styles = css' + body + ';';
+			const expected = prefix + 'const styles = css' + fixed + ';';
+
+			assert.equal((await check(source, true)).code, expected);
+			assert.deepEqual((await check(expected)).results[0].warnings, []);
+		}
+	});
+
+	it('skips an import that conflicts with a value declaration', async () => {
+		for (const value of ['function css(s: any) { return s.raw[0] }', 'class css {}', 'enum css {}', 'namespace css { export const name = 1; }']) {
+			const source = 'import { css } from "@emotion/react";\n' + value + '\ncss' + body + ';';
+
+			assert.deepEqual((await check(source)).results[0].warnings, []);
+			assert.equal((await check(source, true)).code, source);
+		}
+	});
+});

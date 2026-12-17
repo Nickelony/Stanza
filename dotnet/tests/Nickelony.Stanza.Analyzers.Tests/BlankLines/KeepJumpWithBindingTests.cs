@@ -314,7 +314,7 @@ public sealed class KeepJumpWithBindingTests
 
 	[TestMethod]
 	[CrossCutting]
-	public async Task ReadingTheOuterBoundaryOfEveryGuardedBindingCostsInStepWithTheirCount()
+	public async Task ReadingTheDisplacedBoundaryOfEveryGuardedBindingCostsInStepWithTheirCount()
 	{
 		(int small, int large) = await LinearCost.AssertQueryLinearAsync(
 			rule: StanzaRules.KeepJumpWithBinding,
@@ -331,22 +331,24 @@ public sealed class KeepJumpWithBindingTests
 
 			query: container =>
 			{
-				int moved = 0;
+				int displaced = 0;
 
 				for (int boundary = 1; boundary < container.Siblings.Length; boundary += 2)
 				{
-					moved += BlankLineKeptPairs.ReadOuterBoundaries(container, [boundary]).Count(outer => outer != boundary);
+					displaced += BlankLineKeptPairs
+						.ReadDisplacedBoundaries(container, [boundary])
+						.Count(start => start != boundary);
 
-					moved += BlankLineKeptPairs
-						.ReadOuterBoundaries(container with { ReadsRuns = true }, [boundary])
-						.Count(outer => outer != boundary);
+					displaced += BlankLineKeptPairs
+						.ReadDisplacedBoundaries(container with { ReadsRuns = true }, [boundary])
+						.Count(start => start != boundary);
 				}
 
-				return moved;
+				return displaced;
 			}
 		);
 
-		// In both reading modes each gap inside a guarded binding moves above it, but the first, which opens the block.
+		// In both reading modes each gap inside a guarded binding is displaced above it, but the first, which opens the block.
 		Assert.AreEqual(48, small);
 		Assert.AreEqual(198, large);
 	}

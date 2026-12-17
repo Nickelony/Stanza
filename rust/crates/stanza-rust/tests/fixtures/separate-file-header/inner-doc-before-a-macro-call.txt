@@ -1,0 +1,7 @@
+=== before ===
+//! Crate docs.
+noop!();
+=== after ===
+//! Crate docs.
+
+noop!();

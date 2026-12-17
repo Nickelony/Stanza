@@ -37,7 +37,7 @@ internal static class ElseAfterJump
 		foreach (StatementSyntax statement in moved)
 			MovedLines.CollectLeakedNames(statement, names);
 
-		if (names.Count > 0 && MovedLines.ReusesName(enclosing, names, elseClause.Statement.Span))
+		if (names.Count > 0 && !MovedLines.CanWidenScope(enclosing, names, elseClause.Statement))
 			return [];
 
 		ImmutableArray<TextChange> move = CreateMove(sourceText, ifStatement, elseClause, moved, separatesNeighbors);

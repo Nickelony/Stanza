@@ -1,19 +1,19 @@
 # stanza_markup_profile
 
 Controls the layout profile a markup file uses when extension-based selection is not enough.
-Default: the profile that claims the file's extension.
-Read by stanza-markup alone; the analyzer ignores it.
+Default: the profile that claims the file's extension unless `--profile` selects one.
+Read by stanza-markup alone.
 
 | Value                    | Effect                                                                |
 | ------------------------ | --------------------------------------------------------------------- |
-| a profile name, any case | the file is laid out with that profile, whatever the file is called   |
-| anything else            | the profile that claims its extension, and the tool reports a warning |
-| absent                   | the profile that claims its extension                                 |
+| a profile name, any case | the tool uses that profile unless `--profile` selects one             |
+| anything else            | the tool ignores the key and reports a warning                        |
+| absent                   | `--profile` wins if given, and the extension decides otherwise        |
 
 - The [profiles table](../../markup/Markup-behavior.md#profiles) lists the profiles,
   the extensions each claims and the layout policy each one applies.
-- A profile's own scope is the default that [`stanza_markup_scope`](stanza_markup_scope.md) falls back to when a file sets none.
-- `--profile` keeps the profile's own scope, so `stanza_markup_scope` does not apply to the files it lays out.
+- [`stanza_markup_scope`](stanza_markup_scope.md) overrides the profile's scope even under `--profile`.
+  An absent or invalid scope leaves the profile's own scope in force.
 - Naming a file on the command line lays it out with the profile this key sets,
   even when no profile claims its extension.
 - A directory scan collects only the files that a profile claims by extension,

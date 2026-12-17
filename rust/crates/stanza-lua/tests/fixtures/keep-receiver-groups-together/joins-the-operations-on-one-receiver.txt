@@ -1,0 +1,17 @@
+=== receiver-roots ===
+db
+=== before ===
+local function save(db, cart)
+  check(cart)
+  db:add(cart)
+
+  db:flush()
+  db.count = db.count + 1
+end
+=== after ===
+local function save(db, cart)
+  check(cart)
+  db:add(cart)
+  db:flush()
+  db.count = db.count + 1
+end

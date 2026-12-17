@@ -7,16 +7,27 @@ using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Guards;
 
-/// <summary>Guards that each issue form offers a product option per package that ships.</summary>
+/// <summary>
+/// Checks the issue forms against the NuGet package IDs and the products outside NuGet.
+/// </summary>
 [TestClass]
 [TestCategory("Repository")]
 public sealed class IssueTemplateGuardTests
 {
-	// The options that name no package.
-	private static readonly string[] s_otherProducts = ["Documentation"];
+	// The release scripts read only NuGet IDs from package-ids.txt.
+	private static readonly string[] s_otherProducts =
+	[
+		"eslint-plugin-stanza (JavaScript and TypeScript)",
+		"stylelint-config-stanza (CSS, SCSS and CSS-in-JS)",
+		"nickelony-stanza (Python, stanza-py)",
+		"stanza-rs (Rust)",
+		"stanza-lua (Lua)",
+		"Configurator",
+		"Documentation",
+	];
 
 	[TestMethod]
-	public void EachIssueFormOffersOneProductPerPackageAndTheOtherProducts()
+	public void EachIssueFormOffersEveryProductExactlyOnce()
 	{
 		string[] ids =
 		[
@@ -28,7 +39,7 @@ public sealed class IssueTemplateGuardTests
 		foreach (string form in new[] { "bug_report.yml", "feature_request.yml" })
 		{
 			string path = RepositoryPaths.Below(".github", "ISSUE_TEMPLATE", form);
-			string[] options = ReadProductOptions(path);
+			string[] options = ReadProductOptions(File.ReadAllLines(path));
 
 			Assert.IsNotEmpty(options, $"{form} has no product dropdown with options.");
 
@@ -45,21 +56,86 @@ public sealed class IssueTemplateGuardTests
 		[
 			"Nickelony.Stanza.Analyzers",
 			"Nickelony.Stanza.Markup (stanza-markup)",
-			"Documentation",
+			.. s_otherProducts,
 		];
 
 		Assert.IsEmpty(FindProblems("form.yml", sound, ids));
 
 		List<string> problems = FindProblems(
 			"form.yml",
-			["Nickelony.Stanza.Analyzers", "Nickelony.Stanza.Analyzers", "Unknown"],
+
+			[
+				"Nickelony.Stanza.Analyzers",
+				"Nickelony.Stanza.Analyzers",
+				"Unknown",
+				.. s_otherProducts,
+			],
+
 			ids
 		);
 
 		Assert.HasCount(3, problems);
 		Assert.Contains("does not offer Nickelony.Stanza.Analyzers", problems[0]);
 		Assert.Contains("does not offer Nickelony.Stanza.Markup", problems[1]);
-		Assert.Contains("offers 'Unknown'", problems[2]);
+		Assert.Contains("unknown product 'Unknown'", problems[2]);
+	}
+
+	[TestMethod]
+	public void AProductOutsideNuGetCannotBeMissingOrDoubled()
+	{
+		foreach (string product in s_otherProducts)
+		{
+			string[] missing = [.. s_otherProducts.Where(option => option != product)];
+			string[] doubled = [.. s_otherProducts, product];
+
+			Assert.Contains(product, FindProblems("form.yml", missing, []).Single());
+			Assert.Contains(product, FindProblems("form.yml", doubled, []).Single());
+		}
+	}
+
+	[TestMethod]
+	public void ASecondDropdownCannotSupplyTheProductOptions()
+	{
+		string[] lines =
+		[
+			"  - type: dropdown",
+			"    id: product",
+			"    attributes:",
+			"      label: Product",
+			"  - type: dropdown",
+			"    id: environment",
+			"    attributes:",
+			"      options:",
+			"        - Browser",
+		];
+
+		Assert.IsEmpty(ReadProductOptions(lines));
+	}
+
+	[TestMethod]
+	public void BlankLinesAndCommentsDoNotHideADuplicateBeforeTheNextField()
+	{
+		string[] lines =
+		[
+			"  - type: dropdown",
+			"    id: product",
+			"    attributes:",
+			"      options:",
+			"        - Documentation",
+			"",
+			"        # Another option",
+			"        - Documentation",
+			"  - type: dropdown",
+			"    id: environment",
+			"    attributes:",
+			"      options:",
+			"        - Browser",
+		];
+
+		string[] options = ReadProductOptions(lines);
+
+		Assert.HasCount(2, options);
+		Assert.AreEqual("Documentation", options[1]);
 	}
 
 	private static List<string> FindProblems(string form, string[] options, string[] ids)
@@ -71,9 +147,15 @@ public sealed class IssueTemplateGuardTests
 			if (options.Count(option => IsOptionOf(option, id)) != 1)
 			{
 				problems.Add(
-					$"{form} does not offer {id} exactly once. Add one product option for each id of package-ids.txt."
+					$"{form} does not offer {id} exactly once. Add one product option for each ID in package-ids.txt."
 				);
 			}
+		}
+
+		foreach (string product in s_otherProducts)
+		{
+			if (options.Count(option => option == product) != 1)
+				problems.Add($"{form} does not offer {product} exactly once.");
 		}
 
 		foreach (string option in options)
@@ -83,9 +165,7 @@ public sealed class IssueTemplateGuardTests
 				&& !ids.Any(id => IsOptionOf(option, id))
 			)
 			{
-				problems.Add(
-					$"{form} offers '{option}', which is neither a package of package-ids.txt nor one of the other products."
-				);
+				problems.Add($"{form} offers an unknown product '{option}'.");
 			}
 		}
 
@@ -96,26 +176,42 @@ public sealed class IssueTemplateGuardTests
 	private static bool IsOptionOf(string option, string id) =>
 		option == id || option.StartsWith(id + " (", StringComparison.Ordinal);
 
-	private static string[] ReadProductOptions(string path)
+	private static string[] ReadProductOptions(string[] lines)
 	{
-		string[] lines = File.ReadAllLines(path);
-
 		int product = Array.FindIndex(lines, line => line.Trim() == "id: product");
 
-		int options =
-			product < 0 ? -1 : Array.FindIndex(lines, product, line => line.Trim() == "options:");
-
-		if (options < 0)
+		if (product < 1 || lines[product - 1].Trim() != "- type: dropdown")
 			return [];
 
+		int options = Array.FindIndex(
+			lines,
+			product,
+
+			line =>
+				line.Trim() == "options:"
+				|| line.TrimStart().StartsWith("- type:", StringComparison.Ordinal)
+		);
+
+		if (options < 0 || lines[options].Trim() != "options:")
+			return [];
+
+		int indentation = lines[options].Length - lines[options].TrimStart().Length;
 		List<string> found = [];
 
 		for (int index = options + 1; index < lines.Length; index++)
 		{
 			string line = lines[index].Trim();
 
-			if (!line.StartsWith("- ", StringComparison.Ordinal))
+			if (line.Length == 0 || line.StartsWith('#'))
+				continue;
+
+			if (
+				!line.StartsWith("- ", StringComparison.Ordinal)
+				|| lines[index].IndexOf('-') < indentation
+			)
+			{
 				break;
+			}
 
 			found.Add(line[2..].Trim());
 		}

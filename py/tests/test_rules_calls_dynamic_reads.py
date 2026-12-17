@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import ast
 import importlib
+import sys
+
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,7 @@ _CALL = "\n\nresult = target(1, 2, 3, 4)\n"
 
 _QUIET_MODULES = {
     "a tuple named builtins": 'builtins = ("abs", "len")\nfound = "abs" in builtins',
+
     "a variable named builtins in a function": (
         "def names(tree):\n    builtins = tree\n    return [name for name in builtins]"
     ),
@@ -28,7 +31,6 @@ _QUIET_MODULES = {
     "an attribute set on builtins": "import builtins\n\nbuiltins._ = None",
     "an __import__ that takes the namespaces": "module = __import__('os', globals(), locals(), level=0)",
     "an exec with a namespace of its own": "about = {}\nexec('value = 1', about)",
-    "an exec with a name given as a keyword": "about = {}\nexec('value = 1', globals=about)",
     "an __all__ built from globals": "__all__ = [name for name in globals() if not name.startswith('_')]",
     "a copy of globals": "table = dict(globals())",
     "a sorted globals": "names = sorted(globals())",
@@ -39,11 +41,14 @@ _QUIET_MODULES = {
     "an exec method fetched by getattr": "def run(model):\n    return getattr(model, 'exec')('x')",
 }
 
+# `exec` takes its namespaces as keywords from Python 3.13, so an older one cannot run this case.
+if sys.version_info >= (3, 13):
+    _QUIET_MODULES["an exec with a name given as a keyword"] = "about = {}\nexec('value = 1', globals=about)"
+
 
 @pytest.mark.parametrize("read", _QUIET_MODULES.values(), ids=_QUIET_MODULES)
 def test_code_that_reads_a_namespace_or_runs_in_one_of_its_own_leaves_the_names_resolved(read: str) -> None:
     before = f"{_TARGET}{read}\n{_CALL}"
-
     fixed = fix_with(before, "ZA3501")
 
     assert fixed.endswith("result = target(a=1, b=2, c=3, d=4)\n")
@@ -82,6 +87,7 @@ _HARMLESS_SIGNATURE_WRITES = {
     "wraps with its default attributes": "wrapper = functools.wraps(other, assigned=functools.WRAPPER_ASSIGNMENTS)(target)",
     "wraps with the default updates": "wrapper = functools.wraps(other, updated=functools.WRAPPER_UPDATES)(target)",
     "update_wrapper with the default name": "functools.update_wrapper(target, other, assigned=WRAPPER_ASSIGNMENTS)",
+
     "update_wrapper with a joined default": (
         "functools.update_wrapper(target, other, assigned=functools.WRAPPER_ASSIGNMENTS + ('__doc__',))"
     ),
@@ -94,7 +100,6 @@ _HARMLESS_SIGNATURE_WRITES = {
 def test_an_attribute_that_cannot_rename_a_parameter_leaves_the_call_named(write: str) -> None:
     head = "import functools\nimport inspect\nfrom functools import WRAPPER_ASSIGNMENTS\n\n"
     before = f"{head}{_TARGET}{_SIGNATURE_OTHER}{write}\n{_CALL}"
-
     fixed = fix_with(before, "ZA3501")
 
     assert fixed.endswith("result = target(a=1, b=2, c=3, d=4)\n")
@@ -103,6 +108,7 @@ def test_an_attribute_that_cannot_rename_a_parameter_leaves_the_call_named(write
 
 _CODE_COPIES = {
     "a literal set with the code": "functools.update_wrapper(target, other, assigned=('__code__',))",
+
     "a joined default with the code": (
         "functools.update_wrapper(target, other, assigned=functools.WRAPPER_ASSIGNMENTS + ('__code__',))"
     ),
@@ -168,6 +174,7 @@ _UNTIED_WRITES = {
     "a parameter": "def retarget(function, new):\n    function.__code__ = new.__code__\n\n\nretarget(target, other)",
     "an attribute of a value": "box = types.SimpleNamespace(target=target)\nbox.target.__code__ = other.__code__",
     "an attribute of an import": "import lib\n\nlib.target.__code__ = other.__code__",
+
     "a name that is a def and a parameter": (
         "def retarget(target, new):\n    target.__code__ = new.__code__\n\n\nretarget(target, other)"
     ),

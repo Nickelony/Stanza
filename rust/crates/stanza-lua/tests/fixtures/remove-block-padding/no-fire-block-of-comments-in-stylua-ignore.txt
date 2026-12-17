@@ -1,0 +1,6 @@
+=== before ===
+-- stylua: ignore
+if ready then
+  -- keep this
+
+end

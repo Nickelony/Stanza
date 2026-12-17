@@ -1,6 +1,6 @@
 # separate-await-runs
 
-**Level: strong.**
+**Level: stanza.**
 Separates a run of two or more neighboring await statements from the statements beside it.
 
 ```ts
@@ -32,3 +32,7 @@ log('Sent.');
 ## C# counterpart
 
 [ZA0006 - Separate await runs](../../csharp/rules/ZA0006-Separate-await-runs.md).
+
+## Rust counterpart
+
+[`separate-await-runs`](../../rust/rules/separate-await-runs.md).

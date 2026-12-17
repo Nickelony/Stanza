@@ -1,0 +1,17 @@
+=== before ===
+impl Limits {
+    const SUM: u32 = 9;
+
+    const COUNT: u32 = 8;
+
+    const MAX: u32 = 7;
+
+    const MIN: u32 = 6;
+}
+=== after ===
+impl Limits {
+    const SUM: u32 = 9;
+    const COUNT: u32 = 8;
+    const MAX: u32 = 7;
+    const MIN: u32 = 6;
+}

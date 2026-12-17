@@ -1,0 +1,7 @@
+=== before ===
+local t = {
+  a = 1,
+
+  -- The second.
+  b = 2,
+}

@@ -1,0 +1,20 @@
+=== before ===
+fn ship(id: u32) -> bool {
+    audit(id);
+    let order = find(id);
+    if order.is_none() { return false; }
+    if closed(&order) { return false; }
+    send(order);
+    true
+}
+=== after ===
+fn ship(id: u32) -> bool {
+    audit(id);
+
+    let order = find(id);
+    if order.is_none() { return false; }
+    if closed(&order) { return false; }
+
+    send(order);
+    true
+}

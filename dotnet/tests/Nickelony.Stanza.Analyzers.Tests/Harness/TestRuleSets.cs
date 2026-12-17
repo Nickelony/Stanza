@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
+using Nickelony.Stanza.Analyzers.Configuration;
+using Nickelony.Stanza.Analyzers.MarkupLiterals;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Harness;
 
@@ -39,8 +41,12 @@ internal static class TestRuleSets
 		DiagnosticDescriptors.NameLiteralArgumentsOfCall,
 		DiagnosticDescriptors.RemoveRedundantArgumentName,
 		DiagnosticDescriptors.SeparateMarkupCommentMarkerFromText,
+		DiagnosticDescriptors.AddTrailingPatternComma,
+		DiagnosticDescriptors.RemoveTrailingPatternComma,
 		DiagnosticDescriptors.AddTrailingComma,
 		DiagnosticDescriptors.RemoveTrailingComma,
+		DiagnosticDescriptors.JoinNeighboringAttributeLists,
+		DiagnosticDescriptors.SplitAttributeList,
 		DiagnosticDescriptors.SeparateSlashOfSelfClosingMarkupElement,
 		DiagnosticDescriptors.KeepSlashOfSelfClosingMarkupElementTight,
 		DiagnosticDescriptors.WriteEmptyMarkupElementAsSelfClosingTag,
@@ -75,6 +81,48 @@ internal static class TestRuleSets
 			.Select(field => (field.Name, (DiagnosticDescriptor)field.GetValue(null)!)),
 	];
 
+	/// <summary>Each rule but the reset, which removes the blank lines others ask for.</summary>
+	/// <remarks>
+	/// Only <c>stanza-format --reset</c> enables the reset.
+	/// </remarks>
+	internal static ImmutableArray<(
+		string Field,
+		DiagnosticDescriptor Descriptor
+	)> Listed { get; } = [.. Declared.Where(rule => IsListed(rule.Descriptor.Id))];
+
+	/// <summary>Whether a rule has a page and a readme row, which the reset alone lacks.</summary>
+	internal static bool IsListed(string id) => id != DiagnosticDescriptors.ResetBlankLines.Id;
+
+	/// <summary>The markup rules, which no level holds: their own line enables them.</summary>
+	/// <remarks>
+	/// A preset reaches the analyzer alone, and stanza-markup reads the same line.
+	/// </remarks>
+	internal static IReadOnlySet<string> MarkupRules { get; } =
+		new HashSet<string>(
+			RoslynTestHarness
+				.AllAnalyzers.Where(analyzer =>
+					analyzer.GetType().Namespace == typeof(MarkupLiteral).Namespace
+				)
+				.Select(analyzer => analyzer.SupportedDiagnostics.Single().Id),
+
+			StringComparer.Ordinal
+		);
+
+	/// <summary>The configuration checks, which no level holds.</summary>
+	/// <remarks>
+	/// Each level leaves them at their shipped severities.
+	/// </remarks>
+	internal static IReadOnlySet<string> ConfigurationChecks { get; } =
+		new HashSet<string>(
+			RoslynTestHarness
+				.AllAnalyzers.Where(analyzer =>
+					analyzer.GetType().Namespace == typeof(UseKnownStanzaKeyAnalyzer).Namespace
+				)
+				.Select(analyzer => analyzer.SupportedDiagnostics.Single().Id),
+
+			StringComparer.Ordinal
+		);
+
 	/// <summary>The rules whose fix writes or removes a token.</summary>
 	internal static IReadOnlySet<string> TokenRules { get; } =
 		new HashSet<string>(
@@ -101,6 +149,8 @@ internal static class TestRuleSets
 				DiagnosticDescriptors.ShortenLongLine.Id,
 				DiagnosticDescriptors.BreakUpLongElseIfChain.Id,
 				DiagnosticDescriptors.UseKnownStanzaKey.Id,
+				DiagnosticDescriptors.ReportSurveyCounts.Id,
+				DiagnosticDescriptors.UseValidStanzaValue.Id,
 			],
 
 			StringComparer.Ordinal
@@ -117,6 +167,21 @@ internal static class TestRuleSets
 		DiagnosticDescriptors.SeparateSuppressionBlock,
 	];
 
+	/// <summary>
+	/// The rules that share the gaps of declaration, invocation and assertion runs.
+	/// </summary>
+	internal static IReadOnlyDictionary<string, ReportDiagnostic> GroupingRules { get; } =
+		Only(
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.SeparateMemberGroups,
+			DiagnosticDescriptors.SeparateRegionMarker,
+			DiagnosticDescriptors.SeparateConditionalBlock,
+			DiagnosticDescriptors.SeparateSuppressionBlock
+		);
+
 	/// <summary>The rules that separate a run of statements, one for each kind of run.</summary>
 	internal static DiagnosticDescriptor[] RunRules { get; } =
 	[
@@ -129,6 +194,18 @@ internal static class TestRuleSets
 		DiagnosticDescriptors.SeparateYieldRuns,
 		DiagnosticDescriptors.SeparateLocalFunctionRuns,
 	];
+
+	/// <summary>The grouping rule a keep rule needs to recognize a run in a fixture.</summary>
+	internal static DiagnosticDescriptor[] WithRunOwner(DiagnosticDescriptor rule)
+	{
+		if (rule == DiagnosticDescriptors.KeepRunOfStatementsTogether)
+			return [rule, DiagnosticDescriptors.SeparateDeclarationRuns];
+
+		if (rule == DiagnosticDescriptors.KeepRunOfMembersTogether)
+			return [rule, DiagnosticDescriptors.SeparateMemberGroups];
+
+		return [rule];
+	}
 
 	/// <summary>The rules at warn, and every other rule at its default.</summary>
 	internal static IReadOnlyDictionary<string, ReportDiagnostic> Only(
@@ -198,7 +275,7 @@ internal static class TestRuleSets
 	/// <summary>The optional rules with no counterpart enabled; a new one joins.</summary>
 	internal static IReadOnlyDictionary<string, ReportDiagnostic> StandaloneRulesEnabled { get; } =
 		Only([
-			.. Declared
+			.. Listed
 				.Select(rule => rule.Descriptor)
 				.Where(descriptor =>
 					!descriptor.IsEnabledByDefault && !s_optionalExceptions.Contains(descriptor)
@@ -219,6 +296,7 @@ internal static class TestRuleSets
 			.. s_secondHalves.Where(rule => !IsMarkupFix(rule.Fix)).Select(rule => rule.Descriptor),
 			.. SiblingRuleSets.All.Select(siblings => siblings.KeepSingleLine),
 			DiagnosticDescriptors.SeparateClauseKeywords,
+			DiagnosticDescriptors.BreakExpressionOffSignatureLine,
 			DiagnosticDescriptors.LayOutItemsOfDocumentationList,
 		]);
 
@@ -254,8 +332,8 @@ internal static class TestRuleSets
 		);
 
 	internal static IReadOnlyDictionary<string, ReportDiagnostic> AllRulesEnabled { get; } =
-		RoslynTestHarness
-			.AllAnalyzers.Select(analyzer => analyzer.SupportedDiagnostics.Single().Id)
+		Listed
+			.Select(rule => rule.Descriptor.Id)
 			.ToDictionary(id => id, _ => ReportDiagnostic.Warn, StringComparer.Ordinal);
 
 	/// <summary>The rules that are enabled by default.</summary>
@@ -300,7 +378,9 @@ internal static class TestRuleSets
 		return Enumerable
 			.Range(0, 1 << candidates.Length)
 			.Select(mask => candidates.Where((_, index) => (mask & (1 << index)) != 0).ToArray())
-			.Select(subset => new object[] { subset.Length == 0 ? "none" : JoinSortedIds(subset), subset });
+			.Select(subset =>
+				new object[] { subset.Length == 0 ? "none" : JoinSortedIds(subset), subset }
+			);
 	}
 
 	private static bool IsMarkupFix(GapFix fix) =>

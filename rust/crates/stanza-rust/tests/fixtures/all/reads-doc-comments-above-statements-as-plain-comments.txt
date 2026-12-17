@@ -1,0 +1,103 @@
+=== before ===
+fn run(items: &[u8]) -> u8 {
+    start();
+    /// The total.
+
+    total = 1;
+    start();
+    /// The check.
+
+    if total > 1 { stop(); }
+    start();
+    /// The match.
+
+    match total { _ => stop() }
+    start();
+    /// The marker.
+    // A plain comment.
+
+    finish();
+    for item in items {
+        start();
+        /// The skip.
+
+        continue;
+    }
+    loop {
+        start();
+        /// The exit.
+
+        break;
+    }
+    start();
+    /// The end.
+
+    return 1;
+}
+fn stop() {
+    start();
+    /// The plain end.
+
+    return;
+}
+fn halt() {
+    start();
+    /// The marked end.
+    #[allow(unreachable_code)]
+
+    return;
+}
+=== after ===
+fn run(items: &[u8]) -> u8 {
+    start();
+    /// The total.
+
+    total = 1;
+    start();
+    /// The check.
+
+    if total > 1 { stop(); }
+    start();
+    /// The match.
+
+    match total { _ => stop() }
+    start();
+    /// The marker.
+    // A plain comment.
+
+    finish();
+
+    for item in items {
+        start();
+        /// The skip.
+
+        continue;
+    }
+
+    loop {
+        start();
+        /// The exit.
+
+        break;
+    }
+
+    start();
+    /// The end.
+
+    return 1;
+}
+
+fn stop() {
+    start();
+    /// The plain end.
+
+    return;
+}
+
+fn halt() {
+    start();
+
+    /// The marked end.
+    #[allow(unreachable_code)]
+    return;
+}

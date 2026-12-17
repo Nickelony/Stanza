@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
+
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { catalogReaders } from '../../build/catalogs.ts';
+import { highlightCatalog } from '../../build/render/highlight.ts';
 import { openingState } from '../../src/address/hash.ts';
 import { repoUrl } from '../../src/address/links.ts';
 import { App } from '../../src/components/app/app.tsx';
@@ -11,10 +14,11 @@ import { javascript } from '../../src/languages/javascript.ts';
 import type { Language } from '../../src/languages/language.ts';
 import { markup } from '../../src/languages/markup.ts';
 import { python } from '../../src/languages/python.ts';
+import { lua, rust } from '../../src/languages/stanza.ts';
 import { emptyConfig } from '../../src/state/config.ts';
 import { PageProvider } from '../../src/state/page-context.tsx';
 import { createStore, type AppState, type Store } from '../../src/state/store.ts';
-import { catalog, option, rule } from '../fixtures.ts';
+import { catalog, option, repositoryRoot, rule } from '../fixtures.ts';
 
 const rules = [rule('ZA0001'), rule('ZA0002', { undoneByCSharpier: true }), rule('ZA0003', { onByDefault: false }), rule('ZA0004')];
 
@@ -33,6 +37,9 @@ function renderPage(initial: Partial<AppState> = {}, language: Language = csharp
 		query: '',
 		changedOnly: false,
 		variant: 0,
+		view: 'form',
+		survey: null,
+		threshold: 95,
 		...initial,
 	});
 
@@ -96,7 +103,7 @@ describe('the list of rules', () => {
 		expect(document.activeElement).toBe(buttonOf('ZA0001'));
 	});
 
-	it('opens on the rule a help link names, though the level leaves it off', async () => {
+	it('opens on the rule a readme link names, though the level leaves it off', async () => {
 		renderPage(openingState(sample, 'sel=ZA0003', csharp));
 		await flush();
 
@@ -153,7 +160,7 @@ describe('the list of rules', () => {
 describe('the live regions', () => {
 	it('are written only when their text changes, not on every move down the list', async () => {
 		const store = renderPage();
-		const count = screen.getByText('Moderate, no changes');
+		const count = screen.getByText('Recommended, no changes');
 		const written = vi.fn();
 		const observer = new MutationObserver(written);
 
@@ -172,7 +179,7 @@ describe('the live regions', () => {
 		store.set({ config: { ...emptyConfig(), rules: { ZA0004: 'error' } } });
 		await flush();
 
-		expect(count.textContent).toBe('Moderate plus 1 change');
+		expect(count.textContent).toBe('Recommended plus 1 change');
 		expect(written).toHaveBeenCalledTimes(1);
 	});
 });
@@ -204,37 +211,74 @@ describe('the level picker', () => {
 	it('puts the check and the focus back on the level that stays when the visitor cancels', async () => {
 		const store = renderPage({ config: { ...emptyConfig(), rules: { ZA0004: 'error' } } });
 		const level = screen.getByRole('radiogroup', { name: 'Level' });
-		const strong = within(level).getByLabelText('Strong') as HTMLInputElement;
-		const moderate = within(level).getByLabelText('Moderate') as HTMLInputElement;
+		const stanza = within(level).getByLabelText('Stanza') as HTMLInputElement;
+		const recommended = within(level).getByLabelText('Recommended') as HTMLInputElement;
 
 		window.confirm = () => false;
-		strong.checked = true;
+		stanza.checked = true;
 
-		fireEvent.change(strong);
+		fireEvent.change(stanza);
 		await flush();
 
-		expect(store.get().config.level).toBe('moderate');
-		expect(moderate.checked).toBe(true);
-		expect(strong.checked).toBe(false);
-		expect(document.activeElement).toBe(moderate);
+		expect(store.get().config.level).toBe('recommended');
+		expect(recommended.checked).toBe(true);
+		expect(stanza.checked).toBe(false);
+		expect(document.activeElement).toBe(recommended);
 	});
 
 	it('fills the form from the level the visitor confirms', async () => {
 		const store = renderPage({ config: { ...emptyConfig(), rules: { ZA0004: 'error' } } });
-		const strong = within(screen.getByRole('radiogroup', { name: 'Level' })).getByLabelText('Strong') as HTMLInputElement;
+		const stanza = within(screen.getByRole('radiogroup', { name: 'Level' })).getByLabelText('Stanza') as HTMLInputElement;
 
 		window.confirm = () => true;
-		strong.checked = true;
+		stanza.checked = true;
 
-		fireEvent.change(strong);
+		fireEvent.change(stanza);
 		await flush();
 
-		expect(store.get().config.level).toBe('strong');
+		expect(store.get().config.level).toBe('stanza');
 		expect(store.get().config.rules).toEqual({});
 	});
 });
 
 describe('the options', () => {
+	it('matches a nonselected camelCase key and still filters unchanged rows', async () => {
+		const shown = catalog(rules, [option('guardRoots'), option('receiverRoots')]);
+		const store = renderPage({ selection: { kind: 'option', id: 'guardRoots' }, query: 'receiverRoots' }, javascript, shown);
+
+		expect(rowOf('receiverRoots').hidden).toBe(false);
+
+		store.set({ query: 'erroots', changedOnly: true });
+		await flush();
+		expect(rowOf('receiverRoots').hidden).toBe(true);
+
+		store.set({ config: { ...store.get().config, options: { receiverRoots: '1' } } });
+		await flush();
+		expect(rowOf('receiverRoots').hidden).toBe(false);
+	});
+
+	it('keeps the last valid root list when an edit adds a qualified name', async () => {
+		const key = 'stanza_guard_roots';
+		const roots = option(key, { kind: 'list', defaultValue: 'none' });
+		const store = renderPage({ selection: { kind: 'option', id: key } }, csharp, catalog(rules, [roots]));
+		const box = screen.getByLabelText('Value of stanza_guard_roots') as HTMLInputElement;
+
+		box.focus();
+		fireEvent.input(box, { target: { value: 'Guard, Check' } });
+		await flush();
+
+		fireEvent.input(box, { target: { value: 'Guard, Check.That' } });
+		await flush();
+
+		expect(box.getAttribute('aria-invalid')).toBe('true');
+		expect(store.get().config.options[key]).toBe('Guard, Check');
+
+		fireEvent.focusOut(box);
+		await flush();
+
+		expect(box.value).toBe('Guard, Check');
+	});
+
 	it('shows a refused value and keeps the last valid one until the box loses the focus', async () => {
 		const store = renderPage({ selection: { kind: 'option', id: 'stanza_max_line_length' } });
 		const box = screen.getByLabelText('Value of stanza_max_line_length') as HTMLInputElement;
@@ -450,7 +494,7 @@ describe('the pages of the other languages', () => {
 	it('write the block of output of the language, with a Download button and no Import or Every setting', () => {
 		renderPage({}, javascript);
 
-		expect(screen.getByRole('region', { name: 'Generated eslint.config.mjs' }).textContent).toContain('stanza.configs.moderate');
+		expect(screen.getByRole('region', { name: 'Generated eslint.config.mjs' }).textContent).toContain('stanza.configs.recommended');
 		expect(screen.queryByText('Import')).toBeNull();
 		expect(screen.queryByText('Every setting')).toBeNull();
 		expect(screen.getByText('Download')).toBeTruthy();
@@ -475,7 +519,7 @@ describe('the CSS rules of the JS page', () => {
 		stylelint: { entry: `'${css}': ['always-multi-line']` },
 	});
 
-	const jsRule = rule(js, { title: '', group: 'Group A', level: 'strong', onByDefault: false });
+	const jsRule = rule(js, { title: '', group: 'Group A', level: 'stanza', onByDefault: false });
 
 	for (const entry of [cssRule, jsRule]) {
 		delete entry.csharp;
@@ -539,7 +583,7 @@ describe('the CSS rules of the JS page', () => {
 			shown,
 		);
 
-		const strong = within(screen.getByRole('radiogroup', { name: 'Level' })).getByLabelText('Strong') as HTMLInputElement;
+		const stanza = within(screen.getByRole('radiogroup', { name: 'Level' })).getByLabelText('Stanza') as HTMLInputElement;
 		const asked: string[] = [];
 
 		window.confirm = (message) => {
@@ -547,17 +591,95 @@ describe('the CSS rules of the JS page', () => {
 			return true;
 		};
 
-		strong.checked = true;
+		stanza.checked = true;
 
-		fireEvent.change(strong);
+		fireEvent.change(stanza);
 		await flush();
 
 		expect(asked).toEqual(['Picking a level fills the rules again and drops the 1 rule you set.']);
-		expect(store.get().config).toMatchObject({ level: 'strong', rules: { [css]: 'none' }, stylelintConfig: true });
+		expect(store.get().config).toMatchObject({ level: 'stanza', rules: { [css]: 'none' }, stylelintConfig: true });
 	});
 });
 
 describe('the page of C#', () => {
+	it.each(['another import', 'leaving the form'])('ignores a pending file after %s', async (action) => {
+		const store = renderPage();
+		const input = document.querySelector('input[type="file"]')!;
+		const earlier = new File([], 'earlier');
+
+		let finish!: (text: string) => void;
+
+		const pending = new Promise<string>((resolve) => {
+			finish = resolve;
+		});
+
+		vi.spyOn(earlier, 'text').mockReturnValue(pending);
+
+		fireEvent.change(input, { target: { files: [earlier] } });
+
+		if (action === 'another import') {
+			fireEvent.change(input, { target: { files: [new File(['[*.cs]\nstanza_max_line_length = 120'], 'latest')] } });
+			await flush();
+		} else {
+			store.set({ view: 'run' });
+			await vi.waitFor(() => expect(input.isConnected).toBe(false));
+		}
+
+		finish('[*.cs]\nstanza_max_line_length = 80');
+		await flush();
+
+		expect(store.get().config.options.stanza_max_line_length).toBe(action === 'another import' ? '120' : undefined);
+	});
+
+	it('asks before replacing an edit made while an import reads the file', async () => {
+		const store = renderPage();
+		const confirm = vi.fn(() => false);
+
+		window.confirm = confirm;
+
+		const file = new File(['[*.cs]'], 'replacement');
+
+		fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+		fireEvent.change(screen.getByLabelText('Severity of ZA0003'), { target: { value: 'error' } });
+
+		await flush();
+
+		expect(confirm).toHaveBeenCalledWith('Replace the 1 changed setting with the ones in replacement?');
+		expect(store.get().config.rules.ZA0003).toBe('error');
+	});
+
+	it('protects a reloaded reset and offers the level as a separate choice', async () => {
+		const initial = openingState(sample, 'level=stanza&severity=warning&analyzer.ZA0003=default&sel=ZA0003', csharp);
+		const store = renderPage(initial);
+		const picker = screen.getByLabelText('Severity of ZA0003') as HTMLSelectElement;
+		const reset = screen.getByText('Reset all') as HTMLButtonElement;
+		const confirm = vi.fn(() => false);
+
+		window.confirm = confirm;
+
+		expect(picker.selectedOptions[0]?.textContent).toBe('Default (Off)');
+		expect(picker.querySelector('option[value="default"]')?.textContent).toBe('Level (Warning)');
+		expect(reset.disabled).toBe(false);
+
+		fireEvent.click(reset);
+		expect(confirm).toHaveBeenCalledWith('Put the 1 changed setting back to the default?');
+
+		await screen.findByTitle('Fill in the form from an existing .editorconfig');
+
+		const file = new File(['[*.cs]'], 'replacement');
+		fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+		await flush();
+
+		expect(confirm).toHaveBeenCalledWith('Replace the 1 changed setting with the ones in replacement?');
+		expect(store.get().config).toBe(initial.config);
+
+		fireEvent.change(picker, { target: { value: 'default' } });
+		await flush();
+
+		expect(reset.disabled).toBe(true);
+		expect(store.get().config.imported?.ZA0003).toBeUndefined();
+	});
+
 	it('offers the formatter picker, the import and the choices about the file, which the other pages leave out', () => {
 		renderPage();
 
@@ -642,8 +764,7 @@ describe('the page of Markup', () => {
 		fireEvent.change(rowOf('ZA2002').querySelector('select')!, { target: { value: 'warning' } });
 
 		expect(store.get().config.rules).toEqual({ ZA2002: 'warning' });
-		expect(document.body.textContent).toContain('1 change');
-		expect(document.body.textContent).not.toMatch(/Moderate|Strong|Minimal/);
+		expect(screen.getByText('1 change')).toBeTruthy();
 	});
 
 	it('writes the lines of the rules that are on into the file it shows', () => {
@@ -673,30 +794,78 @@ describe('the page of Markup', () => {
 	});
 });
 
+describe.each([rust, lua])('the $id configurator', (language) => {
+	it('selects links only within the language, then updates its table from both tabs', async () => {
+		const { catalog } = await highlightCatalog(catalogReaders[language.id].read(repositoryRoot), language.id);
+
+		const store = renderPage(openingState(catalog, '#sel=separate-receiver-groups', language), language, catalog);
+		const output = screen.getByRole('region', { name: `Generated [${language.id}] table` });
+
+		expect(output.textContent).toBe(`[${language.id}]\n`);
+		expect(screen.queryByRole('radiogroup', { name: 'Severity' })).toBeNull();
+
+		const links = document.querySelectorAll<HTMLAnchorElement>('#preview a[data-select]');
+		const counterpart = [...links].find((link) => link.href.includes('/docs/js/rules/separate-receiver-groups.md'))!;
+		const local = [...links].find((link) => link.href.includes(`/docs/${language.id}/rules/keep-receiver-groups-together.md`))!;
+
+		expect(counterpart.target).toBe('_blank');
+		let opensOnGitHub = false;
+
+		document.addEventListener(
+			'click',
+
+			(event) => {
+				opensOnGitHub = !event.defaultPrevented;
+				event.preventDefault();
+			},
+
+			{ once: true },
+		);
+
+		fireEvent.click(counterpart);
+
+		expect(opensOnGitHub).toBe(true);
+		expect(fireEvent.click(local)).toBe(false);
+		expect(store.get().selection?.id).toBe('keep-receiver-groups-together');
+
+		fireEvent.change(screen.getByLabelText('Severity of keep-receiver-groups-together'), { target: { value: 'error' } });
+		fireEvent.click(screen.getByRole('tab', { name: /^Options/ }));
+		const roots = screen.getByLabelText('Value of receiver-roots');
+
+		fireEvent.input(roots, { target: { value: 'db' } });
+		fireEvent.input(roots, { target: { value: 'db,*' } });
+
+		expect(roots.getAttribute('aria-invalid')).toBe('true');
+		expect(output.textContent).toBe(`[${language.id}]\nenable = ["keep-receiver-groups-together"]\nreceiver-roots = ["db"]\n`);
+	});
+});
+
 describe('the language switch', () => {
 	const base = import.meta.env.BASE_URL;
 
 	it('links the pages and carries the picked level in the hash, and marks the page it is on', () => {
-		renderPage({ config: { ...emptyConfig(javascript.defaultSeverity), level: 'strong' }, selection: null }, javascript);
+		renderPage({ config: { ...emptyConfig(javascript.defaultSeverity), level: 'stanza' }, selection: null }, javascript);
 
 		const links = within(screen.getByRole('navigation', { name: 'Language' })).getAllByRole('link');
 
-		expect(links.map((link) => link.textContent)).toEqual(['C#', 'Markup', 'JS/TS', 'Python']);
+		expect(links.map((link) => link.textContent)).toEqual(['C#', 'Markup', 'JS/TS', 'Python', 'Rust', 'Lua']);
 
 		expect(links.map((link) => link.getAttribute('href'))).toEqual([
-			`${base}#level=strong`,
-			`${base}markup/#level=strong`,
-			`${base}js/#level=strong`,
-			`${base}py/#level=strong`,
+			`${base}#level=stanza`,
+			`${base}markup/#level=stanza`,
+			`${base}js/#level=stanza`,
+			`${base}py/#level=stanza`,
+			`${base}rust/#level=stanza`,
+			`${base}lua/#level=stanza`,
 		]);
 
-		expect(links.map((link) => link.getAttribute('aria-current'))).toEqual([null, null, 'page', null]);
+		expect(links.map((link) => link.getAttribute('aria-current'))).toEqual([null, null, 'page', null, null, null]);
 	});
 
 	it('keeps the whole address in the link to the page it is on, and only the level in the others', () => {
 		renderPage(
 			{
-				config: { ...emptyConfig(), level: 'strong', rules: { ZA0001: 'warning' }, options: { stanza_max_line_length: '120' } },
+				config: { ...emptyConfig(), level: 'stanza', rules: { ZA0001: 'warning' }, options: { stanza_max_line_length: '120' } },
 				selection: { kind: 'rule', id: 'ZA0002' },
 			},
 
@@ -708,10 +877,12 @@ describe('the language switch', () => {
 			.map((link) => link.getAttribute('href'));
 
 		expect(hrefs).toEqual([
-			`${base}#ZA0001=w&stanza_max_line_length=120&level=strong&sel=ZA0002`,
-			`${base}markup/#level=strong`,
-			`${base}js/#level=strong`,
-			`${base}py/#level=strong`,
+			`${base}#ZA0001=w&stanza_max_line_length=120&level=stanza&sel=ZA0002`,
+			`${base}markup/#level=stanza`,
+			`${base}js/#level=stanza`,
+			`${base}py/#level=stanza`,
+			`${base}rust/#level=stanza`,
+			`${base}lua/#level=stanza`,
 		]);
 	});
 
@@ -727,7 +898,7 @@ describe('the language switch', () => {
 });
 
 describe('the header', () => {
-	it.each([csharp, markup, javascript, python])('shows the logo of the $id page', (language) => {
+	it.each([csharp, markup, javascript, python, rust, lua])('shows the logo of the $id page', (language) => {
 		renderPage({}, language);
 		expect(document.querySelector('header img')?.getAttribute('src')).toBe(logos[language.id]);
 	});

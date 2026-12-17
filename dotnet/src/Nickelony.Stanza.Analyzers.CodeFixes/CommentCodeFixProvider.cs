@@ -7,7 +7,8 @@ using Nickelony.Stanza.Analyzers.Comments;
 
 namespace Nickelony.Stanza.Analyzers.CodeFixes;
 
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(CommentCodeFixProvider)), Shared]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(CommentCodeFixProvider))]
+[Shared]
 internal sealed class CommentCodeFixProvider : StanzaCodeFixProvider
 {
 	private const string MarkerSpace = "Separate the comment marker from its text";

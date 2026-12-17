@@ -55,3 +55,7 @@ The example runs with [`ZA3017`](ZA3017-separate-member-groups.md) enabled, whic
 ## JS counterpart
 
 [`keep-member-runs-together`](../../js/rules/keep-member-runs-together.md).
+
+## Rust counterpart
+
+[`keep-member-runs-together`](../../rust/rules/keep-member-runs-together.md).

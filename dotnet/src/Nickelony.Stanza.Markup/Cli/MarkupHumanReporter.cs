@@ -1,6 +1,5 @@
-using System.Collections.Immutable;
+using System.Collections.Generic;
 using System.IO;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Shared;
 
@@ -18,8 +17,8 @@ internal sealed class MarkupHumanReporter(TextWriter output, TextWriter error) :
 		Error.WriteLine($"{level}: {MarkupLocation.Format(displayPath, line, column)}: {ToolHost.ToReportLine(message)}");
 	}
 
-	public override void ReportChanged(string displayPath, ImmutableArray<MarkupEdit> edits, bool write) =>
-		Output.WriteLine(write ? $"formatted {displayPath}" : $"needs formatting: {displayPath}");
+	public override void ReportChanged(MarkupFileResult result, IReadOnlyDictionary<string, string> values, bool write) =>
+		Output.WriteLine(write ? $"formatted {result.DisplayPath}" : $"needs formatting: {result.DisplayPath}");
 
 	public override void ReportNotice(MarkupNotice notice)
 	{

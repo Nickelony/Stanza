@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -9,7 +10,7 @@ using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Guards;
 
-/// <summary>Guards that the editor settings, CSharpier and the pinned rules agree.</summary>
+/// <summary>Guards that the editor settings, CSharpier and the preset agree.</summary>
 [TestClass]
 [TestCategory("Repository")]
 public sealed partial class FormatterSettingsGuardTests
@@ -35,133 +36,114 @@ public sealed partial class FormatterSettingsGuardTests
 	)]
 	private static partial Regex EditorConfigSetting();
 
-	// Which half of a pair of rules the repository runs is its own style, so StanzaRules cannot say it and the list stays by hand.
-	// The pair test below pins what the registry can: the repository runs exactly one half of each pair.
-	// A rule whose shape the tree does not write, such as ZA0502, is listed too.
-	// So is a rule that reports so many sites that the tree is not rewritten for it, such as ZA1001.
-	private static readonly string[] s_disabled =
-	[
-		"ZA1001",
-
-		// The receiver rules judge only the receivers stanza_receiver_roots names, and the tree names none.
-		"ZA0010",
-		"ZA0064",
-
-		// The tree writes a guard tight against the statements around it, which ZA0012 sets apart.
-		"ZA0012",
-
-		// The tree sets apart, at many sites each, neighboring guards for ZA0057, a guard and its binding
-		// for ZA0058, a lone binding and its jump for ZA0059, a binding and its narrowing assertion for ZA0060,
-		// a binding and the binding that reads it for ZA0061, an initialization and its first call for ZA0062
-		// and a seed and its loop for ZA0063.
-		"ZA0057",
-		"ZA0058",
-		"ZA0059",
-		"ZA0060",
-		"ZA0061",
-		"ZA0062",
-		"ZA0063",
-		"ZA0101",
-		"ZA0112",
-		"ZA0122",
-		"ZA0132",
-		"ZA0142",
-		"ZA0152",
-		"ZA0162",
-		"ZA0172",
-		"ZA0201",
-		"ZA0303",
-		"ZA0307",
-		"ZA0502",
-		"ZA0652",
-		"ZA0199",
-		"ZA2002",
-		"ZA2009",
-		"ZA0907",
-	];
-
 	[TestMethod]
 	public void TheRepositoryRunsOneHalfOfEachPairOfRules()
 	{
+		ImmutableDictionary<string, ReportDiagnostic> settings = ReadSettings("src");
+
 		foreach (
 			RulePair pair in StanzaRules.All.Select(rule => rule.Pair).OfType<RulePair>().Distinct()
 		)
 		{
-			Assert.HasCount(
-				1,
-				new[] { pair.First.Id, pair.Second.Id }.Where(s_disabled.Contains),
+			Assert.AreNotEqual(
+				settings[pair.First.Id],
+				settings[pair.Second.Id],
 				$"The repository runs both or neither of {pair.First.Id} and {pair.Second.Id}."
 			);
 		}
 	}
 
 	[TestMethod]
-	public void TheEditorConfigPinsExactlyTheRulesTheRepositoryRuns()
+	public void OnlyExceptionsOverrideThePreset()
 	{
-		// A raw string in a test is the input the test reads, so the markup-literal rules stay off there,
-		// and a test sets its arrange, act and assert steps apart, which the loose-run and kept-run statement rules would close.
-		string[] offInTests =
-		[
-			"ZA0052",
-			"ZA0055",
-			"ZA2001",
-			"ZA2003",
-			"ZA2006",
-			"ZA2007",
-			"ZA2004",
-			"ZA2005",
-			"ZA2008",
-			"ZA2009",
-			"ZA2010",
-		];
+		ImmutableDictionary<string, ReportDiagnostic> settings = ReadSettings("src");
+		PresetFiles.LevelTable table = PresetFiles.ReadTable();
+		string[] enabled = table.ReadEnabled("stanza");
 
-		Dictionary<string, string> expected = new(StringComparer.Ordinal);
+		ImmutableDictionary<string, ReportDiagnostic> local = ReadOptions(
+			"src",
+			RepositoryPaths.Below(".editorconfig")
+		);
 
-		foreach ((_, DiagnosticDescriptor descriptor) in TestRuleSets.Declared)
-			expected[$"[*.cs] {descriptor.Id}"] = "warning";
-
-		foreach (string id in s_disabled)
-			expected[$"[*.cs] {id}"] = "none";
-
-		foreach (string id in offInTests)
-			expected[$"[dotnet/tests/**/*.cs] {id}"] = "none";
-
-		Dictionary<string, string> pinned = new(StringComparer.Ordinal);
-		string section = string.Empty;
-
-		foreach (string line in File.ReadAllLines(RepositoryPaths.Below(".editorconfig")))
+		foreach (PresetFiles.LevelRow row in table.Rows)
 		{
-			string text = line.Trim();
+			ReportDiagnostic level = enabled.Contains(row.Id)
+				? ReportDiagnostic.Warn
+				: ReportDiagnostic.Suppress;
 
-			if (text.StartsWith('['))
-			{
-				section = text;
-				continue;
-			}
-
-			int separator = text.IndexOf('=');
-
-			if (separator < 0)
-				continue;
-
-			string key = text[..separator].Trim();
-
-			if (
-				!key.StartsWith("dotnet_diagnostic.ZA", StringComparison.Ordinal)
-				|| !key.EndsWith(".severity", StringComparison.Ordinal)
-			)
-			{
-				continue;
-			}
-
-			string id = key["dotnet_diagnostic.".Length..^".severity".Length];
-			pinned[$"{section} {id}"] = text[(separator + 1)..].Trim();
+			if (local.ContainsKey(row.Id))
+				Assert.AreNotEqual(level, settings[row.Id], $"{row.Id} repeats the preset.");
+			else
+				Assert.AreEqual(level, settings[row.Id], row.Id);
 		}
 
-		Assert.AreEqual(
-			Render(pinned),
-			Render(expected),
-			"The repository does not pin exactly the rules it runs."
+		foreach (string id in TestRuleSets.ConfigurationChecks)
+			Assert.AreEqual(ReportDiagnostic.Warn, settings[id], id);
+	}
+
+	[TestMethod]
+	public void TestFixturesKeepTheirMarkupAndTheGapsBetweenSteps()
+	{
+		ImmutableDictionary<string, ReportDiagnostic> source = ReadSettings("src");
+		ImmutableDictionary<string, ReportDiagnostic> tests = ReadSettings("tests");
+
+		foreach ((_, DiagnosticDescriptor descriptor) in TestRuleSets.Listed)
+		{
+			string id = descriptor.Id;
+
+			bool fixture =
+				TestRuleSets.MarkupRules.Contains(id)
+				|| id == DiagnosticDescriptors.GatherRunOfLooseStatements.Id
+				|| id == DiagnosticDescriptors.KeepRunOfStatementsTogether.Id;
+
+			Assert.AreEqual(fixture ? ReportDiagnostic.Suppress : source[id], tests[id], id);
+		}
+	}
+
+	// Global options supply the defaults. Roslyn returns the matching sections for a source path separately.
+	private static ImmutableDictionary<string, ReportDiagnostic> ReadSettings(string directory)
+	{
+		ImmutableDictionary<string, ReportDiagnostic> rules = ReadOptions(
+			directory,
+			PresetFiles.ToPath("stanza.warning"),
+			RepositoryPaths.Below(".editorconfig")
+		);
+
+		Assert.AreSequenceEqual(
+			TestRuleSets.Listed.Select(rule => rule.Descriptor.Id).Order(StringComparer.Ordinal),
+
+			rules
+				.Keys.Where(id => id.StartsWith("ZA", StringComparison.OrdinalIgnoreCase))
+				.Select(id => id.ToUpperInvariant())
+				.Order(StringComparer.Ordinal)
+		);
+
+		foreach ((_, DiagnosticDescriptor descriptor) in TestRuleSets.Listed)
+		{
+			Assert.IsTrue(
+				rules[descriptor.Id] is ReportDiagnostic.Warn or ReportDiagnostic.Suppress,
+				descriptor.Id
+			);
+		}
+
+		return rules;
+	}
+
+	private static ImmutableDictionary<string, ReportDiagnostic> ReadOptions(
+		string directory,
+		params string[] files
+	)
+	{
+		var set = AnalyzerConfigSet.Create(
+			files
+				.Select(file => AnalyzerConfig.Parse(File.ReadAllText(file), file))
+				.ToImmutableArray()
+		);
+
+		string path = RepositoryPaths.Below("dotnet", directory, "Project", "Source.cs");
+
+		return set.GlobalConfigOptions.TreeOptions.SetItems(
+			set.GetOptionsForSourcePath(path).TreeOptions
 		);
 	}
 
@@ -285,16 +267,5 @@ public sealed partial class FormatterSettingsGuardTests
 
 		foreach (Match match in CSharpierOverride().Matches(config, overrides))
 			yield return match.Value;
-	}
-
-	private static string Render(Dictionary<string, string> values)
-	{
-		return string.Join(
-			",",
-
-			values
-				.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-				.Select(pair => $"{pair.Key}={pair.Value}")
-		);
 	}
 }

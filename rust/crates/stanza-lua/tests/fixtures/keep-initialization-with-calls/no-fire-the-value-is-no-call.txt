@@ -1,0 +1,6 @@
+=== before ===
+local function start()
+  local server = {}
+
+  server:listen(8080)
+end

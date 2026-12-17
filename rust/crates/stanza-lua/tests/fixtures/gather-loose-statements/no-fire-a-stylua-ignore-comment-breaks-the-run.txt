@@ -1,0 +1,11 @@
+=== before ===
+local function f()
+  a()
+
+  -- stylua: ignore
+  b( )
+
+  c()
+
+  d()
+end

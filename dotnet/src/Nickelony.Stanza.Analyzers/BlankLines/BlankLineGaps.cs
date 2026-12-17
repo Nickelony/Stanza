@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -7,6 +8,8 @@ namespace Nickelony.Stanza.Analyzers.BlankLines;
 /// <summary>Measures the gap between two units and creates the changes that add or remove its blank lines.</summary>
 internal static class BlankLineGaps
 {
+	private static readonly ImmutableHashSet<SyntaxKind> s_delimitedListKinds = [.. StanzaKinds.DelimitedListKinds];
+
 	public static bool HasBlankLineBetween(SyntaxNodeOrToken previous, SyntaxNodeOrToken next) =>
 		HasBlankLineBetween(previous, leadingUnit: StanzaSyntax.GetLeadingUnit(next), gapStartLineIndex: StanzaSyntax.GetEndLineIndex(previous));
 
@@ -53,9 +56,10 @@ internal static class BlankLineGaps
 
 	/// <summary>Whether a comment belongs to the unit: the one directly above it, or a documentation comment.</summary>
 	/// <remarks>
-	/// A documentation comment belongs to its unit across any blank lines, as <c>GetLeadingUnit</c> reads it.
+	/// A documentation comment reaches its declaration across blank lines, as <c>GetLeadingUnit</c> reads it.
 	/// </remarks>
-	public static bool HasCommentAttached(SyntaxNode unit) => HasCommentAbove(unit, documentationReachesAcrossBlankLines: true);
+	public static bool HasCommentAttached(SyntaxNode unit) =>
+		HasCommentAbove(unit, documentationReachesAcrossBlankLines: StanzaSyntax.IsDocumentable(unit));
 
 	private static bool HasCommentAbove(SyntaxNode unit, bool documentationReachesAcrossBlankLines)
 	{
@@ -83,7 +87,7 @@ internal static class BlankLineGaps
 
 	/// <summary>Whether the gap above a single-line unit lacks the blank line its comment asks for.</summary>
 	/// <remarks>
-	/// The commented sibling rule reports this gap, and the rules that write the same blank line defer to it.
+	/// <see cref="GetCommentRule"/> names the rule that reports it.
 	/// </remarks>
 	public static bool IsMissingBlankLineAboveComment(SyntaxNode previous, SyntaxNode next)
 	{
@@ -92,12 +96,26 @@ internal static class BlankLineGaps
 			&& StanzaSyntax.GetLeadingUnit(next).StartLineIndex - SiblingGaps.GetGapStartLineIndex(previous, next) == 1;
 	}
 
-	/// <summary>Whether ZA0016 keeps a blank line above a single-line unit, written or not.</summary>
+	/// <summary>Whether the comment rule keeps a blank line above a single-line unit, written or not.</summary>
 	/// <remarks>
-	/// It ends a grouping run and tight list rules keep it under <c>all</c>; ZA0016 reports only a comment above.
+	/// It ends a grouping run; the comment rule reports only a comment directly above.
 	/// </remarks>
 	public static bool IsKeptBlankAboveComment(SyntaxNode previous, SyntaxNode next) =>
 		HasCommentAttached(next) && IsSingleLineGapWithoutDirective(previous, next);
+
+	/// <summary>Gets the rule that owns the gap above a comment run: ZA0015 for documentation, else ZA0016.</summary>
+	/// <remarks>
+	/// <c>GetLeadingUnit</c> reads a documentation comment above no declaration as a plain one.
+	/// </remarks>
+	public static DiagnosticDescriptor GetCommentRule(SyntaxNode next)
+	{
+		return StanzaSyntax.GetLeadingUnit(next).HasDocumentationComment
+			? DiagnosticDescriptors.SeparateDocumentedSibling
+			: DiagnosticDescriptors.SeparateCommentedSibling;
+	}
+
+	/// <summary>Whether the container is a delimited list.</summary>
+	public static bool IsDelimitedList(SyntaxNode? container) => container is not null && s_delimitedListKinds.Contains(container.Kind());
 
 	private static bool IsSingleLineGapWithoutDirective(SyntaxNode previous, SyntaxNode next) =>
 		!HasDirectiveBefore(next) && !StanzaSyntax.IsMultiLine(previous) && !StanzaSyntax.IsMultiLine(next);

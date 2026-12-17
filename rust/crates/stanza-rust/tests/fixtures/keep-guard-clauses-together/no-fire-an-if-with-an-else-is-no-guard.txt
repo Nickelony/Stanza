@@ -1,0 +1,13 @@
+=== before ===
+fn ship(order: &Order) {
+    load();
+    if order.closed {
+        return;
+    }
+
+    if order.lines.is_empty() {
+        return;
+    } else {
+        mark(order);
+    }
+}

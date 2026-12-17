@@ -42,8 +42,8 @@ except OSError:
 - A [tool directive](../../../py/docs/Quirks.md#comments) in the gap, such as `# noqa` or `# fmt: off`, keeps the gap as written,
   and so does a region between `# fmt: off` and `# fmt: on`. An ordinary comment follows the rule above.
 - A comment indented less than the body leaves the gap as written, because the owner of the comment is unclear.
-- The blank line above a function or class docstring goes too, as pydocstyle `D201` asks. The blank line below it stays;
-  no rule asks for it and `D202` forbids it.
+- The blank line above a function or class docstring goes too, as pydocstyle `D201` asks.
+  The blank line below a function docstring is the gap of [`ZA3905`](ZA3905-keep-docstring-with-body.md) and [`ZA3801`](ZA3801-separate-docstring-from-body.md).
 - A body on the line of its header, as in `if ready: start()`, has no gap.
 - A function or class that opens a block of another kind, such as an `if` or a `try`, keeps the blank line,
   because the formatters write it there. A `def` or `class` header leaves its first nested definition free,
@@ -60,3 +60,11 @@ except OSError:
 ## JS counterpart
 
 None. JS Stanza leaves the padding beside braces to Prettier.
+
+## Rust counterpart
+
+[`remove-block-padding`](../../rust/rules/remove-block-padding.md).
+
+## Lua counterpart
+
+[`remove-block-padding`](../../lua/rules/remove-block-padding.md).

@@ -1,0 +1,31 @@
+=== before ===
+for _, item in ipairs(items) do
+  if item.skip then goto continue end
+  use(item)
+  ::continue::
+end
+while true do
+  if done() then break end
+  step()
+end
+for _, item in ipairs(items) do
+  if item.skip then continue end
+  use(item)
+end
+=== after ===
+for _, item in ipairs(items) do
+  if item.skip then goto continue end
+
+  use(item)
+  ::continue::
+end
+while true do
+  if done() then break end
+
+  step()
+end
+for _, item in ipairs(items) do
+  if item.skip then continue end
+
+  use(item)
+end

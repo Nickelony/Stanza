@@ -7,13 +7,13 @@ from typing import Literal, get_args
 
 from nickelony_stanza.analysis.calls import CallCheck
 from nickelony_stanza.analysis.classify import Family
-from nickelony_stanza.analysis.model import Restriction
+from nickelony_stanza.analysis.model import ElementKind, Restriction
 from nickelony_stanza.analysis.session import Claim, Role
 
-Level = Literal["none", "minimal", "moderate", "strong"]
+Level = Literal["none", "minimal", "recommended", "stanza"]
 
 # The level of a rule is the first level that enables it, or "opt-in" for a rule that no level enables.
-RuleLevel = Literal["minimal", "moderate", "strong", "opt-in"]
+RuleLevel = Literal["minimal", "recommended", "stanza", "opt-in"]
 
 # The levels from the level that enables nothing to the level that enables the most.
 LEVELS: tuple[Level, ...] = get_args(Level)
@@ -53,3 +53,10 @@ class Rule:
 
     # The names a call rule writes into a call; a call rule claims no gap, so its `claim` is None.
     check: CallCheck | None = None
+
+    # The kind of list an element rule judges; an element rule claims no gap of a body, so its `claim` is None.
+    element_kind: ElementKind | None = None
+
+    # True for a separating rule whose blank line Black and `ruff format`, or isort and Ruff `I001`, remove,
+    # which `last-word = "formatter"` turns off and replaces with its opposite, if it has one.
+    formatter_undoes: bool = False

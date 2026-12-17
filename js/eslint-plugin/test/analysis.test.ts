@@ -12,7 +12,7 @@ import { createConfig, fix, fixWithPreset, lines, lintWithPreset, readPresetRule
 describe('one owner per gap', () => {
 	it('reports a gap that several rules ask for once, under the first rule in the owner order', () => {
 		const code = lines('const a = 1;', 'const b = 2;', 'if (a) {', '  run();', '}');
-		const messages = lintWithPreset(code, 'strong');
+		const messages = lintWithPreset(code, 'stanza');
 
 		assert.deepEqual(
 			messages.map((message) => message.ruleId),
@@ -22,7 +22,7 @@ describe('one owner per gap', () => {
 
 	it('hands the gap to the next rule that asks for it when the first one is off', () => {
 		const code = lines('const a = 1;', 'const b = 2;', 'if (a) {', '  run();', '}');
-		const { 'separate-multi-line-constructs': _, ...rules } = readPresetRules('strong');
+		const { 'separate-multi-line-constructs': _, ...rules } = readPresetRules('stanza');
 		const messages = new Linter().verify(code, createConfig(rules), { filename: 'file.ts' });
 
 		assert.deepEqual(
@@ -38,8 +38,8 @@ describe('one owner per gap', () => {
 
 	it('writes the same text with the rules in any order', () => {
 		const code = lines('const a = 1;', 'const b = 2;', 'run(a);', 'run(b);', 'if (a) {', '  run();', '}', 'return b;');
-		const rules = Object.entries(readPresetRules('strong'));
-		const expected = fixWithPreset(code, 'strong');
+		const rules = Object.entries(readPresetRules('stanza'));
+		const expected = fixWithPreset(code, 'stanza');
 
 		assert.equal(fix(code, Object.fromEntries([...rules].reverse())), expected);
 		assert.equal(fix(code, Object.fromEntries([...rules.slice(3), ...rules.slice(0, 3)])), expected);
@@ -58,11 +58,11 @@ describe('a container of two single-line units', () => {
 
 	for (const [name, code] of Object.entries(cases)) {
 		it(`asks for nothing between ${name}`, () => {
-			assert.deepEqual(lintWithPreset(code, 'strong'), []);
+			assert.deepEqual(lintWithPreset(code, 'stanza'), []);
 		});
 
 		it(`asks for nothing between ${name} while keep-two-units-together is off`, () => {
-			const { 'keep-two-units-together': pair, ...rules } = readPresetRules('strong');
+			const { 'keep-two-units-together': pair, ...rules } = readPresetRules('stanza');
 
 			assert.ok(pair);
 			assert.equal(fix(code, rules), code);
@@ -98,12 +98,12 @@ describe('a container of two single-line units', () => {
 
 	it('removes the blank line that stands there, and keeps it once a comment or a long unit stands there', () => {
 		assert.equal(
-			fixWithPreset(lines('function f(a) {', '  if (!a) return;', '', '  run(a);', '}'), 'strong'),
+			fixWithPreset(lines('function f(a) {', '  if (!a) return;', '', '  run(a);', '}'), 'stanza'),
 			lines('function f(a) {', '  if (!a) return;', '  run(a);', '}'),
 		);
 
 		assert.equal(
-			fixWithPreset(lines('function f(a) {', '  if (!a) return;', '', '  // go', '  run(a);', '}'), 'strong'),
+			fixWithPreset(lines('function f(a) {', '  if (!a) return;', '', '  // go', '  run(a);', '}'), 'stanza'),
 			lines('function f(a) {', '  if (!a) return;', '', '  // go', '  run(a);', '}'),
 		);
 	});
@@ -192,22 +192,22 @@ describe('the quirks', () => {
 
 	for (const [name, code] of Object.entries(samples)) {
 		it(`keeps the syntax tree and settles on ${name}`, () => {
-			const fixed = fixWithPreset(code, 'strong');
+			const fixed = fixWithPreset(code, 'stanza');
 
 			assert.equal(readShape(fixed), readShape(code));
-			assert.equal(fixWithPreset(fixed, 'strong'), fixed);
-			assert.deepEqual(lintWithPreset(fixed, 'strong'), []);
+			assert.equal(fixWithPreset(fixed, 'stanza'), fixed);
+			assert.deepEqual(lintWithPreset(fixed, 'stanza'), []);
 		});
 	}
 
 	it('leaves the lines of a template literal as they are', () => {
 		const code = lines('const a = `x', '', '', 'y`;', 'run(a);', 'run(a);');
-		assert.equal(fixWithPreset(code, 'strong'), lines('const a = `x', '', '', 'y`;', '', 'run(a);', 'run(a);'));
+		assert.equal(fixWithPreset(code, 'stanza'), lines('const a = `x', '', '', 'y`;', '', 'run(a);', 'run(a);'));
 	});
 
 	it('moves the blank line above the comment that leads a node, and past a trailing comment', () => {
 		assert.equal(
-			fixWithPreset(lines('run(); // note', '// @ts-expect-error', 'if (a) {', '  run();', '}'), 'moderate'),
+			fixWithPreset(lines('run(); // note', '// @ts-expect-error', 'if (a) {', '  run();', '}'), 'stanza'),
 			lines('run(); // note', '', '// @ts-expect-error', 'if (a) {', '  run();', '}'),
 		);
 	});
@@ -225,12 +225,12 @@ describe('the quirks', () => {
 			'}',
 		);
 
-		assert.equal(fixWithPreset(code, 'strong'), code);
+		assert.equal(fixWithPreset(code, 'stanza'), code);
 	});
 
 	it('keeps an empty case with the case it falls through to', () => {
 		const code = lines('switch (x) {', '  case 1:', '  case 2: {', '    run();', '    break;', '  }', '}');
-		assert.equal(fixWithPreset(code, 'strong'), code);
+		assert.equal(fixWithPreset(code, 'stanza'), code);
 	});
 });
 

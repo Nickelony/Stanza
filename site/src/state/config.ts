@@ -1,3 +1,4 @@
+import { isElementName } from './element-name.ts';
 import {
 	addsPresetFile,
 	defaultFormatter,
@@ -33,6 +34,12 @@ export interface Config {
 	/** Write the section that `stanza-markup` reads. */
 	markupSection: boolean;
 
+	/** The extensions an imported section covers, absent for the full set of profiles. */
+	markupExtensions?: string[];
+
+	/** An imported rule takes its severity from the row or the level. A literal keeps a reset or a default that can override a parent file. */
+	imported?: Record<string, { section: Context | 'both'; value?: string }>;
+
 	/** Write the `stylelint.config.mjs` of the JS page, which turns off the core rules of Stylelint that the form turns off. */
 	stylelintConfig: boolean;
 }
@@ -55,7 +62,7 @@ export function emptyConfig(severity: PackageSeverity = defaultPackageSeverity, 
 
 /** What the visitor set for the rule, or `default` for a rule left to the level. */
 export function settingOf(config: Config, rule: { id: string }): RuleSetting {
-	return config.rules[rule.id] ?? 'default';
+	return config.rules[rule.id] ?? (config.imported?.[rule.id]?.value === 'none' ? 'none' : 'default');
 }
 
 /**
@@ -63,7 +70,12 @@ export function settingOf(config: Config, rule: { id: string }): RuleSetting {
  * A rule the configuration sets stays in view, so the visitor can see what the page writes and change it.
  */
 export function hiddenByCSharpier<S>(rule: Rule<S>, config: Config): boolean {
-	return config.formatter === 'csharpier' && rule.csharp?.undoneByCSharpier === true && settingOf(config, rule) === 'default';
+	return (
+		config.formatter === 'csharpier' &&
+		rule.csharp?.undoneByCSharpier === true &&
+		settingOf(config, rule) === 'default' &&
+		!resetsAnalyzer(config, rule.id)
+	);
 }
 
 export type EffectiveState = Severity | 'off';
@@ -106,18 +118,21 @@ function sameIn(a: EffectiveState, b: EffectiveState, context: Context): boolean
  * A markup rule that `stanza-markup` applies by default is off in the same way while the form leaves it alone,
  * so the file holds the half the visitor chose and not both.
  */
-export function replacedBy<S>(rule: Rule<S>, config: Config): string | null {
-	const named = rule.opposite === undefined ? undefined : config.rules[rule.opposite];
+export function replacedBy<S>(rule: Rule<S>, config: Config, context: Context = 'analyzer'): string | null {
+	// The analyzer has no implicit markup rules. Only the markup section can replace a default in stanza-markup.
+	const named = rule.opposite && (context === 'analyzer' || inSection(config, rule.opposite, context)) ? config.rules[rule.opposite] : undefined;
 
 	if (named === undefined || !isReporting(named)) {
 		return null;
 	}
 
 	if (rule.csharp === undefined) {
-		return enabledAt(rule, config.level, config.formatter) ? rule.opposite! : null;
+		return enabledAt(rule, config.level, config.formatter, config.options['last-word']) ? rule.opposite! : null;
 	}
 
-	return rule.level === 'no-level' && rule.csharp.markupOnByDefault && config.rules[rule.id] === undefined ? rule.opposite! : null;
+	const set = inSection(config, rule.id, context) && config.rules[rule.id] !== undefined;
+
+	return rule.level === 'no-level' && rule.csharp.markupOnByDefault && !set ? rule.opposite! : null;
 }
 
 /**
@@ -125,7 +140,7 @@ export function replacedBy<S>(rule: Rule<S>, config: Config): string | null {
  * A configuration check is outside the levels, so it keeps its own tier whatever severity is picked.
  */
 function packageState<S>(rule: Rule<S>, config: Config): EffectiveState {
-	if (!enabledAt(rule, config.level, config.formatter) || replacedBy(rule, config) !== null) {
+	if (!enabledAt(rule, config.level, config.formatter, config.options['last-word']) || replacedBy(rule, config) !== null) {
 		return 'off';
 	}
 
@@ -140,7 +155,7 @@ function packageState<S>(rule: Rule<S>, config: Config): EffectiveState {
  * That default is off once the form enables the other half of the rule's pair.
  */
 export function levelState<S>(rule: Rule<S>, config: Config, context: Context = 'analyzer'): EffectiveState {
-	if (enabledAt(rule, config.level, config.formatter)) {
+	if (enabledAt(rule, config.level, config.formatter, config.options['last-word'])) {
 		return packageState(rule, config);
 	}
 
@@ -148,12 +163,66 @@ export function levelState<S>(rule: Rule<S>, config: Config, context: Context = 
 		return 'off';
 	}
 
-	return replacedBy(rule, config) === null ? toolDefault(rule) : 'off';
+	return replacedBy(rule, config, context) === null ? toolDefault(rule) : 'off';
+}
+
+function inSection(config: Config, id: string, context: Context): boolean {
+	const section = config.imported?.[id]?.section;
+	return section === undefined || section === 'both' || section === context;
+}
+
+export function markupEnabled(config: Config): boolean {
+	return config.markupSection && (!inSection(config, 'stanza_markup_enabled', 'markup') || config.options.stanza_markup_enabled !== 'false');
+}
+
+/** Retain a literal only where neither the row nor the picked level supplies it. */
+export function applyImportedRule<S>(
+	config: Config,
+	rule: Rule<S>,
+	section: Context | 'both',
+	value: RuleSetting,
+	source: 'explicit' | 'literal' | 'infer',
+): void {
+	if (value === 'default') {
+		delete config.rules[rule.id];
+	} else {
+		config.rules[rule.id] = value;
+
+		// A pair choice or an explicit row in a link stays explicit even when the picker gives the same severity.
+		const matches = (context: Context) => sameIn(value, levelState(rule, config, context), context);
+
+		if (source !== 'explicit' && (section === 'both' ? contexts.every(matches) : matches(section))) {
+			delete config.rules[rule.id];
+		}
+	}
+
+	const followsLevel = source !== 'literal' && rule.level !== 'no-level' && value === packageState(rule, config);
+	(config.imported ??= {})[rule.id] = config.rules[rule.id] || followsLevel ? { section } : { section, value };
+}
+
+/** A tree reset selects the descriptor's shipped setting even when a global preset enables the rule. */
+export function resetsAnalyzer(config: Config, id: string): boolean {
+	return config.imported?.[id]?.value === 'default' && inSection(config, id, 'analyzer');
 }
 
 /** What a tool applies to the rule once the form's own setting, if any, is in. */
 export function ruleStateIn<S>(rule: Rule<S>, config: Config, context: Context): EffectiveState {
-	return config.rules[rule.id] ?? levelState(rule, config, context);
+	if (context === 'analyzer' && resetsAnalyzer(config, rule.id)) {
+		return rule.onByDefault ? rule.tier : 'off';
+	}
+
+	const literal = config.imported?.[rule.id]?.value;
+
+	if (!inSection(config, rule.id, context) || literal === 'default') {
+		if (context === 'analyzer') {
+			return packageState(rule, config);
+		}
+
+		return replacedBy(rule, config, context) === null ? toolDefault(rule) : 'off';
+	}
+
+	const setting = config.rules[rule.id] ?? (literal && severities.find((severity) => severity === literal));
+	return setting || levelState(rule, config, context);
 }
 
 /** The severity the analyzer reports at, `off` when the level leaves the rule off and nothing enables it, or `none` when a line disables it. */
@@ -168,20 +237,33 @@ export function isRuleChanged<S>(rule: Rule<S>, config: Config): boolean {
 
 /** Whether the tool needs this override or explicit pair choice. */
 export function isRuleChangedIn<S>(rule: Rule<S>, config: Config, context: Context): boolean {
+	if (!readsRule(rule, context) || !inSection(config, rule.id, context)) {
+		return false;
+	}
+
+	// A child file can reset or suppress a parent warning even when the level leaves the rule off.
+	if (context === 'analyzer' && config.imported?.[rule.id]) {
+		// Every setting already writes none for a rule the package ships on and the level leaves off.
+		const suppression = settingOf(config, rule) === 'none' && !(config.everySetting && rule.onByDefault);
+
+		if (resetsAnalyzer(config, rule.id) || suppression) {
+			return true;
+		}
+	}
+
 	return (
 		config.rules[rule.id] !== undefined &&
-		readsRule(rule, context) &&
 		(hasExplicitPairSetting(rule, config) || !sameIn(ruleStateIn(rule, config, context), levelState(rule, config, context), context))
 	);
 }
 
 /**
- * The severity the rule's line has in the section of a tool, or `null` when the section needs no line.
+ * The severity that differs from the tool's default, before accounting for imported lines.
  * Explicit pair choices retain both lines; otherwise the analyzer needs only differences from the package and enabled markup rules.
  * `stanza-markup` reads only the file, so its section holds whatever differs from the tool's own default, the rules of the level included.
  */
 export function ruleDeltaIn<S>(rule: Rule<S>, config: Config, context: Context): Severity | null {
-	if (!readsRule(rule, context)) {
+	if (!readsRule(rule, context) || !inSection(config, rule.id, context)) {
 		return null;
 	}
 
@@ -204,48 +286,151 @@ export function hasExplicitPairSetting(rule: { id: string; opposite?: string }, 
 	return rule.opposite !== undefined && config.rules[rule.id] !== undefined && config.rules[rule.opposite] !== undefined;
 }
 
-/** Whether a file enables the rule in the sense of the terms page: a line of the file, or the preset file, sets it to something but `none`. */
-export function isEnabledByFile<S>(rule: Rule<S>, config: Config): boolean {
-	if (!isReporting(effectiveState(rule, config))) {
-		return false;
+/** The assignment a section writes, excluding comments. A scoped line can override an inherited value even when it matches the default. */
+export function ruleAssignmentIn<S>(rule: Rule<S>, config: Config, context: Context): RuleSetting | null {
+	if (!readsRule(rule, context) || !inSection(config, rule.id, context)) {
+		return null;
 	}
 
-	return ruleDeltaIn(rule, config, 'analyzer') !== null || config.everySetting || addsPresetFile(config.level, config.severity);
+	const imported = config.imported?.[rule.id];
+	const state = ruleStateIn(rule, config, context);
+
+	if (imported?.value === 'default') {
+		return 'default';
+	}
+
+	if (imported && state !== 'off') {
+		return state;
+	}
+
+	// An imported markup choice replaces the tool default on its own. A new suppression would also override a parent file.
+	if (context === 'markup' && state === 'off' && rule.opposite && config.imported?.[rule.opposite]?.section === 'markup') {
+		return null;
+	}
+
+	// Without a markup section the analyzer line is the only record of disabling a rule the form starts with on.
+	if (!config.markupSection && rule.level === 'no-level' && rule.csharp?.markupOnByDefault && state === 'none') {
+		return 'none';
+	}
+
+	if (!config.everySetting) {
+		return ruleDeltaIn(rule, config, context);
+	}
+
+	const onByDefault = context === 'markup' ? rule.csharp?.markupOnByDefault : rule.onByDefault;
+	return state === 'off' ? (onByDefault ? 'none' : null) : state;
+}
+
+export function isEnabledByLine<S>(rule: Rule<S>, config: Config, context: Context): boolean {
+	const assignment = ruleAssignmentIn(rule, config, context);
+	return assignment !== null && assignment !== 'default' && isReporting(assignment);
+}
+
+/** Whether a tree line or a preset file enables the rule for the analyzer. */
+export function isEnabledByFile<S>(rule: Rule<S>, config: Config): boolean {
+	return (
+		!resetsAnalyzer(config, rule.id) &&
+		(isEnabledByLine(rule, config, 'analyzer') || (isReporting(effectiveState(rule, config)) && addsPresetFile(config.level, config.severity)))
+	);
 }
 
 /** The value of a list option that holds an explicit empty list, which differs from no value at all: the tool's own default list stays. */
 export const emptyList = '[]';
 
-/** Whether a list option writes an empty list as `[]`, which a page of JS or Python does; the C# readers have no such value, and `none` is theirs. */
+/** Whether a list option writes an empty list as `[]`, as JS and TOML do; the C# readers have no such value, and `none` is theirs. */
 export function takesEmptyList<S>(option: Option<S>): boolean {
 	return option.kind === 'list' && option.csharp === undefined;
+}
+
+/** A comma keeps a lone name from clearing the list or resetting the key in an .editorconfig. */
+export function csharpListValue(items: readonly string[]): string {
+	const value = items.join(', ');
+	return /^(?:none|unset)$/i.test(value) ? `${value},` : value;
+}
+
+/** The .NET checks read UTF-16 units, so a surrogate pair cannot be a letter in a root or word. */
+function listProblem(key: string, items: readonly string[]): string | null {
+	switch (key) {
+		case 'stanza_assertion_roots':
+		case 'stanza_guard_roots':
+		case 'stanza_receiver_roots':
+			return items.every(
+				(item) =>
+					(key === 'stanza_receiver_roots' && item === '*') ||
+					(!/[\uD800-\uDFFF]/.test(item) && /^[_\p{L}\p{Nl}][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}\p{Cf}]*$/u.test(item)),
+			)
+				? null
+				: 'Use single names separated by commas.';
+
+		case 'stanza_format_report_only':
+			return items.every((item) => /^[A-Za-z][A-Za-z_]*[0-9]+$/.test(item)) ? null : 'Use diagnostic IDs such as ZA0206 or CA1822.';
+
+		case 'stanza_doc_lowercase_words':
+			return items.every(canKeepLowercase) ? null : 'Use words that start with a lowercase letter and contain only letters, digits and underscores.';
+
+		case 'stanza_markup_separated_elements':
+			return items.every(isElementName) ? null : 'Use element names such as Separator or ui:Separator.';
+
+		default:
+			return null;
+	}
+}
+
+/** Invariant casing leaves the dotless i alone and uses the single titlecase form where Greek capitals expand. */
+function canKeepLowercase(word: string): boolean {
+	const first = word[0]!;
+	const upper = first.toUpperCase();
+	const hasCapital = (upper.length === 1 && upper !== first && first !== '\u0131') || /\p{Lt}/iu.test(first);
+
+	return hasCapital && !/[\uD800-\uDFFF]/.test(word) && /^\p{Ll}[\p{L}\p{Nd}_]*$/u.test(word);
+}
+
+/** Only horizontal space can pad a value on one line. A byte order mark inside a file belongs to the value. */
+export function trimHorizontal(text: string): string {
+	const first = text.search(/[^\t\p{Zs}]/u);
+
+	if (first < 0) {
+		return '';
+	}
+
+	let end = text.length;
+
+	while (end > first && /[\t\p{Zs}]/u.test(text[end - 1]!)) {
+		end--;
+	}
+
+	return text.slice(first, end);
 }
 
 export type OptionCheck = { ok: true; value: string | null } | { ok: false; reason: string };
 
 /**
  * Checks what was typed for an option against the values its page allows; empty input leaves the option at its default.
- * A list of JS or Python also takes `[]`, an explicit empty list, which is a value of its own.
+ * A list in JS or TOML also takes `[]`, an explicit empty list, which is a value of its own.
  */
 export function checkOption<S>(option: Option<S>, raw: string): OptionCheck {
-	const value = raw.trim();
+	const csharpList = option.kind === 'list' && option.csharp !== undefined;
+	const value = csharpList ? trimHorizontal(raw) : raw.trim();
 
 	if (value === '') {
 		return { ok: true, value: null };
 	}
 
-	// A tab, a line separator or another control character would end the line or the value in some readers of an .editorconfig.
-	if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) {
+	// Trim each C# list entry before checking for controls so a tab beside a comma never reaches the writer.
+	const entries = csharpList
+		? option.key === 'stanza_format_report_only'
+			? value.split(/[, \t]/)
+			: value.split(',').map(trimHorizontal)
+		: undefined;
+
+	const control = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+
+	if (entries ? entries.some((item) => control.test(item)) : control.test(value)) {
 		return { ok: false, reason: 'A value cannot hold a control character or a line break.' };
 	}
 
 	if (option.csharp !== undefined && /[#;]/u.test(value)) {
 		return { ok: false, reason: 'An .editorconfig value cannot hold "#" or ";".' };
-	}
-
-	// The readers cut a C# value at a colon, as the suffix that sets a severity, so a value that holds one would come back shortened.
-	if (option.csharp !== undefined && value.includes(':')) {
-		return { ok: false, reason: 'An .editorconfig value cannot hold ":", which the readers take for a severity suffix.' };
 	}
 
 	if (takesEmptyList(option) && value.startsWith('[') && value.endsWith(']') && value.slice(1, -1).trim() === '') {
@@ -277,18 +462,50 @@ export function checkOption<S>(option: Option<S>, raw: string): OptionCheck {
 		}
 
 		case 'list': {
-			const items = value
-				.split(',')
-				.map((item) => item.trim())
-				.filter((item) => item !== '');
+			if (option.csharp && /^(?:none|unset)$/i.test(value)) {
+				return { ok: true, value: value.toLowerCase() };
+			}
 
-			const unknown = items.find((item) => option.choices.length > 0 && !option.choices.includes(item));
+			const parts = entries ?? value.split(',').map((item) => item.trim());
+
+			if (
+				option.receiverNames &&
+				value !== '*' &&
+				parts.some((item) => item === '_' || !/^[\p{Alphabetic}_][\p{Alphabetic}\p{Number}_]*$/u.test(item))
+			) {
+				return { ok: false, reason: 'Use receiver names separated by commas, or * alone.' };
+			}
+
+			const items = parts.filter((item) => item !== '');
+			const problem = option.csharp ? listProblem(option.key, items) : null;
+
+			if (problem !== null) {
+				return { ok: false, reason: problem };
+			}
+
+			if (option.key === 'receiver-roots' && !option.receiverNames && items.some((item) => item === 'self.' || item === 'cls.')) {
+				return { ok: false, reason: 'Give a receiver pattern after self. or cls.' };
+			}
+
+			const reportOnly = option.key === 'report-only';
+
+			const unknown = items.find(
+				(item) => option.choices.length > 0 && !option.choices.includes(option.csharp || reportOnly ? item.toLowerCase() : item),
+			);
+
+			if (unknown !== undefined && reportOnly) {
+				return { ok: false, reason: 'Use Python rule codes or names separated by commas.' };
+			}
 
 			if (unknown !== undefined) {
 				return { ok: false, reason: `Use ${option.choices.join(', ')}, separated by commas.` };
 			}
 
-			return items.length > 0 ? { ok: true, value: items.join(', ') } : { ok: true, value: null };
+			if (items.length === 0) {
+				return { ok: true, value: null };
+			}
+
+			return { ok: true, value: option.csharp && value.includes(',') ? csharpListValue(items) : items.join(', ') };
 		}
 	}
 }
@@ -309,7 +526,7 @@ function isDefaultIn<S>(option: Option<S>, value: string, context: Context): boo
 	return value === fallback || (value === emptyList && takesEmptyList(option) && (fallback ?? '') === '');
 }
 
-/** Whether the value is the analyzer default of the option, so a line for it adds nothing; the writers of JS and Python leave such a line out. */
+/** Whether the value is the analyzer default of the option, so a line for it adds nothing; the JS and TOML writers leave such a line out. */
 export function isDefaultValue<S>(option: Option<S>, value: string): boolean {
 	return isDefaultIn(option, value, 'analyzer');
 }
@@ -319,9 +536,41 @@ export function differsFromDefaultIn<S>(option: Option<S>, value: string | undef
 	return value !== undefined && readsOption(option, context) && !isDefaultIn(option, value, context);
 }
 
+/** A markup-only key takes its tool default even if the line comes from a C# section. */
+export function applyImportedOption<S>(config: Config, option: Option<S>, section: Context | 'both', value: string): void {
+	const analyzer = section !== 'markup' && differsFromDefaultIn(option, value, 'analyzer');
+	const markup = (section !== 'analyzer' || !readsOption(option, 'analyzer')) && differsFromDefaultIn(option, value, 'markup');
+
+	if (analyzer || markup) {
+		config.options[option.key] = value;
+	} else {
+		delete config.options[option.key];
+	}
+
+	// An analyzer-only override already has a row. Its default needs a literal to keep a parent value out.
+	if (!analyzer || readsOption(option, 'markup')) {
+		(config.imported ??= {})[option.key] = { section, value };
+	}
+}
+
 /** Whether a line for the key would change what either tool does. */
 export function differsFromDefault<S>(option: Option<S>, value: string | undefined): boolean {
 	return contexts.some((context) => differsFromDefaultIn(option, value, context));
+}
+
+/** A fresh choice replaces the imported line for that setting. */
+function withoutImported(config: Config, ids: string[]): Config {
+	if (!config.imported) {
+		return config;
+	}
+
+	const imported = { ...config.imported };
+
+	for (const id of ids) {
+		delete imported[id];
+	}
+
+	return { ...config, imported };
 }
 
 /**
@@ -331,7 +580,16 @@ export function differsFromDefault<S>(option: Option<S>, value: string | undefin
  */
 export function withLevel<S>(config: Config, level: Level, catalog: Catalog<S>): Config {
 	const kept = catalog.rules.filter((rule) => isStylelintRule(rule) && config.rules[rule.id] !== undefined);
-	return { ...config, level, rules: Object.fromEntries(kept.map((rule) => [rule.id, config.rules[rule.id]!])) };
+
+	return {
+		...withoutImported(
+			config,
+			catalog.rules.map((rule) => rule.id),
+		),
+
+		level,
+		rules: Object.fromEntries(kept.map((rule) => [rule.id, config.rules[rule.id]!])),
+	};
 }
 
 /** The rules a level pick drops: the ones the visitor set, apart from the core rules of Stylelint, which follow no level. */
@@ -358,7 +616,7 @@ export function withRule(config: Config, id: string, setting: RuleSetting): Conf
 		rules[id] = setting;
 	}
 
-	return { ...config, rules };
+	return { ...withoutImported(config, [id]), rules };
 }
 
 /** Sets the option with this identity to the value, or back to its default with `null`. */
@@ -371,15 +629,15 @@ export function withOption(config: Config, id: string, value: string | null): Co
 		options[id] = value;
 	}
 
-	return { ...config, options };
+	return { ...withoutImported(config, [id]), options };
 }
 
 /** Drops every rule and option the visitor set, and keeps the pickers and the checkboxes. */
 export function withoutChanges(config: Config): Config {
-	return { ...config, rules: {}, options: {} };
+	return { ...config, rules: {}, options: {}, imported: undefined };
 }
 
-/** How many rules and options differ from what the pickers and the defaults give. */
+/** Overrides, including imported resets and suppressions, count once across both sections. */
 export function changedCount<S>(catalog: Catalog<S>, config: Config): number {
 	const rules = catalog.rules.filter((rule) => isRuleChanged(rule, config)).length;
 	const options = catalog.options.filter((option) => isOptionChanged(option, config)).length;

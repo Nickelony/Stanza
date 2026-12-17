@@ -10,18 +10,18 @@ import {
 	type SourceCatalog,
 	type SourceSnippet,
 } from '../../src/state/model.ts';
-import { parseBlocks, plainText, renderBlocks, renderInline, type RawBlock } from '../render/markdown.ts';
+import { parseBlocks, plainText, readTable, renderBlocks, renderInline, type RawBlock } from '../render/markdown.ts';
 
 import { ruleLevels, type LeveledRule } from './levels.ts';
 import { readLead, readRuleBody } from './rule-page.ts';
-import { ExtractionError, normalize, pageName, repositoryFile, resolveLinks, splitPage, withFile } from './source.ts';
+import { ExtractionError, normalize, pageName, repositoryFile, resolveLinks, skipBlank, splitPage, withFile } from './source.ts';
 
-/** What differs between the rule pages of JS and Python. */
+/** How each language labels rules and examples. */
 export interface GuideFlavor {
 	/** The directory of the rule pages under the repository root. */
 	rules: string;
 
-	/** What starts the label of a segment of an example: `//` or `#`. */
+	/** What starts the label of a segment of an example: `//`, `--` or `#`. */
 	comment: string;
 
 	/** The first line of a rule page, with the `id` and, where the page has one, the `title` as named groups. */
@@ -37,6 +37,7 @@ export interface GuideRule {
 	id: string;
 	title: string;
 	level: LeveledRule;
+	summary: string;
 	tierText: string;
 	descriptionHtml: string;
 	examples: RuleExample<SourceSnippet>[];
@@ -55,6 +56,7 @@ export interface GuideRule {
 
 /** A row of the rule table of a readme. */
 interface GuideReadmeRow {
+	group: string;
 	id: string;
 	page: string;
 	level: LeveledRule;
@@ -114,13 +116,15 @@ function readGuideRule(file: string, text: string, flavor: GuideFlavor): GuideRu
 	const lead = readLead(file, head, {
 		name: 'level',
 		pattern: new RegExp(`^\\*\\*Level: (${ruleLevels.join('|')})\\.\\*\\*$`),
-		example: '**Level: moderate.**',
+		example: '**Level: recommended.**',
 	});
 
 	const level = lead.bold[1] as LeveledRule;
 	const sections = new Map<string, string>();
 	const settingFences: SourceSnippet[] = [];
-	const codeParts: string[] = [];
+
+	// A page can name an option in its introduction alone.
+	const codeParts: string[] = lead.description.match(/`[^`]+`/g) ?? [];
 
 	let section: string | null = null;
 
@@ -171,6 +175,7 @@ function readGuideRule(file: string, text: string, flavor: GuideFlavor): GuideRu
 		id,
 		title,
 		level,
+		summary: plainText(lead.description),
 		tierText: `Level: ${level}`,
 		descriptionHtml: renderInline(lead.description, pageLinkAttributes),
 		examples,
@@ -182,18 +187,75 @@ function readGuideRule(file: string, text: string, flavor: GuideFlavor): GuideRu
 	};
 }
 
-/** Reads the rule table of a readme: the link to a page under `rules` and its text in the first cell, then the level, then what the rule does. */
-export function parseGuideReadme(file: string, text: string, rules: string): GuideReadmeRow[] {
-	const section = new RegExp(`^## Rules\\n([\\s\\S]*?)(?=^## )`, 'm').exec(normalize(text))?.[1];
+/** Reads one table per family, in the order of the category and family headings. */
+export function groupedRows(file: string, text: string, section: string, columns: string): Array<{ group: string; row: string[] }> {
+	const sections = splitSections(normalize(text)).filter((piece) => piece.heading === section);
 
-	if (section === undefined) {
-		throw new ExtractionError(file, 'there is no "Rules" section');
+	if (sections.length !== 1) {
+		throw new ExtractionError(file, `expected one "${section}" section`);
 	}
 
+	const lines = sections[0]!.text.split('\n');
+	const rows: Array<{ group: string; row: string[] }> = [];
+	const groups = new Set<string>();
+	const categories = new Set<string>();
+
+	let category = '';
+
+	for (let index = 0; index < lines.length; index++) {
+		const line = lines[index]!;
+		const heading = /^### (.+)$/.exec(line)?.[1]?.trim();
+		const family = /^#### (.+)$/.exec(line)?.[1]?.trim();
+
+		if (heading) {
+			if (categories.has(heading) || !lines[skipBlank(lines, index + 1)]?.startsWith('#### ')) {
+				throw new ExtractionError(file, `repeated or empty category "${heading}"`);
+			}
+
+			category = heading;
+			categories.add(category);
+
+			continue;
+		}
+
+		if (!family || !category) {
+			if (/^\s*[#|]/.test(line)) {
+				throw new ExtractionError(file, `expected a category and family before the rule table at "${line}"`);
+			}
+
+			continue;
+		}
+
+		const group = `${category} - ${family}`;
+		const start = skipBlank(lines, index + 1);
+		const table = start < lines.length ? withFile(file, () => readTable(lines, start)) : null;
+
+		if (groups.has(group) || !table?.rows.length || table.head.join(' | ') !== columns) {
+			throw new ExtractionError(file, `expected one "${columns}" table under "${group}"`);
+		}
+
+		groups.add(group);
+
+		for (const row of table.rows) {
+			rows.push({ group, row });
+		}
+
+		index = start + table.rows.length + 1;
+	}
+
+	if (rows.length === 0) {
+		throw new ExtractionError(file, `no rule was found under "${section}"`);
+	}
+
+	return rows;
+}
+
+/** Reads each linked rule, its level and what it does from the tables of a package readme. */
+export function parseGuideReadme(file: string, text: string, rules: string): GuideReadmeRow[] {
 	const rows: GuideReadmeRow[] = [];
 	const rulePages = `${blobUrl}/${rules}/`;
 
-	for (const row of tableOf(file, section, 'Rules')) {
+	for (const { group, row } of groupedRows(file, text, 'Rules', 'Rule | Level | What it does | C# rule')) {
 		// A package readme links absolutely, because npm and PyPI show it away from the repository.
 		const cell = /^\[`([^`]+)`\]\(([^)]+)\.md\)/.exec(row[0] ?? '');
 		const level = (row[1] ?? '').trim();
@@ -208,11 +270,7 @@ export function parseGuideReadme(file: string, text: string, rules: string): Gui
 			throw new ExtractionError(file, `the level "${level}" of ${id} is none of ${ruleLevels.join(', ')}`);
 		}
 
-		rows.push({ id, page: cell[2].slice(rulePages.length), level: level as LeveledRule, summary: plainText(row[2] ?? '') });
-	}
-
-	if (rows.length === 0) {
-		throw new ExtractionError(file, 'no rule was found');
+		rows.push({ group, id, page: cell[2].slice(rulePages.length), level: level as LeveledRule, summary: plainText(row[2] ?? '') });
 	}
 
 	return rows;
@@ -221,6 +279,7 @@ export function parseGuideReadme(file: string, text: string, rules: string): Gui
 /** Joins the rule pages to the readme rows, and fails on a page with no row, a row with no page, and a level the two give differently. */
 export function joinRules(readmeFile: string, rows: GuideReadmeRow[], pages: GuideRule[], flavor: GuideFlavor): Rule<SourceSnippet>[] {
 	const byId = new Map(pages.map((page) => [page.id, page]));
+	const seen = new Set<string>();
 
 	for (const page of pages) {
 		if (!rows.some((row) => row.id === page.id)) {
@@ -235,6 +294,16 @@ export function joinRules(readmeFile: string, rows: GuideReadmeRow[], pages: Gui
 			throw new ExtractionError(readmeFile, `${row.id} has a row in the rule table but no page under ${flavor.rules}`);
 		}
 
+		if (seen.has(row.id)) {
+			throw new ExtractionError(readmeFile, `${row.id} appears twice in the rule tables`);
+		}
+
+		seen.add(row.id);
+
+		if (row.page !== pageName(page.file)) {
+			throw new ExtractionError(readmeFile, `the link for ${row.id} points to ${row.page} instead of ${pageName(page.file)}`);
+		}
+
 		if (page.level !== row.level) {
 			throw new ExtractionError(readmeFile, `the table gives ${row.id} the level ${row.level}, but its page says ${page.level}`);
 		}
@@ -242,7 +311,7 @@ export function joinRules(readmeFile: string, rows: GuideReadmeRow[], pages: Gui
 		return {
 			id: page.id,
 			title: page.title,
-			group: `${row.level[0]!.toUpperCase()}${row.level.slice(1)}`,
+			group: row.group,
 			summary: row.summary,
 			tier: 'error',
 			onByDefault: flavor.shipsOn(row.level),
@@ -308,7 +377,7 @@ export interface DeclaredNumber extends NumberBounds {
 	value: number;
 }
 
-/** An option of a JS or Python page, with the parts the language reads from its own sources. */
+/** An option of a guide page, with the parts the language reads from its own sources. */
 interface GuideOptionInput {
 	key: string;
 	file: string;

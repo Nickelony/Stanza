@@ -1,0 +1,17 @@
+=== before ===
+fn total(order: &mut Order) -> u32 {
+    validate(order);
+    order.close();
+
+    let sum = order.lines.iter().sum();
+
+    return sum;
+}
+=== after ===
+fn total(order: &mut Order) -> u32 {
+    validate(order);
+    order.close();
+
+    let sum = order.lines.iter().sum();
+    return sum;
+}

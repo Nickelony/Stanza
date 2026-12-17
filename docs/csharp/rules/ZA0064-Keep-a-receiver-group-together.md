@@ -28,5 +28,6 @@ await db.Refresh(cart);
   A lone operation beside a section joins it, and one fix removes every eligible blank line of its group.
 - Inside a group the rule wins over the splits of the assignment and invocation runs.
 - The rule asks for no blank line around a group; enable [`ZA0010`](ZA0010-Separate-receiver-groups.md) to separate receiver groups as well.
-- [`ZA0062`](ZA0062-Keep-an-initialization-with-its-calls.md) keeps an initialization with its first direct call independently.
-- A boundary that a separating rule asks for inside the group moves above it, as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.
+- [`ZA0062`](ZA0062-Keep-an-initialization-with-its-calls.md) keeps an initialization with its first call or call chain independently.
+- A boundary that a separating rule asks for inside the group is displaced above it,
+  as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.

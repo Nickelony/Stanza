@@ -4,7 +4,14 @@ The rules edit lines, so whichever tool writes the file last decides its layout.
 
 ## Run order
 
-In a project that uses the packages and CSharpier, run the tools in this order:
+For a solution that uses the packages and CSharpier, run [`stanza-format --all`](Format-command-reference.md#scope) from the solution directory.
+It keeps the files it formats inside the repository and leaves out the fixes of [listed rules](Format-command-reference.md#listed-rules).
+
+Run the commands below by hand from the solution directory only when all these conditions hold.
+
+- The solution and every project and file it references lie inside the repository.
+- The repository contains no symbolic links or junctions.
+- [`stanza_format_report_only`](options/stanza_format_report_only.md) lists no rules. Only `stanza-format` reads that setting.
 
 ```text
 dotnet format analyzers --severity info --exclude-diagnostics ZA0301 ZA0302 ZA0303 ZA0304 ZA0305 ZA0306 ZA0307
@@ -15,8 +22,8 @@ dotnet csharpier format .
 dotnet format analyzers --severity info --exclude-diagnostics ZA0301 ZA0302 ZA0303 ZA0304 ZA0305 ZA0306 ZA0307
 ```
 
-[`stanza-format`](../../dotnet/src/Nickelony.Stanza.Format/README.md) runs these commands in turn,
-and its [command reference](Format-command-reference.md#layout) names the oldest CSharpier they need.
+[`stanza-format`](../../dotnet/src/Nickelony.Stanza.Format/README.md) runs the passes in this order.
+Its [command reference](Format-command-reference.md#layout) names the oldest CSharpier it supports.
 
 - The first command applies every fix but the body shapes, and the second the IDE style fixes, so CSharpier lays out the code they write.
 - The second leaves out `IDE0130`, because its fix changes a namespace declaration to match the file's directory,
@@ -37,7 +44,7 @@ the [`--layout` section](Format-command-reference.md#layout) says which one a ru
 A rule that disagrees with CSharpier falls into one of two groups:
 
 - Most write a blank line that CSharpier removes.
-  `stanza-format` writes the line back in its last step and its check ignores it, so the `strong` level keeps those rules,
+  `stanza-format` writes the line back in its last step and its check ignores it, so the `stanza` level keeps those rules,
   and the `csharpier` value of [`StanzaFormatter`](Presets.md#which-formatter-value) disables them for a team that also runs CSharpier alone.
 - A few can never settle, because CSharpier writes back what they change or they have no fix, so no level enables them.
 
@@ -45,20 +52,40 @@ A rule that disagrees with CSharpier falls into one of two groups:
 
 ## Layout that CSharpier undoes
 
+Each entry names its rules, and the option value it depends on, if any.
+The `csharpier` overlay disables the linked rules of the Stanza level.
+It leaves `ZA0402` on, because that rule disagrees with CSharpier only under `padded`.
+An opt-in rule such as `ZA0197` stays off unless a project enables it.
+
+Under CSharpier, `stanza-format` refuses a rule that has a fix when it is listed in [`stanza_format_report_only`](options/stanza_format_report_only.md)
+while the layout its entry describes applies, so `ZA0402` under `tight` may be listed.
+
 - **Lists** (collection elements, arguments, parameters, tuple elements, declarators):
   CSharpier re-prints the list and drops its blank lines,
-  so a [separating rule](../Terms.md) for a list disagrees with it.
+  so the [separating rules](../Terms.md) for a list disagree with it:
+  [`ZA0141`](rules/ZA0141-Separate-multi-line-collection-elements.md), [`ZA0151`](rules/ZA0151-Separate-multi-line-arguments.md),
+  [`ZA0161`](rules/ZA0161-Separate-multi-line-parameters.md) and [`ZA0171`](rules/ZA0171-Separate-multi-line-declarators.md).
 - **The accessor [gap](../Terms.md)**: CSharpier drops the blank line between accessors whatever their shape,
-  so the separating accessor rule disagrees with it.
+  so the separating accessor rule, [`ZA0101`](rules/ZA0101-Separate-multi-line-accessors.md), disagrees with it.
 - **A commented sibling in a list** ([`ZA0016`](rules/ZA0016-Separate-a-commented-sibling.md)):
-  CSharpier drops the blank line the rule writes above a comment in an argument, parameter, tuple, declarator, array initializer or accessor list.
+  CSharpier drops the blank line the rule writes above a comment, `///` included,
+  in an argument, parameter, tuple, declarator, array initializer or accessor list.
   It keeps the line among statements, members, enum members, object initializers, switch arms and switch sections.
-  - [`stanza_commented_sibling_scope`](options/stanza_commented_sibling_scope.md) set to `blocks` keeps the rule out of every list.
-- **The blank line inside a padded conditional block** ([`stanza_conditional_block_padding`](options/stanza_conditional_block_padding.md)):
+- **A commented import directive** ([`ZA0016`](rules/ZA0016-Separate-a-commented-sibling.md)):
+  the rule judges the import directives under either value of [`stanza_commented_sibling_scope`](options/stanza_commented_sibling_scope.md),
+  where CSharpier sorts the directives and drops the blank line above a commented `using`.
+- **Import groups** ([`ZA0020`](rules/ZA0020-Separate-the-import-groups.md)):
+  CSharpier removes every blank line between the groups of `using` directives, so the rule disagrees with it.
+- **The blank line inside a padded conditional block** (`ZA0402` with [`stanza_conditional_block_padding`](options/stanza_conditional_block_padding.md) set to `padded`):
   between members CSharpier drops the blank line above an `#elif`, an `#else` and an `#endif` that a member follows.
   It keeps the blank line below each directive, and every blank line among statements.
 - **Before a clause keyword**: CSharpier drops the blank line before a keyword such as `else`,
-  so the separating rule for clause keywords disagrees with it.
+  so the separating rule for clause keywords, [`ZA0201`](rules/ZA0201-Separate-clause-keywords.md), disagrees with it.
+- **The arrow on the line after the signature** ([`ZA0307`](rules/ZA0307-Put-the-arrow-on-the-line-after-the-signature.md)):
+  CSharpier moves `=>` back to the end of the signature line, so the rule disagrees with it.
+- **The trailing comma of a list pattern** ([`ZA0197`](rules/ZA0197-Remove-the-trailing-pattern-comma.md)):
+  CSharpier restores the comma this rule removes from a list pattern it breaks across lines.
+  It keeps the removal in a property pattern.
 - **The trailing comma** ([`ZA0199`](rules/ZA0199-Remove-the-trailing-comma.md)):
   CSharpier writes back the comma the rule removes, as [the entry for `ZA0198`](#layout-that-agrees-with-csharpier) says,
   so the rule and the formatter undo each other.
@@ -97,14 +124,24 @@ var handlers = new IHandler[]
 - **Switch sections, switch expression arms, object initializer members, region markers, conditional blocks, suppression blocks and jump statements**:
   CSharpier keeps the blank lines the separating rules write.
 - **Brace padding and empty blocks**: CSharpier already writes what these rules ask for.
+- **Attribute lists** ([`ZA0701`](rules/ZA0701-Keep-an-attribute-with-its-declaration.md)): CSharpier removes the blank lines between attribute lists
+  and between the last list and its declaration, as the rule does.
+- **Joined and split attribute lists** ([`ZA0702`](rules/ZA0702-Join-neighboring-attribute-lists.md), [`ZA0703`](rules/ZA0703-Split-an-attribute-list.md)):
+  CSharpier neither joins nor splits a list, so it keeps a joined list that fits its print width and the lists ZA0703 writes on lines of their own.
+  [`stanza_max_line_length`](options/stanza_max_line_length.md) says to keep the limit equal to that width.
+- **The line of an attribute list**: CSharpier moves each list of a type, a member, an accessor, a local function or an enum member
+  to a line of its own, so `[A] [B] void M()` becomes three lines.
+  It keeps the lists of a lambda on their line.
 - **Directive block padding** ([`ZA0404`](rules/ZA0404-Remove-directive-block-padding.md)):
   CSharpier writes no blank line inside a region marker, a conditional block or a suppression block,
   and it keeps those it finds, except above an `#elif`, an `#else` or an `#endif` that a member follows.
   The removal stays.
 - **Switch label padding** ([`ZA0204`](rules/ZA0204-Remove-switch-label-padding.md)): CSharpier keeps a blank line below a label as written, so it leaves the removal in place.
 - **The trailing comma** ([`ZA0198`](rules/ZA0198-Add-a-trailing-comma.md)):
-  CSharpier writes the comma after the last element of every list it breaks across lines, apart from a property pattern, which it keeps as written,
-  and drops it from a list it joins on one line.
+  CSharpier writes the comma in a list this rule judges when it breaks the list across lines and drops the comma when it joins the list.
+- **The trailing comma of a pattern** ([`ZA0196`](rules/ZA0196-Add-a-trailing-pattern-comma.md)):
+  CSharpier writes the comma in a list pattern it breaks across lines and drops it from one it joins.
+  It keeps a property pattern's comma as written while the pattern spans lines and drops it when it joins the pattern.
 - **The closing conditional directive** ([`ZA0406`](rules/ZA0406-Name-the-closing-conditional-directive.md)):
   CSharpier leaves the comment after an `#endif` as written.
 - **Extra blank lines** ([`ZA0051`](rules/ZA0051-Collapse-extra-blank-lines.md)):
@@ -115,7 +152,8 @@ var handlers = new IHandler[]
 
 ## Fixes that open work
 
-A fix that widens a line can hand work to a width rule.
+In the IDE, apply individual argument fixes before body fixes,
+because the width of the call can decide whether a block becomes an expression body.
 Naming the arguments of a call with [`ZA0501`](rules/ZA0501-Name-the-arguments-of-a-call.md) can push an expression body past the width that [`ZA0305`](rules/ZA0305-Break-the-expression-off-the-signature-line.md) measures.
 Writing an empty element as a self-closing tag with [`ZA0909`](rules/ZA0909-Write-an-empty-element-as-a-self-closing-tag.md) shortens its line,
 so [`ZA0901`](rules/ZA0901-Lay-out-a-documentation-comment.md) can wrap the comment again.
@@ -126,7 +164,7 @@ A second [pass](../Terms.md) settles what the first one leaves.
 
 ## Arrow expressions
 
-[ZA0305](rules/ZA0305-Break-the-expression-off-the-signature-line.md) is the only arrow rule in the default level.
+[ZA0305](rules/ZA0305-Break-the-expression-off-the-signature-line.md) breaks a long expression body at the arrow.
 When [`stanza_max_line_length`](options/stanza_max_line_length.md) is narrower than the formatter's print width,
 the formatter rejoins the lines ZA0305 breaks, so disable ZA0305 in that case.
 

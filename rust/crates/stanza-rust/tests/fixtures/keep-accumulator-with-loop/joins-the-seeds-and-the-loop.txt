@@ -1,0 +1,24 @@
+=== before ===
+fn average(cart: &Cart) -> u32 {
+    check(cart);
+    let mut total = 0;
+
+    let mut count = 0;
+
+    for item in &cart.items {
+        total += item.price;
+        count += 1;
+    }
+    total / count
+}
+=== after ===
+fn average(cart: &Cart) -> u32 {
+    check(cart);
+    let mut total = 0;
+    let mut count = 0;
+    for item in &cart.items {
+        total += item.price;
+        count += 1;
+    }
+    total / count
+}

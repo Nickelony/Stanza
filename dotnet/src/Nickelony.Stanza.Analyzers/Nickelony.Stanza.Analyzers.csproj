@@ -11,11 +11,11 @@
 		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
 	</ItemGroup>
 
-	<!-- The analyzer compiles the markup engine into itself, all but `Formatting/`, which only `stanza-markup` runs; a new engine file or directory joins unless it is excluded here. -->
+	<!-- The analyzer compiles the markup engine into its own assembly. -->
 	<ItemGroup>
 		<Compile
 			Include="..\Nickelony.Stanza.Markup.Core\**\*.cs"
-			Exclude="..\Nickelony.Stanza.Markup.Core\bin\**;..\Nickelony.Stanza.Markup.Core\obj\**;..\Nickelony.Stanza.Markup.Core\Formatting\**"
+			Exclude="..\Nickelony.Stanza.Markup.Core\bin\**;..\Nickelony.Stanza.Markup.Core\obj\**"
 			LinkBase="MarkupEngine"
 		/>
 	</ItemGroup>

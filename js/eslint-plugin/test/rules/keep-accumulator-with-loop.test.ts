@@ -218,9 +218,9 @@ describe('keep-accumulator-with-loop beside the rules that add a blank line', ()
 		);
 	});
 
-	it('settles at the strong level with every opt-in rule enabled', () => {
+	it('settles at the Stanza level with every opt-in rule enabled', () => {
 		const rules = {
-			...readPresetRules('strong', true),
+			...readPresetRules('stanza', true),
 		} as const;
 
 		const fixed = stable(apart, rules);
@@ -238,7 +238,7 @@ describe('keep-accumulator-with-loop beside the rules that add a blank line', ()
 
 describe('keep-accumulator-with-loop over a run of seeds', () => {
 	const keeper = { 'keep-accumulator-with-loop': 'error' } as const;
-	const strong = { ...readPresetRules('strong'), ...keeper };
+	const stanza = { ...readPresetRules('stanza'), ...keeper };
 
 	it('keeps every seed of a run the loop builds with the loop, and separates the group above', () => {
 		const source = lines(
@@ -264,8 +264,8 @@ describe('keep-accumulator-with-loop over a run of seeds', () => {
 			'}',
 		);
 
-		assert.equal(stable(source, strong), expected);
-		assert.equal(stable(source.replace('let sum = 0;\n', 'let sum = 0;\n\n'), strong), expected);
+		assert.equal(stable(source, stanza), expected);
+		assert.equal(stable(source.replace('let sum = 0;\n', 'let sum = 0;\n\n'), stanza), expected);
 	});
 
 	it('leaves a seed the loop does not build apart from the loop, with the seeds above it', () => {
@@ -292,7 +292,7 @@ describe('keep-accumulator-with-loop over a run of seeds', () => {
 			'}',
 		);
 
-		assert.equal(stable(source, strong), expected);
+		assert.equal(stable(source, stanza), expected);
 	});
 
 	for (const body of [

@@ -1,0 +1,18 @@
+=== before ===
+local function f()
+  a()
+
+  b()
+
+  c()
+end
+local function g()
+  a()
+
+  b()
+
+  -- Then c.
+  c()
+
+  d()
+end

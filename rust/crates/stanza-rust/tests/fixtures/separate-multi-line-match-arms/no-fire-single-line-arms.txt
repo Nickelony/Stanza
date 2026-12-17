@@ -1,0 +1,7 @@
+=== before ===
+fn name(code: u32) -> &'static str {
+    match code {
+        0 => "zero",
+        _ => "many",
+    }
+}

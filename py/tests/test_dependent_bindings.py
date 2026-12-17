@@ -29,6 +29,7 @@ def test_async_binding_pipeline_is_kept_as_one_group() -> None:
 
 @pytest.mark.parametrize(
     "following",
+
     [
         "next_value = transform(value)",
         "next_value: bytes = value.data",
@@ -45,6 +46,7 @@ def test_value_reads_in_single_name_initializers_connect_bindings(following: str
 
 @pytest.mark.parametrize(
     "source",
+
     [
         "value = load()\n\nresult = other.value\n",
         "value = load()\n\nresult = 'value'\n",
@@ -146,6 +148,7 @@ def test_jump_separator_reads_the_chain_as_tight_before_the_first_fix() -> None:
 
 @pytest.mark.parametrize(
     ("keeper", "tail"),
+
     [
         ("ZA3058", "if not c:\n    return\nuse(c)\n"),
         ("ZA3060", "assert c is not None\nuse(c)\n"),
@@ -165,7 +168,7 @@ def test_binding_chains_and_existing_relationships_settle_together(keeper: str, 
     ):
         body = prefix + outer + f"a = load()\n{inner}b = build(a)\n{inner}c = build(b)\n{inner}" + tail
         source = "def f():\n" + "".join("    " + line + "\n" if line else "\n" for line in body.splitlines())
-        rules = ["ZA3061", keeper, "ZA3012", "ZA3010", "ZA3064", "ZA3001"]
+        rules = ["ZA3061", keeper, "ZA3023", "ZA3024", "ZA3010", "ZA3064", "ZA3001"]
 
         rules.extend(code for code, active in zip(variants, enabled, strict=True) if active)
 
@@ -196,7 +199,7 @@ def test_mixed_typed_sections_are_protected_from_global_run_keeping(decls: tuple
 def test_a_tight_upper_gap_cannot_become_a_new_section_after_prefix_joining() -> None:
     source = "def f():\n    x = 1\n\n    y = 2\n\n    z = 3\n    a = load()\n    b = build(a)\n    c = build(b)\n    assert c is not None\n    use(c)\n"
     expected = source.replace("\n\n", "\n")
-    config = Config.create("none", enable=["ZA3061", "ZA3060", "ZA3012", "ZA3002", "ZA3003", "ZA3055"])
+    config = Config.create("none", enable=["ZA3061", "ZA3060", "ZA3023", "ZA3024", "ZA3002", "ZA3003", "ZA3055"])
     result = fix(source, config)
 
     assert result.text == expected

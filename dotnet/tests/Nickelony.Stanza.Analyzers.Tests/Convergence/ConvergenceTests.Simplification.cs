@@ -342,10 +342,7 @@ public sealed partial class ConvergenceTests
 			bool dropsBracesBesideClauseRule =
 				Array.IndexOf(rules, DiagnosticDescriptors.RemoveRedundantBraces) >= 0
 				&& (
-					Array.IndexOf(
-						rules,
-						DiagnosticDescriptors.SeparateClauseKeywords
-					) >= 0
+					Array.IndexOf(rules, DiagnosticDescriptors.SeparateClauseKeywords) >= 0
 					|| Array.IndexOf(rules, DiagnosticDescriptors.KeepClauseKeywordsAdjacent) >= 0
 				);
 
@@ -630,7 +627,18 @@ public sealed partial class ConvergenceTests
 		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
 			expected: fixedSource,
 			source,
-			options: new RunOptions(RoslynTestHarness.AllAnalyzers) { DiagnosticOptions = rules },
+
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = new Dictionary<string, ReportDiagnostic>(
+					rules,
+					StringComparer.Ordinal
+				)
+				{
+					[DiagnosticDescriptors.SeparateMultiLineConstructs.Id] = ReportDiagnostic.Warn,
+				},
+			},
+
 			name
 		);
 	}

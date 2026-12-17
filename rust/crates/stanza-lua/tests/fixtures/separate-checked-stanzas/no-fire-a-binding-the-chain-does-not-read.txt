@@ -1,0 +1,9 @@
+=== before ===
+local function ship(id)
+  local label = name(id)
+
+  local order = find(id)
+  if not order then return false end
+
+  return send(order, label)
+end

@@ -1,6 +1,6 @@
 # keep-single-line-switch-cases-together
 
-**Level: minimal.**
+**Level: stanza.**
 Removes the blank line between two cases of a `switch` statement when each spans a single line.
 
 ```ts

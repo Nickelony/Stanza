@@ -9,16 +9,75 @@ import syntax from 'stylelint-config-stanza/syntax';
 export default { overrides: [{ files: ['**/*.ts'], customSyntax: syntax }] };
 ```
 
-It wraps [`postcss-styled-syntax`](https://github.com/hudochenkov/postcss-styled-syntax) and keeps its output for every source it does not change.
-A fix rewrites the template and nothing else of the script, and the text of each `${...}` comes back as it was written.
+It wraps [`postcss-styled-syntax`](https://github.com/hudochenkov/postcss-styled-syntax).
+The syntax reads each supported template separately at the backticks TypeScript finds.
+TypeScript also finds the end of each `${...}`, even inside a CSS string or comment.
+In `content: "${label ?? "Email; @support"}";`, the rules leave `@support` alone because it belongs to the script.
 
-## What the upstream parser reads
+Before Stylelint can offer an edit, the syntax checks that writing the template without fixes reproduces the source exactly.
+It skips a template that fails this check and still checks its neighbors.
+When a standalone interpolation or a declaration value contains another CSS template,
+the fix uses its source range so identical text elsewhere stays intact.
 
-- The upstream parser finds a template by the name of its tag, not by its import.
-  It reads `css`, `createGlobalStyle`, `styled.div`, `styled(Component)`, their `.attrs(...)` forms and `styled.div(props => ...)`.
-- A template of a renamed import, such as `import s from '@emotion/styled'`, is not found, so it is not linted.
-- A script that TypeScript cannot parse is skipped whole.
-  The fix leaves it as written and reports nothing.
+## Editor fixes
+
+With `computeEditInfo: true`, Stylelint gives an editor the range and replacement text for a blank-line fix.
+The range counts from the start of the script, even for a template inside a `${...}`.
+Apply the edit to that range and lint the result again.
+Stylelint can offer one fix at a time for the same block.
+Run `stylelint --fix` to apply fixes to the whole file.
+A template inside a selector can still need an editor fix after that run.
+
+A rule such as `declaration-property-value-allowed-list` sees `${theme.primary}` as written in a declaration value.
+A rule that reads the raw CSS can see a temporary name for an expression such as `${getColor(theme)}`.
+Avoid matching that raw text.
+If a fix bypasses the temporary name and replaces the parsed value of the same property, the syntax keeps the original declaration.
+
+When a rule merges declarations into a shorthand, the syntax checks the spelling and count of each substitution.
+The same check applies when a rule such as `property-no-vendor-prefix` renames a property.
+For example, it rejects a transition that repeats `${duration}` and a fix that swaps two different calls.
+
+Among these fixes, only a merge into `gap`, `inset`, `margin` or `padding` can reorder substitutions.
+It can reorder a run of names such as `${size}`, property reads such as `${theme.space.sm}`
+and arrow functions such as `${({ theme }) => theme.space.sm}`.
+A getter can therefore run in a different order.
+Evaluating the template creates each arrow function without calling it.
+The library can call the functions later in a different order, so avoid side effects in them.
+
+The syntax requires the original order throughout the template or editor block
+if it contains a standalone interpolation or another kind of property rename.
+It also requires that order if the merged block has a possible competing property,
+such as `grid-gap` beside `gap` or `margin-block` beside `margin`.
+The check includes `all` and escaped property names, even outside the longhands being merged.
+
+The check compares substitutions, so a merge that keeps their order can still change which CSS declaration wins.
+For example, Stylelint can merge `row-gap:${y}; grid-gap:1px; column-gap:${x};` into `gap:${y} ${x}; grid-gap:1px;`.
+
+If the check fails, the syntax discards every fix in that template for a whole-file fix or in that block for an editor fix.
+`stylelint --fix` can exit with code 0 without reporting the discarded fixes.
+Run Stylelint again without `--fix` to see which reports remain.
+
+The syntax cannot tell two calls written as `${next()}` apart.
+For example, Stylelint's `declaration-block-no-redundant-longhand-properties` can merge
+`column-gap:${next()}px; row-gap:${next()}em;` into `gap:${next()}em ${next()}px;`.
+If the calls return different values, the first result goes to the row gap instead of the column gap.
+
+## Which templates count as CSS
+
+The syntax checks the name and import of each tag before the upstream parser reads its template.
+It uses the TypeScript compiler to bind names in the script without reading other files.
+
+| Package | Supported imports |
+| --- | --- |
+| `@emotion/react` or `@emotion/css` | Named `css` and `keyframes`. |
+| `@emotion/styled` | Default `styled`. |
+| `styled-components` | Default or named `styled` and named `css` and `createGlobalStyle`. |
+
+- Use the names in the table. A renamed import such as `import s from '@emotion/styled'` is skipped.
+- The parser reads `styled.div`, `styled(Component)`, their `.attrs(...)` forms and callbacks such as `styled.div(props => ...)`.
+- A local declaration or parameter that shadows an import keeps its template text.
+  The syntax also skips type-only imports, tags from other packages and tags without an import.
+- If TypeScript cannot parse the script, the syntax leaves it as written and reports nothing.
 
 ## Standalone interpolations
 
@@ -71,12 +130,14 @@ const error = css`
 - The blank lines inside a multi-line `${...}` are JavaScript, so no rule counts them as CSS spacing.
 - A `${...}` inside a selector, a property or a value stays part of it.
   Stylelint does not judge a rule whose selector holds one, so no blank line is added above `${Button}:hover & { ... }`.
-- Each node keeps its place in the script, so a nested template inside a `${...}` is fixed at its own source range.
+- Keep the opening brace on the selector line in `${Button}:hover { ... }`.
+  With the brace on its own line, the parser can lose the selector, so the syntax skips that template.
+- An editor fix for a nested template inside a `${...}` uses the range of that template.
 
 ## Keyframes
 
-The upstream parser skips a `keyframes` template, so the syntax reads it as a `css` template.
-It does so for a tag named `keyframes` that the file imports from `@emotion/react` or `@emotion/css`.
+The syntax presents a `keyframes` template to the upstream parser as a `css` template.
+It preserves the tag's spelling and any comments before the backtick, even inside an interpolation.
 
 ```tsx
 /* Before */
@@ -105,18 +166,10 @@ const spin = keyframes`
 `;
 ```
 
-- The tag is found by its import binding, so a `keyframes` that a function parameter or a local declaration shadows is not read.
-  A `keyframes` of another library and a tag under another name, such as `import { keyframes as animate }`, are not read either.
-- A `keyframes` inside a `${...}` of a `css` template is read, with its whitespace and comments between the tag and the backtick kept.
-- The parser swaps each tag for a private-use marker of the same length,
-  and writes the tag back as it was spelled after the fix, an escaped `keyframes` included.
-  It picks a marker character that the script does not hold.
-- A script that holds the text `keyframes` is bound once more to find the tags, with the TypeScript compiler API and without reading any other file.
-
 ## Limits
 
 - The syntax checks the blank lines of a template and never the JavaScript around it.
-- The tag of a `css` template is read by its name, so a `css` tag of any library is read as CSS.
 - Object styles, such as `css({ color: 'red' })`, are not CSS text and are not read.
-- The `createGlobalStyle` tag and the `keyframes` of styled-components are untested.
+- A `//` comment inside a template is a syntax error, although Emotion accepts it. Stylelint then fixes nothing in that file.
+  Write `/* */` instead.
 - Vue, Svelte and HTML files are not read.

@@ -8,7 +8,7 @@ using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Tests.Shared;
 
 using static Nickelony.Stanza.Markup.Tests.MarkupFixtures;
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
+using static Nickelony.Stanza.Markup.Tests.MarkupFormatFixtures;
 
 namespace Nickelony.Stanza.Markup.Tests;
 
@@ -45,7 +45,12 @@ public sealed class MarkupToolLinkTests
 		foreach (string argument in new[] { "link.xml", "." })
 		{
 			RunResult result = Run(directory, "check", "--format", "msbuild", argument);
-			Assert.Contains("link.xml : warning : 'link.xml' is a link", result.Output, argument);
+
+			Assert.Contains(
+				"link.xml : warning : is a link and was left alone.",
+				result.Output,
+				argument
+			);
 		}
 	}
 
@@ -343,7 +348,7 @@ public sealed class MarkupToolLinkTests
 
 		RunResult result = Run(directory, "check", ".");
 
-		Assert.Contains("'locked' could not be scanned", result.Error);
+		Assert.Contains("locked: could not be scanned", result.Error);
 		Assert.DoesNotContain("could not be inspected", result.Error);
 	}
 
@@ -367,7 +372,7 @@ public sealed class MarkupToolLinkTests
 
 		RunResult named = Run(directory, "format", "linkdir");
 
-		Assert.AreEqual(0, named.ExitCode);
+		Assert.AreEqual(0, named.ExitCode, named.Error);
 		Assert.Contains("1 file(s) formatted.", named.Output);
 		Assert.AreEqual(LineFeed(Formatted), directory.Read("real/sample.xml"));
 

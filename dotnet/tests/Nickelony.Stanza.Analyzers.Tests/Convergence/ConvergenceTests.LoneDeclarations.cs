@@ -8,9 +8,26 @@ namespace Nickelony.Stanza.Analyzers.Tests.Convergence;
 
 public sealed partial class ConvergenceTests
 {
-	// Whichever grouping rules are on, the fix order of a modifier run that a type splits writes one text.
+	// Only these four rules form or own a gap among fields, as the others judge statements, so they are the states.
+	// The invocation rule stays on in every state as a canary: it has no run here to write.
+	private static readonly DiagnosticDescriptor[] s_gapRules =
+	[
+		DiagnosticDescriptors.SeparateDeclarationRuns,
+		DiagnosticDescriptors.SeparateMemberGroups,
+		DiagnosticDescriptors.SeparateModifierGroups,
+		DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf)> GapStates =>
+		RuleStates.BuildRows(s_gapRules);
+
 	[TestMethod]
-	public async Task AModifierRunThatATypeSplitsSettlesInEveryStateOfTheGroupingRules()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GapStates))]
+	public async Task AModifierRunThatATypeSplitsSettlesWithTheGroupingRules(
+		string enabled,
+		bool crlf
+	)
 	{
 		const string source = """
 			class C
@@ -22,19 +39,10 @@ public sealed partial class ConvergenceTests
 			}
 			""";
 
-		// Only these four rules form or own a gap among fields, as the others judge statements, so they are the states.
-		// The invocation rule stays on in every state as a canary: it has no run here to write.
-		DiagnosticDescriptor[] groupingRules =
-		[
-			DiagnosticDescriptors.SeparateDeclarationRuns,
-			DiagnosticDescriptors.SeparateMemberGroups,
-			DiagnosticDescriptors.SeparateModifierGroups,
-			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
-		];
-
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
-			toggled: groupingRules,
+			selection: (enabled, crlf),
+			toggled: s_gapRules,
 			alwaysOn: [DiagnosticDescriptors.SeparateInvocationRuns]
 		);
 	}
@@ -189,6 +197,8 @@ public sealed partial class ConvergenceTests
 		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
 		{
 			DiagnosticOptions = TestRuleSets.Only(
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+				DiagnosticDescriptors.SeparateInvocationRuns,
 				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns
 			),
 		};

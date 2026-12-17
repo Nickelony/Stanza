@@ -13,6 +13,7 @@ import { LanguageLinks } from './parts.ts';
  */
 export function LanguageSwitch() {
 	const { catalog, language } = usePage();
+
 	const state = useAppState();
 	const levelHash = !hasLevels(language) || state.config.level === defaultLevel ? '' : `#level=${state.config.level}`;
 	const ownHash = encodeHash(catalog, state, language);

@@ -1,0 +1,4 @@
+=== before ===
+const FIRST: u8 = 1;
+
+const SECOND: u8 = 2;

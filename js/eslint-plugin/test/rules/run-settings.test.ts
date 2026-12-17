@@ -84,11 +84,11 @@ describe('configured receiver runs', () => {
 
 	it('keeps multi-line calls and comments out of a receiver run', () => {
 		const code = lines('db.add(cart);', 'await db.flush(', '  options,', ');', '// refresh', 'await db.refresh(cart);', 'finish();');
-		const fixed = fix(code, { ...readPresetRules('strong'), ...invocationRules }, { stanza: { receiverRoots: ['db'] } });
+		const fixed = fix(code, { ...readPresetRules('stanza'), ...invocationRules }, { stanza: { receiverRoots: ['db'] } });
 
 		assert.ok(fixed.includes('db.add(cart);\n\nawait db.flush('), fixed);
 		assert.ok(fixed.includes(');\n\n// refresh'), fixed);
-		assert.equal(fix(fixed, { ...readPresetRules('strong'), ...invocationRules }, { stanza: { receiverRoots: ['db'] } }), fixed);
+		assert.equal(fix(fixed, { ...readPresetRules('stanza'), ...invocationRules }, { stanza: { receiverRoots: ['db'] } }), fixed);
 	});
 
 	it('retains assertion and test root precedence', () => {
@@ -118,9 +118,12 @@ describe('declaration shapes', () => {
 		assert.equal(fix(expected, rules, settings), expected);
 	});
 
-	it('merges declaration shapes by default', () => {
-		const code = lines('const [value] = read();', 'const count = 12;', 'const name = "test";');
-		assert.equal(fix(code, rules), code);
+	it('separates object patterns, array patterns and names by default and merges them on request', () => {
+		const code = lines('const { value } = read();', 'const [a] = pair();', 'const [b] = pair();', 'const count = 12;');
+		const expected = lines('const { value } = read();', '', 'const [a] = pair();', 'const [b] = pair();', '', 'const count = 12;');
+
+		assert.equal(fix(code, rules), expected);
+		assert.equal(fix(expected, rules, { stanza: { declarationShapes: 'merge' } }), code);
 	});
 
 	it('gives object patterns their own shape', () => {

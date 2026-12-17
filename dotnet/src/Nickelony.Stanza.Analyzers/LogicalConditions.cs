@@ -89,7 +89,9 @@ internal static class LogicalConditions
 		return count;
 	}
 
-	/// <summary>Whether the node stands in an <c>Equals</c> method or a comparison operator, both skipped.</summary>
+	/// <summary>
+	/// Whether the node stands in an <c>Equals</c> method or an <c>==</c> or <c>!=</c> operator, which are skipped.
+	/// </summary>
 	public static bool IsInSkippedMember(SyntaxNode node)
 	{
 		foreach (SyntaxNode ancestor in node.Ancestors())
@@ -103,7 +105,9 @@ internal static class LogicalConditions
 
 	private static bool IsBoundary(SyntaxNode node) => node is AnonymousFunctionExpressionSyntax or ArgumentSyntax;
 
-	/// <summary>Whether the node is a member that may write a long comparison, which reads fine.</summary>
+	/// <summary>
+	/// Whether the node is a member that compares for equality, where a long field-by-field comparison reads fine.
+	/// </summary>
 	private static bool IsSkipped(SyntaxNode node)
 	{
 		return node switch

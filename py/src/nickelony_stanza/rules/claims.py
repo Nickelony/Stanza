@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import replace
+
+from bisect import bisect_left
+from dataclasses import dataclass, replace
 from typing import cast
 
 from nickelony_stanza.analysis.classify import Family, read_boundary_families
-from nickelony_stanza.analysis.model import MEMBER_KINDS, STATEMENT_KINDS, Container
+from nickelony_stanza.analysis.model import MEMBER_KINDS, STATEMENT_KINDS, Container, Unit, opens_body
 from nickelony_stanza.analysis.sections import is_section_break
 from nickelony_stanza.analysis.session import Claim, ClaimContext
 from nickelony_stanza.analysis.syntax import (
@@ -20,6 +22,7 @@ from nickelony_stanza.analysis.syntax import (
     is_import,
     is_jump,
     read_value_names,
+    unwrap_await,
 )
 from nickelony_stanza.options import Options
 
@@ -69,7 +72,6 @@ def narrowed_by_assert(container: Container, index: int, options: Options, *, in
     so it narrows none.
     """
     unit = container.units[index]
-
     if not isinstance(unit.node, ast.Assert) or unit.is_multi_line:
         return set()
 
@@ -82,7 +84,6 @@ def narrowed_by_assert(container: Container, index: int, options: Options, *, in
 def read_by_guard(container: Container, index: int, options: Options) -> set[str]:
     """Reads the names the condition of a guard `if` at `index` reads, or none for any other unit."""
     node = container.units[index].node
-
     if not isinstance(node, ast.If) or not is_guard(node, options):
         return set()
 
@@ -106,7 +107,6 @@ def find_guard_run(container: Container, context: ClaimContext) -> tuple[int, in
     so the rules that judge each gap of it stay linear.
     """
     cached = context.memo.get("guard-run")
-
     if cached is not None:
         return cast("tuple[int, int]", cached)
 
@@ -127,12 +127,16 @@ def claim_clause_gap(container: Container, index: int, context: ClaimContext) ->
     return container.kind == "clause"
 
 
+def claim_function_docstring_gap(container: Container, index: int, context: ClaimContext) -> bool:
+    """Asks for the gap below a function docstring, which both rules of the docstring pair judge."""
+    return container.kind == "function" and container.gaps[index].restriction == "function-docstring"
+
+
 def claim_case_gap(*, multi_line: bool) -> Claim:
     """Builds the claim of a rule that keeps two `case` clauses together: one that spans lines, or two that do not."""
 
     def claim(container: Container, index: int, context: ClaimContext) -> bool:
         previous, following = container.units[index], container.units[index + 1]
-
         if container.kind != "match" or (previous.is_multi_line or following.is_multi_line) != multi_line:
             return False
 
@@ -151,7 +155,6 @@ def _joins_as_one_run(
 
     previous, following = container.units[index], container.units[index + 1]
     gap = container.gaps[index]
-
     if previous.is_multi_line or following.is_multi_line or gap.has_comment or gap.restriction is not None:
         return False
 
@@ -161,7 +164,6 @@ def _joins_as_one_run(
 
     runs = context.runs_of(container)
     key = runs.keys[index]
-
     if (
         key is None
         or key != runs.keys[index + 1]
@@ -173,7 +175,6 @@ def _joins_as_one_run(
     # Where declarations are told apart by type, two of different types are two runs.
     if key.family == "declaration" and "typed-declaration" in context.environment.families:
         typed = context.typed_runs_of(container)
-
         if typed.keys[index] != typed.keys[index + 1]:
             return False
 
@@ -215,7 +216,6 @@ def _is_loose_candidate(container: Container, index: int, context: ClaimContext)
     """Tells whether a unit can join a loose run: a single-line statement that no neighbor sits tight against."""
     unit = container.units[index]
     node = unit.node
-
     if not isinstance(node, ast.stmt) or unit.is_multi_line or is_jump(node) or is_import(node) or is_definition(node):
         return False
 
@@ -224,7 +224,7 @@ def _is_loose_candidate(container: Container, index: int, context: ClaimContext)
         stays_blank = container.gaps[gap_index].is_blank and not context.is_kept(gap_index)
         return stays_blank or context.is_claimed_by_others(gap_index)
 
-    return (index == 0 or is_apart(index - 1)) and (index == len(container.gaps) or is_apart(index))
+    return (opens_body(container, index) or is_apart(index - 1)) and (index == len(container.gaps) or is_apart(index))
 
 
 def _find_loose_gaps(container: Container, context: ClaimContext, limit: int) -> frozenset[int]:
@@ -268,7 +268,6 @@ def claim_loose_run(kinds: frozenset[str]) -> Claim:
 
     def claim(container: Container, index: int, context: ClaimContext) -> bool:
         limit = context.environment.options.max_loose_run_size
-
         if container.kind not in kinds or limit == 0:
             return False
 
@@ -281,34 +280,80 @@ def claim_loose_run(kinds: frozenset[str]) -> Claim:
     return claim
 
 
-def claim_jump_gap(container: Container, index: int, context: ClaimContext) -> bool:
-    following = container.units[index + 1]
-
-    if container.kind not in STATEMENT_KINDS or not is_jump(following.node):
+def _calls_returned_name(unit: Unit, name: str) -> bool:
+    if unit.is_multi_line or not isinstance(unit.node, ast.Expr):
         return False
 
-    # The stanza reaches through tight gaps and the joins strong keepers will remove in this pass.
-    # It spans two lines once a reached unit starts above the last line of the unit beside the jump.
+    call = unwrap_await(unit.node.value)
+
+    return (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == name
+    )
+
+
+def _contains_path(parents: set[str], paths: set[str]) -> bool:
+    """Tests the first possible descendant in sorted order, with a final dot to keep whole segments together."""
+    ordered = sorted(path + "." for path in paths)
+
+    for parent in parents:
+        prefix = parent + "."
+        position = bisect_left(ordered, prefix)
+        if position < len(ordered) and ordered[position].startswith(prefix):
+            return True
+
+    return False
+
+
+def claim_jump_gap(container: Container, index: int, context: ClaimContext) -> bool:
+    following = container.units[index + 1].node
+    if container.kind not in STATEMENT_KINDS or not is_jump(following):
+        return False
+
+    mode = context.environment.options.return_gaps
+    value = following.value if mode != "multiline" and isinstance(following, ast.Return) else None
+    receiver = value.id if mode == "unrelated" and isinstance(value, ast.Name) else None
+
+    # Once the stanza spans lines, only a run of calls on the returned name can keep the jump tight.
     last_line = container.units[index].last_line
     start = index
 
-    while last_line - container.units[start].first_line < 1:
-        if (
-            start == 0
-            or (container.gaps[start - 1].is_blank and not context.is_kept(start - 1))
-            or (context.is_claimed_by_others(start - 1) and not context.is_kept(start - 1))
+    while True:
+        unit = container.units[start]
+
+        if receiver is not None and not _calls_returned_name(unit, receiver):
+            receiver = None
+
+        if unit.first_line < last_line and receiver is None:
+            return True
+
+        if opens_body(container, start) or (
+            (container.gaps[start - 1].is_blank or context.is_claimed_by_others(start - 1))
+            and not context.is_kept(start - 1)
         ):
-            return False
+            break
 
         start -= 1
 
-    return True
+    if value is None or unit.first_line < last_line:
+        return False
+
+    # Statements separated by semicolons share the line above the return.
+    reads = read_value_names(value, paths=True)
+    above: set[str] = set()
+
+    for previous in container.units[start : index + 1]:
+        if previous.node is not None:
+            above.update(read_value_names(previous.node, include_bindings=True, paths=True))
+
+    return not (_contains_path(above, reads) or _contains_path(reads, above))
 
 
 def _read_checked_names(container: Container, index: int, options: Options) -> set[str] | None:
     unit = container.units[index]
     node = unit.node
-
     if unit.is_multi_line and is_assertion(node, options):
         return None
 
@@ -324,11 +369,18 @@ def _read_checked_names(container: Container, index: int, options: Options) -> s
     return read_value_names(node.value) if isinstance(node, ast.Expr) else set()
 
 
-def read_checked_stanza_gaps(
-    container: Container, options: Options
-) -> tuple[frozenset[int], frozenset[int], frozenset[int]]:
+@dataclass(frozen=True)
+class CheckedStanzaGaps:
+    guard_borders: frozenset[int] = frozenset()
+    assertion_borders: frozenset[int] = frozenset()
+    guarded_bindings: frozenset[int] = frozenset()
+    asserted_bindings: frozenset[int] = frozenset()
+
+
+def read_checked_stanza_gaps(container: Container, options: Options) -> CheckedStanzaGaps:
     """Reads the outer borders and inner binding gaps of checked stanzas, uncached: the test seam of their cost."""
-    borders: set[int] = set()
+    guard_borders: set[int] = set()
+    assertion_borders: set[int] = set()
     guarded_bindings: set[int] = set()
     asserted_bindings: set[int] = set()
 
@@ -378,7 +430,6 @@ def read_checked_stanza_gaps(
             and container.gaps[end].restriction is None
         ):
             following = checks[end + 1]
-
             if following is None:
                 break
 
@@ -388,7 +439,6 @@ def read_checked_stanza_gaps(
 
         while start > 0:
             gap = container.gaps[start - 1]
-
             if gap.has_comment or gap.is_joined or gap.restriction is not None:
                 break
 
@@ -399,28 +449,31 @@ def read_checked_stanza_gaps(
 
         (asserted_bindings if opens_with_assert else guarded_bindings).update(range(start, index))
 
-        if start > 0:
-            borders.add(start - 1)
+        if not opens_body(container, start):
+            (assertion_borders if assert_only else guard_borders).add(start - 1)
 
         if end < len(container.gaps) and not assert_only:
-            borders.add(end)
+            guard_borders.add(end)
 
         index = end + 1
 
-    return frozenset(borders), frozenset(guarded_bindings), frozenset(asserted_bindings)
+    return CheckedStanzaGaps(
+        guard_borders=frozenset(guard_borders),
+        assertion_borders=frozenset(assertion_borders),
+        guarded_bindings=frozenset(guarded_bindings),
+        asserted_bindings=frozenset(asserted_bindings),
+    )
 
 
-def find_checked_stanza_gaps(
-    container: Container, context: ClaimContext
-) -> tuple[frozenset[int], frozenset[int], frozenset[int]]:
+def find_checked_stanza_gaps(container: Container, context: ClaimContext) -> CheckedStanzaGaps:
     """Finds outer borders and internal binding gaps of guard and narrowing-assert stanzas."""
     if container.kind not in STATEMENT_KINDS:
-        return frozenset(), frozenset(), frozenset()
+        return CheckedStanzaGaps()
 
     if "checked-stanzas" not in context.memo:
         context.memo["checked-stanzas"] = read_checked_stanza_gaps(container, context.environment.options)
 
-    return cast("tuple[frozenset[int], frozenset[int], frozenset[int]]", context.memo["checked-stanzas"])
+    return cast(CheckedStanzaGaps, context.memo["checked-stanzas"])
 
 
 def is_stanza_anchor_stable(
@@ -431,7 +484,7 @@ def is_stanza_anchor_stable(
 
     Gathering never takes that boundary, because the gap a keeper joins makes its binding no loose statement.
     """
-    if index == 0:
+    if opens_body(container, index):
         return True
 
     if context.is_held_by("ZA3061", index - 1):

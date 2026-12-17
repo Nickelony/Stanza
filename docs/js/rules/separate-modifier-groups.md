@@ -1,6 +1,6 @@
 # separate-modifier-groups
 
-**Level: strong.**
+**Level: stanza.**
 Separates a run of two or more neighboring members of one kind that share their access, `static` and `readonly` modifiers
 from the members beside it.
 
@@ -48,3 +48,7 @@ class Session {
 ## C# counterpart
 
 [ZA0018 - Separate modifier groups](../../csharp/rules/ZA0018-Separate-modifier-groups.md).
+
+## Rust counterpart
+
+[`separate-visibility-groups`](../../rust/rules/separate-visibility-groups.md).

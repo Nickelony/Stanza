@@ -1,6 +1,6 @@
 # separate-assignment-runs
 
-**Level: strong.**
+**Level: stanza.**
 Separates a run of two or more neighboring assignments from the statements beside it,
 so the lines that set state read apart from the calls around them.
 
@@ -34,3 +34,11 @@ initialize();
 [ZA0009 - Separate assignment runs](../../csharp/rules/ZA0009-Separate-assignment-runs.md),
 without [`stanza_assignment_targets`](../../csharp/options/stanza_assignment_targets.md),
 because the split by field, property, local and element needs a symbol and the default of that key does not split.
+
+## Rust counterpart
+
+[`separate-assignment-runs`](../../rust/rules/separate-assignment-runs.md).
+
+## Lua counterpart
+
+[`separate-assignment-runs`](../../lua/rules/separate-assignment-runs.md).

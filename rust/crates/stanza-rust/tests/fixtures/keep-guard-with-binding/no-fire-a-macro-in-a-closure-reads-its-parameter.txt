@@ -1,0 +1,9 @@
+=== before ===
+fn check(xs: &[i32], id: &str) -> bool {
+    let x = limit();
+
+    if xs.iter().any(|x| format!("{x}") == id) {
+        return false;
+    }
+    x > 0
+}

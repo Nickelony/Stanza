@@ -41,12 +41,15 @@ it('loads the order', () => {
   `assert.equal(x, 3)` and `expect(x).toBe(3)` compare a value and narrow nothing.
 - A contiguous assertion phase containing an ordinary result check retains its separate phase. A narrowing-only
   assertion chain can keep the bindings it checks. Comments end the phase, and multi-line assertions stay outside.
+- A single-line call of a root in `guardRoots` alone keeps the narrowing assertions directly above it in the assert phase.
+  A following `if` guard lets them stay with their bindings.
 - The binding is read as [`keep-guard-with-binding`](keep-guard-with-binding.md) reads one, and it may span several lines.
 - A comment between the two, a trailing comment included, keeps the blank line.
 - The rule wins the gap it judges, so no rule that adds a blank line asks for it.
 - The rule judges the statements of a block, a switch case, a static block, a module block and a file.
 - In a block, the rule keeps the whole contiguous binding group with its checks when the chain reads every binding
-  and opens with a narrowing assertion that leads no assert phase, whether or not [`separate-checked-stanzas`](separate-checked-stanzas.md) is enabled.
+  and opens with a narrowing assertion that leads no assert phase, whether or not either stanza rule is enabled.
+  The chain may contain [only assertions](separate-narrowing-assertion-stanzas.md) or [a guard](separate-checked-stanzas.md).
 - A separation another rule asks for inside the kept group moves above the group, as the [rule map](../../../js/eslint-plugin/docs/Rule-map.md#rules-that-keep-a-pair-together) says.
 - The rule is in no preset, because it removes blank lines an author wrote on purpose; enable it with an entry of its own.
 
@@ -57,3 +60,7 @@ it('loads the order', () => {
 ## Python counterpart
 
 [ZA3060 - keep-assertion-with-binding](../../python/rules/ZA3060-keep-assertion-with-binding.md).
+
+## Lua counterpart
+
+[`keep-assertion-with-binding`](../../lua/rules/keep-assertion-with-binding.md).

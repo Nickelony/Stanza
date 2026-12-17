@@ -29,8 +29,8 @@ const string Project = """
 - A wrapped [leaf](../../Terms.md) spans more than one line,
   so this rule leaves its gap alone under either scope, and a blank line already there stays.
   See [`stanza_markup_scope`](../../csharp/options/stanza_markup_scope.md).
-- This rule removes the blank line above a comment that stands directly above the later element.
-  Where [`ZA2004`](ZA2004-Separate-a-commented-markup-element.md) is enabled too, that rule writes nothing there.
+- This rule removes the blank line above a comment or processing instruction that leads the later element
+  unless [`ZA2004`](ZA2004-Separate-a-commented-markup-element.md) is on there.
 - [`stanza_markup_max_blank_lines`](../../csharp/options/stanza_markup_max_blank_lines.md) says how this rule and the blank-line cap share a gap.
 - The analyzer reads only the raw string literals that [`stanza_markup_literals`](../../csharp/options/stanza_markup_literals.md) picks, by default those marked as XML.
   No [level](../../csharp/Presets.md) enables the rule, so there only its own severity line does, the line `stanza-markup` reads too.

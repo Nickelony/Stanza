@@ -1,0 +1,11 @@
+=== before ===
+-- License.
+-- stylua: ignore start
+local a   = require("a")
+-- stylua: ignore end
+=== after ===
+-- License.
+
+-- stylua: ignore start
+local a   = require("a")
+-- stylua: ignore end

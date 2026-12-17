@@ -1,0 +1,11 @@
+=== before ===
+local a = 1
+-- Logs both.
+log("a")
+log("b")
+=== after ===
+local a = 1
+
+-- Logs both.
+log("a")
+log("b")

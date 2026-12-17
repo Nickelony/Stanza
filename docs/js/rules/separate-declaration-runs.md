@@ -1,6 +1,6 @@
 # separate-declaration-runs
 
-**Level: moderate.**
+**Level: stanza.**
 Separates a run of two or more neighboring declarations of one kind from the statements beside it.
 
 ```ts
@@ -25,22 +25,30 @@ log(attempts);
 
 ## Settings
 
-`declarationShapes` defaults to `'merge'`, where every declaration of one kind can share a run.
-`'split'` gives three shapes a run key each: an array pattern as in `const [a, b] = pair;`,
-an object pattern as in `const { a, b } = pair;`, and a plain name.
+`declarationShapes` defaults to `'split'`.
+Array patterns such as `const [a, b] = pair;`, object patterns such as `const { a, b } = pair;` and plain names form separate runs.
+With `'merge'`, declarations of one kind can share a run across shapes.
 The C# and Python settings split two ways, destructuring from ordinary declarations, where this rule tells array patterns from object patterns too.
 
 - A React hook such as `const [state, setState] = useState();` is an array pattern.
-- A declaration whose declarators mix shapes forms no run with its neighbors.
+- Under `'split'`, a declaration whose declarators mix shapes forms no run with its neighbors.
 - The keyword distinguishes `const`, `let` and `var`, and a type annotation makes no kind,
   so `const a: number = 1;` and `const b = 2;` share a run.
 - The keep-run rule reads the same keys.
 
 ```js
-export default [{ settings: { stanza: { declarationShapes: 'merge' } } }];
+export default [{ settings: { stanza: { declarationShapes: 'split' } } }];
 ```
 
 ## C# counterpart
 
 [ZA0002 - Separate declaration runs](../../csharp/rules/ZA0002-Separate-declaration-runs.md)
 and [ZA0003 - Separate same-type declaration runs](../../csharp/rules/ZA0003-Separate-same-type-declaration-runs.md).
+
+## Rust counterpart
+
+[`separate-declaration-runs`](../../rust/rules/separate-declaration-runs.md).
+
+## Lua counterpart
+
+[`separate-declaration-runs`](../../lua/rules/separate-declaration-runs.md).

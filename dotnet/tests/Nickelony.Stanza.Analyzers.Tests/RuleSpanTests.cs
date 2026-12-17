@@ -50,22 +50,16 @@ public sealed class RuleSpanTests
 		{
 			["stanza_max_line_lenght"] = "100",
 		},
-	};
 
-	// A rule that ships on and owns the gap of a row, keyed by rule ID; the row runs with it off.
-	private static readonly Dictionary<string, DiagnosticDescriptor[]> s_ownersOff = new(
-		StringComparer.Ordinal
-	)
-	{
-		[DiagnosticDescriptors.SeparateReceiverGroups.Id] =
-		[
-			DiagnosticDescriptors.SeparateInvocationRuns,
-		],
+		[DiagnosticDescriptors.UseValidStanzaValue.Id] = new Dictionary<string, string>
+		{
+			["stanza_max_parameters"] = "abc",
+		},
 
-		[DiagnosticDescriptors.SeparateCommentedSibling.Id] =
-		[
-			DiagnosticDescriptors.KeepSingleLineInitializerMembersTogether,
-		],
+		[DiagnosticDescriptors.ReportSurveyCounts.Id] = new Dictionary<string, string>
+		{
+			["stanza_survey"] = "true",
+		},
 	};
 
 	// Each location reads as the first line of its text, then its line and column.
@@ -418,6 +412,21 @@ public sealed class RuleSpanTests
 		],
 
 		[
+			DiagnosticDescriptors.KeepBackingFieldWithProperty.Id,
+
+			"""
+				class C
+				{
+					private int count;
+
+					public int Count => count;
+				}
+				""",
+
+			"public@5:2+private int count;@3:2",
+		],
+
+		[
 			DiagnosticDescriptors.KeepAccumulatorWithLoop.Id,
 
 			"""
@@ -482,6 +491,21 @@ public sealed class RuleSpanTests
 		],
 
 		[
+			DiagnosticDescriptors.SeparateDocumentedSibling.Id,
+
+			"""
+				class C
+				{
+					int first;
+					/// <summary>The second field.</summary>
+					int second;
+				}
+				""",
+
+			"int@5:2+int first;@3:2",
+		],
+
+		[
 			DiagnosticDescriptors.SeparateJumpStatement.Id,
 
 			"""
@@ -528,6 +552,21 @@ public sealed class RuleSpanTests
 				""",
 
 			"a@4:2+if (x == 0) return;@3:2",
+		],
+
+		[
+			DiagnosticDescriptors.SeparateNarrowingAssertionStanza.Id,
+
+			"""
+				void M(string x)
+				{
+					a = 1;
+					System.Diagnostics.Debug.Assert(x != null);
+					b = 2;
+				}
+				""",
+
+			"System@4:2+a = 1;@3:2",
 		],
 
 		[
@@ -624,6 +663,21 @@ public sealed class RuleSpanTests
 		],
 
 		[
+			DiagnosticDescriptors.ResetBlankLines.Id,
+
+			"""
+				class C
+				{
+					private int _total;
+
+					private int _count;
+				}
+				""",
+
+			"@4:1",
+		],
+
+		[
 			DiagnosticDescriptors.SeparateImportSection.Id,
 
 			"""
@@ -662,6 +716,18 @@ public sealed class RuleSpanTests
 				""",
 
 			"class@2:1+N@1:11",
+		],
+
+		[
+			DiagnosticDescriptors.SeparateFileHeader.Id,
+
+			"""
+				// Copyright (c) Acme.
+				// Licensed under the MIT license.
+				using System;
+				""",
+
+			"// Licensed under the MIT license.@2:1",
 		],
 
 		[
@@ -1303,6 +1369,36 @@ public sealed class RuleSpanTests
 		],
 
 		[
+			DiagnosticDescriptors.AddTrailingPatternComma.Id,
+
+			"""
+				class C
+				{
+					bool M(int[] a) => a is [
+					1
+					];
+				}
+				""",
+
+			"1@4:2",
+		],
+
+		[
+			DiagnosticDescriptors.RemoveTrailingPatternComma.Id,
+
+			"""
+				class C
+				{
+					bool M(int[] a) => a is [
+					1,
+					];
+				}
+				""",
+
+			",@4:3",
+		],
+
+		[
 			DiagnosticDescriptors.AddTrailingComma.Id,
 
 			"""
@@ -1621,6 +1717,19 @@ public sealed class RuleSpanTests
 				""",
 
 			"class@2:1",
+		],
+
+		[DiagnosticDescriptors.UseValidStanzaValue.Id, "class C { }", "class@1:1"],
+
+		[
+			DiagnosticDescriptors.ReportSurveyCounts.Id,
+
+			"""
+				// The report lands on the first character of each file.
+				class C { }
+				""",
+
+			"/@1:1|/@1:1|/@1:1",
 		],
 
 		[
@@ -2014,7 +2123,7 @@ public sealed class RuleSpanTests
 		],
 
 		[
-			DiagnosticDescriptors.OrderItemsOfDocumentationList.Id,
+			DiagnosticDescriptors.OrderElementsOfDocumentationList.Id,
 
 			"""
 				/// <list type="table">
@@ -2056,6 +2165,41 @@ public sealed class RuleSpanTests
 
 			"internal@3:1+/// <summary>Binds the options from the configuration section.</summary>@1:1",
 		],
+
+		[
+			DiagnosticDescriptors.KeepAttributeWithDeclaration.Id,
+
+			"""
+				[Obsolete]
+
+				internal int Bind()
+				""",
+
+			"]@1:10+internal@3:1",
+		],
+
+		[
+			DiagnosticDescriptors.JoinNeighboringAttributeLists.Id,
+
+			"""
+				[Obsolete]
+				[Serializable]
+				internal sealed class Sample { }
+				""",
+
+			"[Serializable]@2:1",
+		],
+
+		[
+			DiagnosticDescriptors.SplitAttributeList.Id,
+
+			"""
+				[Obsolete, Serializable]
+				internal sealed class Sample { }
+				""",
+
+			"[Obsolete, Serializable]@1:1",
+		],
 	];
 
 	[TestMethod]
@@ -2078,9 +2222,8 @@ public sealed class RuleSpanTests
 			{
 				AnalyzerConfigOptions = s_options.GetValueOrDefault(ruleId),
 
-				DiagnosticOptions = TestRuleSets.OnSuppressingOthersOf(
-					[analyzer.SupportedDiagnostics.Single()],
-					s_ownersOff.GetValueOrDefault(ruleId, [])
+				DiagnosticOptions = TestRuleSets.Only(
+					TestRuleSets.WithRunOwner(analyzer.SupportedDiagnostics.Single())
 				),
 
 				RequireCompiles = false,
@@ -2142,7 +2285,10 @@ public sealed class RuleSpanTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Diagnostic diagnostic = result.Diagnostics.Single();
 

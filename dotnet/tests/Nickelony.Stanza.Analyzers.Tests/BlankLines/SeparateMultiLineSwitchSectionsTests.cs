@@ -26,7 +26,10 @@ public sealed class SeparateMultiLineSwitchSectionsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchSections)
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -72,7 +75,10 @@ public sealed class SeparateMultiLineSwitchSectionsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchSections)
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -114,7 +120,10 @@ public sealed class SeparateMultiLineSwitchSectionsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchSections)
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -164,7 +173,10 @@ public sealed class SeparateMultiLineSwitchSectionsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchSectionsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchSections)
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 

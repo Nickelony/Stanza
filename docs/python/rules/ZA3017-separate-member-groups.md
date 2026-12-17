@@ -1,12 +1,11 @@
 # ZA3017 - separate-member-groups
 
-**Level: moderate.**
-Separates the docstring of a class and the runs of two or more fields or attributes of one kind from their neighbors.
+**Level: stanza.**
+Separates runs of two or more fields or attributes of one kind from their neighbors in a class.
 
 ```python
 # Before
 class Order:
-    """A customer order."""
     id: int
     total: float
     LIMIT = 10
@@ -14,8 +13,6 @@ class Order:
 
 # After
 class Order:
-    """A customer order."""
-
     id: int
     total: float
 
@@ -25,7 +22,7 @@ class Order:
 
 - A field is an annotated assignment, as in a dataclass, and an attribute is an assignment without an annotation.
 - Members group by kind, so a run of fields stands apart from a run of attributes.
-- The blank line below the class docstring is the one Black and `ruff format` force, as PEP 257 asks.
+- [`ZA3802`](ZA3802-separate-class-docstring.md) separates the class docstring from the first statement below it.
 - The gaps beside a method or a nested class belong to the formatters, so this rule leaves them as written.
 - A lone attribute stays tight against the member beside it.
 
@@ -36,3 +33,7 @@ class Order:
 ## JS counterpart
 
 [`separate-member-groups`](../../js/rules/separate-member-groups.md).
+
+## Rust counterpart
+
+[`separate-item-groups`](../../rust/rules/separate-item-groups.md).

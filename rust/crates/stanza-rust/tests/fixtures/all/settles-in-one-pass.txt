@@ -1,0 +1,33 @@
+=== before ===
+mod shapes {
+
+    struct Square(u32);
+    impl Square {
+
+        fn area(&self) -> u32 {
+            let side = self.0;
+            let doubled = side * 2;
+            if side > doubled {
+                return 0;
+            }
+            side * side
+
+        }
+    }
+}
+=== after ===
+mod shapes {
+    struct Square(u32);
+
+    impl Square {
+        fn area(&self) -> u32 {
+            let side = self.0;
+            let doubled = side * 2;
+            if side > doubled {
+                return 0;
+            }
+
+            side * side
+        }
+    }
+}

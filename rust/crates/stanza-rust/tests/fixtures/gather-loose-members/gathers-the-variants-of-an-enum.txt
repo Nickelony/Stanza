@@ -1,0 +1,17 @@
+=== before ===
+enum Step {
+    Read,
+
+    Parse(u8),
+
+    Check,
+
+    Write,
+}
+=== after ===
+enum Step {
+    Read,
+    Parse(u8),
+    Check,
+    Write,
+}

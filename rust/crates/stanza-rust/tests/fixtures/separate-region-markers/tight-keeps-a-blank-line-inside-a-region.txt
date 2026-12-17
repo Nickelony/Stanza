@@ -1,0 +1,15 @@
+=== region-padding ===
+tight
+=== before ===
+fn total(items: &[u32]) -> u32 {
+    let mut sum = 0;
+
+    // #region Loop
+
+    for item in items {
+        sum += item;
+    }
+    // #endregion
+
+    sum
+}

@@ -2,12 +2,14 @@
   "format": 1,
   "keys": [
     "assertion-roots",
+    "base-call-gaps",
     "declaration-shapes",
     "disable",
     "enable",
     "exclude",
     "formatter",
     "guard-roots",
+    "last-word",
     "level",
     "max-loose-run-size",
     "named-argument-ignore",
@@ -18,8 +20,12 @@
     "named-argument-sources",
     "receiver-comparison",
     "receiver-roots",
+    "region-padding",
+    "report-only",
+    "return-gaps",
     "source-roots",
-    "subscription-roots"
+    "subscription-roots",
+    "suppression-block-padding"
   ],
   "options": {
     "assertion-roots": {
@@ -32,12 +38,21 @@
       ],
       "kind": "list"
     },
+    "base-call-gaps": {
+      "choices": [
+        "both",
+        "opening",
+        "closing"
+      ],
+      "default": "both",
+      "kind": "word"
+    },
     "declaration-shapes": {
       "choices": [
         "merge",
         "split"
       ],
-      "default": "merge",
+      "default": "split",
       "kind": "word"
     },
     "formatter": {
@@ -48,6 +63,14 @@
         "none"
       ],
       "default": "auto",
+      "kind": "word"
+    },
+    "last-word": {
+      "choices": [
+        "stanza",
+        "formatter"
+      ],
+      "default": "stanza",
       "kind": "word"
     },
     "max-loose-run-size": {
@@ -108,6 +131,23 @@
       "default": "root",
       "kind": "word"
     },
+    "region-padding": {
+      "choices": [
+        "padded",
+        "tight"
+      ],
+      "default": "padded",
+      "kind": "word"
+    },
+    "return-gaps": {
+      "choices": [
+        "multiline",
+        "multiline-or-unrelated",
+        "unrelated"
+      ],
+      "default": "multiline",
+      "kind": "word"
+    },
     "subscription-roots": {
       "default": [
         "connect",
@@ -119,158 +159,212 @@
         "add_done_callback"
       ],
       "kind": "list"
+    },
+    "suppression-block-padding": {
+      "choices": [
+        "padded",
+        "tight"
+      ],
+      "default": "tight",
+      "kind": "word"
     }
   },
   "rules": [
     {
       "code": "ZA3001",
-      "level": "moderate",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-multi-line-constructs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3002",
-      "level": "moderate",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-declaration-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3003",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-same-type-declaration-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3004",
-      "level": "moderate",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-invocation-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3005",
-      "level": "moderate",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-assertion-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3006",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-await-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3007",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-yield-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3008",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-subscription-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3009",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-assignment-runs",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3010",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "separate-receiver-groups",
       "opposite": null,
       "role": "separate"
     },
     {
-      "code": "ZA3011",
-      "level": "strong",
+      "code": "ZA3012",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-guard-clauses",
       "opposite": null,
       "role": "separate"
     },
     {
-      "code": "ZA3012",
-      "level": "opt-in",
-      "name": "separate-checked-stanzas",
-      "opposite": null,
-      "role": "separate"
-    },
-    {
       "code": "ZA3013",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-jump-statements",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3014",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-base-call",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3016",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-commented-siblings",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3017",
-      "level": "moderate",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-member-groups",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3019",
-      "level": "minimal",
+      "formatter_undoes": false,
+      "level": "recommended",
       "name": "separate-import-section",
       "opposite": null,
       "role": "separate"
     },
     {
-      "code": "ZA3021",
-      "level": "minimal",
+      "code": "ZA3020",
+      "formatter_undoes": true,
+      "level": "stanza",
+      "name": "separate-import-groups",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3022",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-file-header",
       "opposite": null,
       "role": "separate"
     },
     {
+      "code": "ZA3023",
+      "formatter_undoes": false,
+      "level": "opt-in",
+      "name": "separate-checked-stanzas",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3024",
+      "formatter_undoes": false,
+      "level": "opt-in",
+      "name": "separate-narrowing-assertion-stanzas",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3051",
+      "formatter_undoes": false,
+      "level": "minimal",
+      "name": "collapse-extra-blank-lines",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
       "code": "ZA3052",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "gather-loose-statements",
       "opposite": null,
       "role": "gather"
     },
     {
       "code": "ZA3053",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "gather-loose-members",
       "opposite": null,
       "role": "gather"
     },
     {
       "code": "ZA3054",
-      "level": "moderate",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "keep-two-units-together",
       "opposite": null,
       "role": "keep"
     },
     {
       "code": "ZA3055",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-statement-runs-together",
       "opposite": null,
@@ -278,6 +372,7 @@
     },
     {
       "code": "ZA3056",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-member-runs-together",
       "opposite": null,
@@ -285,6 +380,7 @@
     },
     {
       "code": "ZA3057",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-guard-clauses-together",
       "opposite": null,
@@ -292,13 +388,15 @@
     },
     {
       "code": "ZA3058",
-      "level": "opt-in",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "keep-guard-with-binding",
       "opposite": null,
       "role": "keep"
     },
     {
       "code": "ZA3059",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-jump-with-binding",
       "opposite": null,
@@ -306,6 +404,7 @@
     },
     {
       "code": "ZA3060",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-assertion-with-binding",
       "opposite": null,
@@ -313,6 +412,7 @@
     },
     {
       "code": "ZA3061",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-dependent-bindings-together",
       "opposite": null,
@@ -320,6 +420,7 @@
     },
     {
       "code": "ZA3062",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-initialization-with-calls",
       "opposite": null,
@@ -327,6 +428,7 @@
     },
     {
       "code": "ZA3063",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-accumulator-with-loop",
       "opposite": null,
@@ -334,6 +436,7 @@
     },
     {
       "code": "ZA3064",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-receiver-groups-together",
       "opposite": null,
@@ -341,13 +444,15 @@
     },
     {
       "code": "ZA3111",
-      "level": "moderate",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "separate-multi-line-cases",
       "opposite": "ZA3112",
       "role": "separate"
     },
     {
       "code": "ZA3112",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "keep-multi-line-cases-together",
       "opposite": "ZA3111",
@@ -355,13 +460,87 @@
     },
     {
       "code": "ZA3113",
-      "level": "minimal",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "keep-single-line-cases-together",
       "opposite": null,
       "role": "keep"
     },
     {
+      "code": "ZA3141",
+      "formatter_undoes": true,
+      "level": "stanza",
+      "name": "separate-multi-line-collection-elements",
+      "opposite": "ZA3142",
+      "role": "separate"
+    },
+    {
+      "code": "ZA3142",
+      "formatter_undoes": false,
+      "level": "opt-in",
+      "name": "keep-multi-line-collection-elements-together",
+      "opposite": "ZA3141",
+      "role": "keep"
+    },
+    {
+      "code": "ZA3143",
+      "formatter_undoes": false,
+      "level": "minimal",
+      "name": "keep-single-line-collection-elements-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3151",
+      "formatter_undoes": true,
+      "level": "stanza",
+      "name": "separate-multi-line-arguments",
+      "opposite": "ZA3152",
+      "role": "separate"
+    },
+    {
+      "code": "ZA3152",
+      "formatter_undoes": false,
+      "level": "opt-in",
+      "name": "keep-multi-line-arguments-together",
+      "opposite": "ZA3151",
+      "role": "keep"
+    },
+    {
+      "code": "ZA3153",
+      "formatter_undoes": false,
+      "level": "minimal",
+      "name": "keep-single-line-arguments-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3161",
+      "formatter_undoes": true,
+      "level": "stanza",
+      "name": "separate-multi-line-parameters",
+      "opposite": "ZA3162",
+      "role": "separate"
+    },
+    {
+      "code": "ZA3162",
+      "formatter_undoes": false,
+      "level": "opt-in",
+      "name": "keep-multi-line-parameters-together",
+      "opposite": "ZA3161",
+      "role": "keep"
+    },
+    {
+      "code": "ZA3163",
+      "formatter_undoes": false,
+      "level": "minimal",
+      "name": "keep-single-line-parameters-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
       "code": "ZA3201",
+      "formatter_undoes": false,
       "level": "opt-in",
       "name": "separate-clause-keywords",
       "opposite": "ZA3202",
@@ -369,6 +548,7 @@
     },
     {
       "code": "ZA3202",
+      "formatter_undoes": false,
       "level": "minimal",
       "name": "keep-clause-keywords-adjacent",
       "opposite": "ZA3201",
@@ -376,24 +556,99 @@
     },
     {
       "code": "ZA3203",
+      "formatter_undoes": false,
       "level": "minimal",
       "name": "remove-block-padding",
       "opposite": null,
       "role": "keep"
     },
     {
+      "code": "ZA3401",
+      "formatter_undoes": false,
+      "level": "stanza",
+      "name": "separate-region-markers",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3403",
+      "formatter_undoes": false,
+      "level": "stanza",
+      "name": "separate-suppression-blocks",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3404",
+      "formatter_undoes": false,
+      "level": "stanza",
+      "name": "remove-suppression-block-padding",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3405",
+      "formatter_undoes": false,
+      "level": "stanza",
+      "name": "name-closing-region-marker",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3407",
+      "formatter_undoes": false,
+      "level": "stanza",
+      "name": "remove-empty-regions",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
       "code": "ZA3501",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "name-call-arguments",
       "opposite": null,
       "role": "separate"
     },
     {
       "code": "ZA3502",
-      "level": "strong",
+      "formatter_undoes": false,
+      "level": "stanza",
       "name": "name-literal-arguments",
       "opposite": null,
       "role": "separate"
+    },
+    {
+      "code": "ZA3701",
+      "formatter_undoes": false,
+      "level": "minimal",
+      "name": "keep-decorator-with-definition",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "code": "ZA3801",
+      "formatter_undoes": false,
+      "level": "opt-in",
+      "name": "separate-docstring-from-body",
+      "opposite": "ZA3905",
+      "role": "separate"
+    },
+    {
+      "code": "ZA3802",
+      "formatter_undoes": false,
+      "level": "minimal",
+      "name": "separate-class-docstring",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "code": "ZA3905",
+      "formatter_undoes": false,
+      "level": "recommended",
+      "name": "keep-docstring-with-body",
+      "opposite": "ZA3801",
+      "role": "keep"
     }
   ]
 }

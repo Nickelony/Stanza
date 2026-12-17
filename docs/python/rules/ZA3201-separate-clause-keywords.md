@@ -36,3 +36,7 @@ else:
 ## JS counterpart
 
 None. JS Stanza leaves clause keywords to Prettier.
+
+## Lua counterpart
+
+[`separate-clause-keywords`](../../lua/rules/separate-clause-keywords.md).

@@ -5,17 +5,19 @@ from __future__ import annotations
 import os
 import stat
 import sys
+
 from pathlib import Path
 
 import pytest
 
-from nickelony_stanza.atomic_write import TEMPORARY_SUFFIX, write_atomically
+from nickelony_stanza import cli
+from nickelony_stanza.analysis.document import Document, read_document
+from nickelony_stanza.atomic_write import TEMPORARY_SUFFIX, FileSnapshot, write_atomically
 from nickelony_stanza.cli import run
 from nickelony_stanza.paths import collect_files
 
-BEFORE = "a = 1\nb = 2\nrun()\n"
-AFTER = "a = 1\nb = 2\n\nrun()\n"
-
+BEFORE = "import os\nrun()\n"
+AFTER = "import os\n\nrun()\n"
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="the mode bits of Windows are the read-only flag only")
 
 
@@ -27,7 +29,7 @@ def test_a_write_replaces_the_file_and_leaves_no_temporary_file(tmp_path: Path) 
     path = tmp_path / "a.py"
     path.write_text(BEFORE)
 
-    write_atomically(path, AFTER.encode())
+    write_atomically(FileSnapshot.read(path), AFTER.encode())
 
     assert path.read_text() == AFTER
     assert _names(tmp_path) == ["a.py"]
@@ -61,7 +63,7 @@ def test_an_interrupt_while_writing_removes_the_temporary_file(tmp_path: Path, m
     monkeypatch.setattr(os, "fsync", interrupt)
 
     with pytest.raises(KeyboardInterrupt):
-        write_atomically(path, AFTER.encode())
+        write_atomically(FileSnapshot.read(path), AFTER.encode())
 
     assert path.read_text() == BEFORE
     assert _names(tmp_path) == ["a.py"]
@@ -89,7 +91,7 @@ def test_a_write_through_a_link_replaces_the_target_and_keeps_the_link(tmp_path:
     except OSError:
         pytest.skip("this machine cannot make a symbolic link")
 
-    write_atomically(link, AFTER.encode())
+    write_atomically(FileSnapshot.read(link), AFTER.encode())
 
     assert link.is_symlink()
     assert target.read_text() == AFTER
@@ -135,3 +137,114 @@ def test_a_directory_scan_skips_a_link_inside_an_excluded_directory_even_to_a_ke
     files = collect_files(["."], ["excluded/**"])
 
     assert [path.as_posix() for path in files] == ["kept.py"]
+
+
+@pytest.mark.parametrize("command", [["fix"], ["format", "--formatter", "none"]])
+@pytest.mark.parametrize("replace", [False, True])
+def test_a_save_before_replacement_survives_even_if_the_size_or_bytes_match(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    replace: bool,
+) -> None:
+    path = tmp_path / "a.py"
+    path.write_bytes(BEFORE.encode())
+
+    saved = BEFORE.encode() if replace else BEFORE.replace("run", "log").encode()
+    flush = os.fsync
+
+    def save(descriptor: int) -> None:
+        flush(descriptor)
+
+        if replace:
+            other = tmp_path / "new.py"
+            other.write_bytes(saved)
+            other.replace(path)
+        else:
+            path.write_bytes(saved)
+
+    monkeypatch.setattr(os, "fsync", save)
+
+    assert run([*command, str(path)]) == 2
+    assert "changed" in capsys.readouterr().err
+    assert path.read_bytes() == saved
+    assert _names(tmp_path) == ["a.py"]
+
+
+_COMMANDS = [
+    (["check"], 1),
+    (["format", "--formatter", "none", "--check"], 1),
+    (["fix"], 2),
+    (["format", "--formatter", "none"], 2),
+]
+
+
+@pytest.mark.parametrize(("command", "status"), _COMMANDS)
+def test_a_save_right_after_the_read_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: list[str], status: int
+) -> None:
+    path = tmp_path / "a.py"
+    path.write_bytes(BEFORE.encode())
+    saved = BEFORE.encode() + b"# saved\n"
+
+    def save(data: bytes) -> Document:
+        path.write_bytes(saved)
+        return read_document(data)
+
+    monkeypatch.setattr(cli, "read_document", save)
+
+    assert run([*command, str(path)]) == status
+    assert path.read_bytes() == saved
+    assert _names(tmp_path) == ["a.py"]
+
+
+def test_a_redirected_link_leaves_both_targets_alone(tmp_path: Path) -> None:
+    target = tmp_path / "a.py"
+    other = tmp_path / "b.py"
+    link = tmp_path / "link.py"
+
+    target.write_bytes(BEFORE.encode())
+    other.write_bytes(BEFORE.encode())
+
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("this machine cannot make a symbolic link")
+
+    original = FileSnapshot.read(link)
+    link.unlink()
+    link.symlink_to(other)
+
+    with pytest.raises(OSError, match="changed"):
+        write_atomically(original, AFTER.encode())
+
+    assert link.is_symlink()
+    assert link.resolve() == other.resolve()
+    assert target.read_text() == other.read_text() == BEFORE
+    assert _names(tmp_path) == ["a.py", "b.py", "link.py"]
+
+
+def test_a_file_made_read_only_during_the_write_keeps_its_mode_and_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "a.py"
+    path.write_bytes(BEFORE.encode())
+    flush = os.fsync
+
+    def protect(descriptor: int) -> None:
+        flush(descriptor)
+        path.chmod(stat.S_IREAD)
+
+        if os.access(path, os.W_OK):
+            pytest.skip("this account writes to a read-only file")
+
+    monkeypatch.setattr(os, "fsync", protect)
+
+    try:
+        assert run(["fix", str(path)]) == 2
+        assert path.read_bytes() == BEFORE.encode()
+        assert not os.access(path, os.W_OK)
+        assert _names(tmp_path) == ["a.py"]
+    finally:
+        path.chmod(stat.S_IWRITE | stat.S_IREAD)

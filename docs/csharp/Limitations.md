@@ -34,7 +34,8 @@ This page lists the syntax the packages do not inspect and the cases they leave 
   so the delimited list rules leave their gaps alone.
 - **The markup rules need a non-interpolated multi-line raw string literal that parses as one document**,
   and by default one that a comment or an attribute marks as XML, as [`stanza_markup_literals`](options/stanza_markup_literals.md) says.
-  They leave a subtree under `xml:space="preserve"` alone.
+  Under `xml:space="preserve"`, the rules leave whitespace alone.
+  When enabled, [`ZA2010`](../markup/rules/ZA2010-Write-an-empty-markup-element-as-a-self-closing-tag.md) still shortens `<K></K>` but keeps `<K> </K>`.
 - **A documentation comment whose markup is broken is left alone** by the rules that check its markup,
   and so is one that holds a CDATA section, an XML comment or a processing instruction.
 - **[`ZA0901`](rules/ZA0901-Lay-out-a-documentation-comment.md),
@@ -44,13 +45,24 @@ This page lists the syntax the packages do not inspect and the cases they leave 
   leave a documentation comment alone when an attribute value in it spans lines.**
   The compiler indents each line of such a value after the first in the documentation file,
   so only the lines as written keep the value a reader gets.
+- **`ZA0901` and `ZA0902` skip a comment when a paragraph edit could drop an attribute or change a namespace binding.**
+  For example, splitting a `<para xmlns:x="urn:a">` could leave an `<x:c>` in the second paragraph without its prefix declaration.
 - **A top-level element that holds a `<code>` block, an `<include>` or an `<inheritdoc>` stays as written.**
   The layout rules, [`ZA0910`](rules/ZA0910-Capitalize-the-documentation-text.md),
   [`ZA0911`](rules/ZA0911-End-the-documentation-text-with-a-period.md)
   and [`ZA0912`](rules/ZA0912-Mark-the-language-keywords.md) skip that element and handle the elements beside it.
-- **`ZA0906`, `ZA0907` and `ZA0908` still judge a comment with such markup or a `<code>` block**, since they read a tag alone.
-- **Inside a `<list>` or `<table>`, only layout and item order apply.**
-  [`ZA0904`](rules/ZA0904-Lay-out-the-items-of-a-documentation-list.md) lays out the items and [`ZA0914`](rules/ZA0914-Order-the-items-of-a-documentation-list.md) orders them.
+- **A top-level element with Markdown whose lines carry meaning stays as written in the same way.**
+  That is a code fence, a table, or two lines that open with the same list mark or with a number.
+- **A `<list>` element is laid out instead, and Markdown inside a block quote, `>`, is read as prose.**
+- **A table here is a header over a row of hyphens with as many cells, or any two lines that open with a single pipe.**
+  The outer pipes are optional, the row of hyphens needs at least one pipe, and an escaped pipe, `\|`, splits no cell.
+- **A comment with such Markdown outside every element gets no layout, padding or text clean-up at all.**
+  Only [`ZA0904`](rules/ZA0904-Lay-out-the-items-of-a-documentation-list.md), [`ZA0913`](rules/ZA0913-Order-the-elements-of-a-documentation-comment.md)
+  and [`ZA0914`](rules/ZA0914-Order-the-elements-of-a-documentation-list.md) still lay out its lists and order its elements.
+- **`ZA0906`, `ZA0907`, `ZA0908` and [`ZA0909`](rules/ZA0909-Write-an-empty-element-as-a-self-closing-tag.md)
+  still judge a comment with such markup or a `<code>` block**, since they change a tag alone.
+- **Inside a `<list>` or `<table>`, only layout and element order apply.**
+  [`ZA0904`](rules/ZA0904-Lay-out-the-items-of-a-documentation-list.md) lays out the items and [`ZA0914`](rules/ZA0914-Order-the-elements-of-a-documentation-list.md) orders the elements.
   The clean-ups for blank lines, tags, capitals, periods and the `null` keyword do not read inside, as the page of each rule says.
 - **A [reprint](../Terms.md) lays out a `<member>` body, not the whole file**,
   and declines some bodies; [Markup behavior](../markup/Markup-behavior.md#bodies-a-reprint-leaves-as-written) lists which.

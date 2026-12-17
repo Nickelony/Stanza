@@ -1,0 +1,5 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: keep-single-line-match-arms-together (DeleteLines { lines: 3..4 })

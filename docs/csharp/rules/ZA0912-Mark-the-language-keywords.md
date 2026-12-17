@@ -15,6 +15,7 @@ which marks it as a language keyword.
 
 - Only prose takes part. A keyword inside an inline element, a `<code>` block, a `<list>` or a `<table>` is left alone.
 - A top-level element that holds a `<code>` block, an `<include>` or an `<inheritdoc>` is left alone, and the elements beside it are marked.
+  So is one with [Markdown whose lines carry meaning](../Limitations.md), such as a list.
 - [Limitations](../Limitations.md) lists the documentation comments this rule leaves alone.
 - A word that only mentions the keyword, such as `nullify`, is not the keyword, and neither is a hyphenated word such as `null-terminated`.
   Punctuation may touch it: `(null)` and `null,` are reported, and the fix replaces the keyword alone.
@@ -35,10 +36,13 @@ A lowercase `null` is the keyword wherever it stands in prose.
 /// <returns><see langword="true"/> if the section exists; otherwise, <see langword="false"/>.</returns>
 ```
 
-- A `true` or `false` counts when it starts a sentence or the text of an element and `if` or `when` follows, as in `True if bound`.
+- A `true` or `false` counts when it starts a sentence, a paragraph or an element and `if` or `when` follows, as in `True if bound`.
 - It also counts after `returns` or `otherwise`, as in `Returns true if` and `otherwise, false`, and before `otherwise`, as in `false otherwise`.
 - After `returns` or `otherwise`, the keyword must end on a mark, the end of the text, or `if`, `when` or `or`.
   A noun after it, as in `Returns true positives` and `Otherwise false alarms`, leaves the word alone.
+  In `Returns true null values`, marking `null` keeps it in the phrase, so `true` stays plain.
+- A phrase can cross a line break. A blank line or a `<para>` with text ends it,
+  so `Returns true` counts even if the next paragraph starts with a noun.
 - Punctuation between the words does not break the match, so `otherwise false`, `otherwise, false` and `otherwise: false` all count.
   Punctuation that touches the keyword stays, as in `false.` and `(true)`.
 - The match ignores case, and the element always writes the keyword in lowercase, so `True if` becomes `<see langword="true"/> if`.

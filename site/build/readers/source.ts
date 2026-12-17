@@ -20,11 +20,9 @@ export const sourcePaths = {
 /** The files the JS reader takes, relative to the repository root. */
 export const jsSourcePaths = {
 	rules: 'docs/js/rules',
-	ruleCode: 'js/eslint-plugin/src/rules',
+	metadata: 'js/eslint-plugin/dist/metadata.json',
 	readme: 'js/eslint-plugin/README.md',
-	presets: 'js/eslint-plugin/src/presets.ts',
 	ruleMap: 'js/eslint-plugin/docs/Rule-map.md',
-	environment: 'js/eslint-plugin/src/analysis/environment.ts',
 	stylelintRules: 'docs/js/stylelint/rules',
 	stylelintConfig: 'js/stylelint-config/index.mjs',
 } as const;
@@ -215,7 +213,7 @@ const csharpLabel = /^\/\/ (?!language=xml$)(.+)$/;
 const xmlLabel = /^<!-- (.+) -->$/;
 const ruleLabelBody = '((?:Before|After|Unchanged)(?: - .+)?)$';
 
-/** The comment that labels a segment of a rule page: `// Before` in C# and JS, and `# Before` in Python. */
+/** The comment that labels a segment of a rule page, such as `-- Before` in Lua. */
 const ruleLabel = (comment: string): RegExp => new RegExp(`^${comment.replace(/[/#]/g, '\\$&')} ${ruleLabelBody}`);
 
 /**
@@ -256,7 +254,7 @@ export function labelSegments(lang: string, code: string, rule = false, comment 
 export const repositoryFile = (path: string): string => `${blobUrl}/${path}`;
 
 /** Turns a relative link of a page into the address of the file on GitHub, because the site cannot serve the repository. */
-function resolveLink(file: string, link: string, target: string): string {
+function resolveLink(file: string, link: string, target: string, localPages?: ReadonlyMap<string, string>): string {
 	if (target.startsWith('https://')) {
 		return link;
 	}
@@ -266,13 +264,13 @@ function resolveLink(file: string, link: string, target: string): string {
 	}
 
 	const [path = '', anchor] = target.split('#');
-	const resolved = path === '' ? file : posix.normalize(posix.join(posix.dirname(file), path));
+	const resolved = path === '' ? file : (localPages?.get(posix.normalize(path)) ?? posix.join(posix.dirname(file), path));
 
 	return `](${repositoryFile(resolved)}${anchor === undefined ? '' : `#${anchor}`})`;
 }
 
 /** Resolves the relative links of a page, leaving the lines of its code fences and its inline code spans as written. */
-export function resolveLinks(file: string, text: string): string {
+export function resolveLinks(file: string, text: string, localPages?: ReadonlyMap<string, string>): string {
 	let fenced = false;
 
 	return text
@@ -290,7 +288,7 @@ export function resolveLinks(file: string, text: string): string {
 			return line
 				.split(/(`[^`]*`)/)
 				.map((piece, index) =>
-					index % 2 === 1 ? piece : piece.replace(/\]\(([^)\s]+)\)/g, (link, target: string) => resolveLink(file, link, target)),
+					index % 2 === 1 ? piece : piece.replace(/\]\(([^)\s]+)\)/g, (link, target: string) => resolveLink(file, link, target, localPages)),
 				)
 				.join('');
 		})

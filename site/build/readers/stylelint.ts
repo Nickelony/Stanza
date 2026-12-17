@@ -17,7 +17,7 @@ import {
 	type SourceFile,
 } from './source.ts';
 
-/** The group the JS page lists the core rules of Stylelint under, after the levels of JS Stanza. */
+/** The group the JS page lists the core rules of Stylelint under, after the rule families of JS Stanza. */
 const stylelintGroup = 'CSS (Stylelint config)';
 
 /** The value of a rule in the config: the primary option, and the secondary options as lists of strings. */
@@ -69,6 +69,7 @@ export function parseStylelintConfig(file: string, text: string): Map<string, St
 
 	for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
 		const [primary, secondary = {}, ...more] = Array.isArray(value) ? (value as unknown[]) : [];
+
 		const lists = Object.entries(secondary as Record<string, unknown>);
 		const words = (items: unknown): items is string[] => Array.isArray(items) && items.every((item) => typeof item === 'string');
 

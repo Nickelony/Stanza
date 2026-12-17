@@ -19,19 +19,39 @@ function isMemberBody(container: Container): boolean {
 	return owner.type === 'MethodDefinition' || (owner.type === 'Property' && owner.value === fn && (owner.method || owner.kind !== 'init'));
 }
 
-export default createAddRule({
+interface BaseCallOptions {
+	baseCallGaps: 'both' | 'opening' | 'closing';
+}
+
+export default createAddRule<[BaseCallOptions]>({
 	name: 'separate-base-call',
 	description: 'Separate a call of super that opens or closes a member body from the statements beside it.',
 	message: 'Add a blank line beside this call of super.',
 
-	createClaim: () => (container, gapIndex, context) => {
-		if (!isMemberBody(container)) {
-			return false;
-		}
+	schema: [
+		{
+			type: 'object',
+			properties: { baseCallGaps: { type: 'string', enum: ['both', 'opening', 'closing'] } },
+			additionalProperties: false,
+		},
+	],
 
-		const isOpening = gapIndex === countLeadingGuards(container, context.environment.guardRoots) && isSuperCall(container.units[gapIndex]?.node);
-		const isClosing = gapIndex + 2 === container.units.length && isSuperCall(container.units[gapIndex + 1]?.node);
+	defaultOptions: [{ baseCallGaps: 'both' }],
 
-		return isOpening || isClosing;
-	},
+	createClaim:
+		([{ baseCallGaps }]) =>
+		(container, gapIndex, context) => {
+			if (!isMemberBody(container)) {
+				return false;
+			}
+
+			const isOpening =
+				baseCallGaps !== 'closing' &&
+				gapIndex === countLeadingGuards(container, context.environment.guardRoots) &&
+				isSuperCall(container.units[gapIndex]?.node);
+
+			const isClosing = baseCallGaps !== 'opening' && gapIndex + 2 === container.units.length && isSuperCall(container.units[gapIndex + 1]?.node);
+
+			return isOpening || isClosing;
+		},
 });

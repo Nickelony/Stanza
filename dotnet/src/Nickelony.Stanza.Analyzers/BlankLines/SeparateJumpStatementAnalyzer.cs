@@ -33,13 +33,22 @@ internal sealed class SeparateJumpStatementAnalyzer() : StanzaRuleAnalyzer(Stanz
 		];
 
 		// The guard rule, where it is on, sets the statement below the guards apart, so the stanza ends there too.
-		// It leaves the gap above a jump to this rule, which reports it when the stanza above it spans two lines.
+		// It leaves the gap above a jump to this rule, which judges the preceding stanza.
 		int guardBoundary = BlankLineGuards.FindAskedGuardBoundary(container, askingRule: Rule);
 		ImmutableHashSet<int> standing = guardBoundary < 0 ? owned : owned.Add(guardBoundary);
 
 		RequiredBlankLineAnalysis.ReportGroupingBoundaries(
 			container,
-			boundaries: BlankLineJumps.ReadAskedJumpBoundaries(siblings, jumps, gapOwners, standing, cancellationToken: context.CancellationToken),
+
+			boundaries: BlankLineJumps.ReadAskedJumpBoundaries(
+				siblings,
+				jumps,
+				gapOwners,
+				standing,
+				returns: BlankLineReturns.Find(container),
+				cancellationToken: context.CancellationToken
+			),
+
 			rule: Rule,
 			excludedBoundaries: owned
 		);

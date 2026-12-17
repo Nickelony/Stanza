@@ -24,10 +24,9 @@ function ship(id) {
 	send(order);
 }
 
-// Unchanged - narrowing assertions stay tight with the flow below
+// Unchanged - the chain has no guard
 function ship(id) {
 	audit(id);
-
 	const order = find(id);
 	assert(order != null);
 	send(order);
@@ -37,10 +36,10 @@ function ship(id) {
 - A checked stanza contains a chain of guards anywhere in a container and the bindings directly above it whose names the checks read.
   A binding the checks do not read stays above the stanza.
 - A read refers to the actual binding, closure captures included; a shadowing declaration and a write-only target do not count.
-- A guard is an `if` with no `else` whose body is a lone jump, or a call listed in `guardRoots`, even one that narrows its argument.
+- A guard is an `if` with no `else` whose body is a lone jump, or a call that `guardRoots` lists and `assertionRoots` does not.
   A narrowing assertion is a call of an `assertionRoots` name in the forms of [`keep-assertion-with-binding`](keep-assertion-with-binding.md).
   A plain result assertion does not count.
-- A stanza made only of narrowing assertions gets a blank line above, never below.
+- A narrowing assertion can join a guard chain. [`separate-narrowing-assertion-stanzas`](separate-narrowing-assertion-stanzas.md) judges a chain with no guard.
   A contiguous assertion run containing any plain result assertion stays in its test phase and is not a checked stanza.
 - A stanza opening or closing the block gets no blank line at that edge.
   A comment above the stanza prevents the rule from adding a blank line there.
@@ -57,8 +56,16 @@ function ship(id) {
 
 ## C# counterpart
 
-[ZA0012 - Separate a checked stanza](../../csharp/rules/ZA0012-Separate-a-checked-stanza.md).
+[ZA0023 - Separate a checked stanza](../../csharp/rules/ZA0023-Separate-a-checked-stanza.md).
 
 ## Python counterpart
 
-[ZA3012 - separate-checked-stanzas](../../python/rules/ZA3012-separate-checked-stanzas.md).
+[ZA3023 - separate-checked-stanzas](../../python/rules/ZA3023-separate-checked-stanzas.md).
+
+## Rust counterpart
+
+[`separate-checked-stanzas`](../../rust/rules/separate-checked-stanzas.md).
+
+## Lua counterpart
+
+[`separate-checked-stanzas`](../../lua/rules/separate-checked-stanzas.md).

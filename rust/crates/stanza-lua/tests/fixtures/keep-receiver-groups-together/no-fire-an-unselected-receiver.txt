@@ -1,0 +1,9 @@
+=== receiver-roots ===
+db
+=== before ===
+local function save(cache, cart)
+  check(cart)
+  cache:add(cart)
+
+  cache:flush()
+end

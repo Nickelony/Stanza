@@ -1,0 +1,13 @@
+=== before ===
+local function load(path)
+  -- stylua: ignore
+  if not path then return  nil end
+  return io.open(path)
+end
+=== after ===
+local function load(path)
+  -- stylua: ignore
+  if not path then return  nil end
+
+  return io.open(path)
+end

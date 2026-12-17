@@ -179,6 +179,98 @@ describe('dependent binding chains', () => {
 		assert.equal(stable(source, keeper), expected);
 	});
 
+	for (const [name, check] of [
+		['keep-guard-with-binding', 'if (!user || !id) return;'],
+		['keep-assertion-with-binding', 'assert(user && id);'],
+	] as const) {
+		const rules = { ...keeper, [name]: 'error' } as const;
+
+		const chain = lines(
+			'function read() {',
+			'const file = open();',
+			'const data = load(file);',
+			'',
+			'const user = parse(data);',
+			'',
+			'const id = user?.id;',
+			check,
+			'return id;',
+			'}',
+		);
+
+		it('includes a silenced chain link only when ' + name + ' still owns it', () => {
+			const source = chain.replace('user?.id', 'lookup(user /* eslint-disable-line stanza/keep-dependent-bindings-together */)');
+			const expected = source.replaceAll('\n\n', '\n');
+			const reports = new Linter().verify(source, createConfig(rules));
+
+			assert.deepEqual(
+				reports.map((report) => report.ruleId),
+				['stanza/keep-dependent-bindings-together', 'stanza/' + name],
+			);
+
+			assert.equal(stable(source, rules), expected);
+
+			assertGroupFix(source, reports, expected);
+
+			const both = source.replace(' */', ', stanza/' + name + ' */');
+			const sections = source.replace('\n\nconst id', '\nconst id');
+
+			assert.equal(stable(both, rules), both.replace('\n\nconst user', '\nconst user'));
+			assert.equal(stable(source, keeper), source.replace('\n\nconst user', '\nconst user'));
+			assert.equal(stable(sections, rules), sections);
+		});
+
+		it('shares the chain fix with ' + name + ' without crossing an authored section', () => {
+			const expected = chain.replaceAll('\n\n', '\n');
+			const sections = chain.replace('parse(data);\n\n', 'parse(data);\n');
+			const reports = new Linter().verify(chain, createConfig(rules));
+
+			assert.deepEqual(
+				reports.map(({ ruleId, line }) => [ruleId, line]),
+
+				[
+					['stanza/keep-dependent-bindings-together', 5],
+					['stanza/' + name, 7],
+				],
+			);
+
+			assert.equal(stable(chain, rules), expected);
+
+			assertGroupFix(chain, reports, expected);
+
+			assert.equal(stable(sections, rules), sections);
+			assert.equal(stable(chain, { [name]: 'error' }), sections);
+
+			const heading = chain.replace('const user', '// Section\nconst user');
+			assert.equal(stable(heading, rules), heading.replace('\n\nconst id', '\nconst id'));
+
+			const marked = chain.replace('parse(data)', 'parse(data /* eslint-disable-line stanza/keep-dependent-bindings-together */)');
+			const separated = marked.replace('\n\nconst id', '\nconst id');
+
+			assertGroupFix(marked, new Linter().verify(marked, createConfig(rules)), separated);
+			assert.equal(stable(marked, rules), separated);
+		});
+	}
+
+	for (const gaps of [64, 65]) {
+		it('limits fix carriers in a checked chain of ' + gaps + ' gaps', () => {
+			const rules = { ...keeper, 'keep-guard-with-binding': 'error', 'collapse-extra-blank-lines': 'error' } as const;
+			const bindings = Array.from({ length: gaps }, (_, index) => 'const v' + (index + 1) + ' = next(v' + index + ');');
+			const check = 'if (!v' + (gaps - 1) + ' || !v' + gaps + ') return;';
+			const source = lines('function f() {', 'const v0 = load();', ...bindings.flatMap((line) => ['', '', line]), check, '}');
+			const expected = lines('function f() {', 'const v0 = load();', ...bindings, check, '}');
+			const reports = new Linter().verify(source, createConfig(rules));
+			const fixes = reports.filter((report) => report.fix !== undefined);
+
+			assert.equal(reports.length, gaps);
+			assert.equal(reports.at(-1)?.ruleId, 'stanza/keep-guard-with-binding');
+			assert.equal(fixes.length, gaps === 64 ? gaps : 1);
+
+			assertGroupFix(source, fixes, expected);
+			assert.equal(stable(source, rules), expected);
+		});
+	}
+
 	it('preserves destructuring shape separation even when its last binding feeds the next declaration', () => {
 		const source = lines(
 			'const { catalog, store } = usePage();',
@@ -421,6 +513,7 @@ describe('dependent binding chains', () => {
 				...keeper,
 				[checkedKeeper]: 'error',
 				'separate-checked-stanzas': 'error',
+				'separate-narrowing-assertion-stanzas': 'error',
 				'separate-declaration-runs': 'error',
 				'keep-statement-runs-together': 'error',
 			} as Record<string, Linter.RuleEntry>;
@@ -442,6 +535,7 @@ describe('dependent binding chains', () => {
 						'separate-multi-line-constructs': 'error',
 						'separate-invocation-runs': 'error',
 						'separate-checked-stanzas': 'error',
+						'separate-narrowing-assertion-stanzas': 'error',
 						'separate-receiver-groups': 'error',
 						'keep-receiver-groups-together': 'error',
 						'keep-guard-with-binding': 'error',
@@ -482,7 +576,7 @@ describe('dependent binding chains', () => {
 	});
 
 	it('is opt-in in every preset', () => {
-		for (const level of ['none', 'minimal', 'moderate', 'strong'] as const) {
+		for (const level of ['none', 'minimal', 'recommended', 'stanza'] as const) {
 			assert.equal('keep-dependent-bindings-together' in readPresetRules(level), false);
 		}
 	});

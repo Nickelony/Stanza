@@ -1,0 +1,11 @@
+=== before ===
+local function load(path)
+  if not path then
+    return nil
+  end
+
+  -- An empty path is an error.
+  if path == "" then
+    return nil
+  end
+end

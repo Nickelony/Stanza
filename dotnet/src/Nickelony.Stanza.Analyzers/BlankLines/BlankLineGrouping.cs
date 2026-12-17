@@ -1,31 +1,14 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
 /// <summary>Reads the borders of the runs of statements, members and declarations a blank line splits.</summary>
 internal static class BlankLineGrouping
 {
-	/// <summary>The rule that owns a run of statements, by what the run holds.</summary>
-	public enum RunFamily
-	{
-		Declaration,
-		Invocation,
-		Assertion,
-		Await,
-		Yield,
-		Subscription,
-		Assignment,
-		LocalFunction,
-	}
-
 	/// <summary>How the key of a rule reads the gap between two siblings, whatever blank line stands there.</summary>
 	/// <remarks>
 	/// <c>Unnamed</c> is a key that names a sibling of the gap no run, so the rule has no say there.
@@ -42,7 +25,7 @@ internal static class BlankLineGrouping
 
 	/// <summary>The kind of what an assignment writes, which splits a run where the setting asks.</summary>
 	/// <remarks>
-	/// <c>None</c> is no kind and joins any neighbor, and <c>Several</c>, a mixed deconstruction, joins none.
+	/// <c>None</c> marks a target with no kind and <c>Several</c> a deconstruction that writes more than one kind.
 	/// </remarks>
 	public enum AssignmentKind
 	{
@@ -59,15 +42,6 @@ internal static class BlankLineGrouping
 	/// The root is the symbol a target starts from, as <c>_a</c> is for <c>_a.B</c>, and none where it does not bind.
 	/// </remarks>
 	public readonly record struct AssignmentTarget(AssignmentKind Kind, ISymbol? Root = null);
-
-	/// <summary>The key name of a deconstruction of several kinds, which no run continues through.</summary>
-	private const string SeveralTargets = nameof(AssignmentKind.Several);
-
-	/// <summary>The key name of a deconstruction declaration, which the shapes option splits off.</summary>
-	private const string DeconstructionDeclaration = "deconstruction";
-
-	/// <summary>The key name of a <c>static</c> local function, which the modifiers option splits off.</summary>
-	private const string StaticLocalFunction = "static";
 
 	/// <summary>A border of a repeated run: its boundary, and the run's start and its end, one past the last.</summary>
 	/// <remarks>
@@ -87,11 +61,8 @@ internal static class BlankLineGrouping
 		ImmutableHashSet<int>? Written = null
 	);
 
-	/// <summary>What puts a sibling in a run: its kind, a name that splits the kind, and an assignment root.</summary>
-	private readonly record struct RunKey(RunKind Kind, string? Name = null, ISymbol? Root = null);
-
 	/// <summary>The keys of a stretch of siblings, read by a sibling's index in the container.</summary>
-	private readonly record struct RunKeys(RunKey[] Keys, int Start)
+	private readonly record struct StretchKeys(RunKey[] Keys, int Start)
 	{
 		public RunKey this[int index] => Keys[index - Start];
 	}
@@ -114,7 +85,7 @@ internal static class BlankLineGrouping
 
 		return WalkBorders(
 			siblings,
-			getKey: BuildStatementKeyReader(options, gapOwners, readTarget),
+			getKey: RunKeys.BuildStatementKeyReader(options, gapOwners, readTarget),
 			mode: WalkMode.LoneVariableBoundary | WalkMode.TagsFamily,
 			gapOwners,
 			gathered,
@@ -141,7 +112,7 @@ internal static class BlankLineGrouping
 		// The other statements keep their own keys, so a declaration that ends a run of declarations is not a lone one.
 		ImmutableArray<RunBorder> borders = WalkBorders(
 			siblings,
-			getKey: BuildSubscriptionKeyReader(options, gapOwners, isSubscription),
+			getKey: RunKeys.BuildSubscriptionKeyReader(options, gapOwners, isSubscription),
 			mode: WalkMode.LoneVariableBoundary | WalkMode.TagsFamily,
 			gapOwners,
 			gathered,
@@ -162,7 +133,7 @@ internal static class BlankLineGrouping
 		if (siblings.Length < 2)
 			return [];
 
-		return WalkBorders(siblings, getKey: GetMemberGroupKey, mode: WalkMode.LoneVariableBoundary, gapOwners, gathered, cancellationToken);
+		return WalkBorders(siblings, getKey: RunKeys.GetMemberGroupKey, mode: WalkMode.LoneVariableBoundary, gapOwners, gathered, cancellationToken);
 	}
 
 	/// <summary>Reads the modifier group borders, as if the gathered gaps held no blank line.</summary>
@@ -176,11 +147,11 @@ internal static class BlankLineGrouping
 		if (siblings.Length < 2)
 			return [];
 
-		return WalkBorders(siblings, getKey: GetModifierGroupKey, mode: WalkMode.None, gapOwners, gathered, cancellationToken);
+		return WalkBorders(siblings, getKey: RunKeys.GetModifierGroupKey, mode: WalkMode.None, gapOwners, gathered, cancellationToken);
 	}
 
 	/// <summary>Reads the keys of the stretch and the two siblings above it, which its first run needs.</summary>
-	private static RunKeys ReadRunKeys(
+	private static StretchKeys ReadStretchKeys(
 		ImmutableArray<SyntaxNode> siblings,
 		Func<SyntaxNode, RunKey> getKey,
 		GatheredStretch? gathered,
@@ -199,7 +170,7 @@ internal static class BlankLineGrouping
 			readKeys[index - keysStart] = getKey(siblings[index]);
 		}
 
-		return new RunKeys(readKeys, keysStart);
+		return new StretchKeys(readKeys, keysStart);
 	}
 
 	/// <summary>Walks the runs of the keys and reads the borders of the repeated ones, as the mode asks.</summary>
@@ -212,7 +183,7 @@ internal static class BlankLineGrouping
 		CancellationToken cancellationToken
 	)
 	{
-		RunKeys keys = ReadRunKeys(siblings, getKey, gathered, cancellationToken);
+		StretchKeys keys = ReadStretchKeys(siblings, getKey, gathered, cancellationToken);
 
 		ImmutableArray<Run> runs = WalkRuns(keys, siblings, gapOwners, gathered, cancellationToken);
 		ImmutableArray<RunBorder>.Builder borders = ImmutableArray.CreateBuilder<RunBorder>();
@@ -224,14 +195,14 @@ internal static class BlankLineGrouping
 			if (!run.IsRepeated)
 				continue;
 
-			RunFamily? family = (mode & WalkMode.TagsFamily) != 0 ? FindFamily(run.Kind) : null;
+			RunFamily? family = (mode & WalkMode.TagsFamily) != 0 ? RunKeys.FindFamily(run.Kind) : null;
 
 			// A declaration a keeper joins to the unit above it belongs to that kept group, so it is no lone one.
 			bool followsLoneDeclaration =
 				(mode & WalkMode.LoneVariableBoundary) != 0
 				&& !run.ContinuesAbove
 				&& run.Start >= 2
-				&& IsVariableLikeDeclaration(siblings[run.Start - 1])
+				&& RunKeys.IsVariableLikeDeclaration(siblings[run.Start - 1])
 				&& !gapOwners.IsJoined(run.Start - 1);
 
 			// A declaration on its own is set apart only while it stands directly above the run.
@@ -250,7 +221,7 @@ internal static class BlankLineGrouping
 			if (
 				readsGapBelowOpen
 				&& !IsRepeatedAboveLoneDeclaration(runs, index, keys, siblings, gapOwners, gathered, cancellationToken)
-				&& !IsCommentedSiblingGap(siblings, boundary: run.Start, commentedSiblingOwnerId: gapOwners.CommentedSiblingId, cancellationToken)
+				&& !IsCommentedSiblingGap(siblings, boundary: run.Start, gapOwners, cancellationToken)
 			)
 			{
 				borders.Add(new RunBorder(Boundary: run.Start - 1, RunStart: run.Start, RunEnd: run.End, Family: family));
@@ -309,23 +280,30 @@ internal static class BlankLineGrouping
 		);
 	}
 
-	/// <summary>Whether ZA0016 keeps the gap blank, so it ends a run even before its blank line is written.</summary>
-	/// <remarks>
-	/// A pragma that silences ZA0016 over the gap leaves it inside the run, as <c>none</c> does.
-	/// </remarks>
+	/// <summary>
+	/// Whether ZA0016 or ZA0015 keeps the gap blank, unless a pragma over that rule leaves it in the run.
+	/// </summary>
 	private static bool IsCommentedSiblingGap(
 		ImmutableArray<SyntaxNode> siblings,
 		int boundary,
-		string? commentedSiblingOwnerId,
+		GapOwners gapOwners,
 		CancellationToken cancellationToken
 	)
 	{
-		if (commentedSiblingOwnerId is null || !BlankLineGaps.IsKeptBlankAboveComment(siblings[boundary - 1], siblings[boundary]))
+		if (!BlankLineGaps.IsKeptBlankAboveComment(siblings[boundary - 1], siblings[boundary]))
+			return false;
+
+		string? ownerId =
+			BlankLineGaps.GetCommentRule(siblings[boundary]) == DiagnosticDescriptors.SeparateDocumentedSibling
+				? gapOwners.DocumentedSiblingId
+				: gapOwners.CommentedSiblingId;
+
+		if (ownerId is null)
 			return false;
 
 		return !StanzaPragmas.IsSilencedByPragma(
 			syntaxTree: siblings[boundary].SyntaxTree,
-			ruleId: commentedSiblingOwnerId,
+			ruleId: ownerId,
 			position: siblings[boundary].SpanStart,
 			cancellationToken
 		);
@@ -343,11 +321,11 @@ internal static class BlankLineGrouping
 		return gapOwners.Owns(boundary)
 			|| IsMultiLineGap(siblings, boundary, multiLineGapOwnerId: gapOwners.MultiLineId, cancellationToken)
 			|| BlankLineDirectives.IsDirectiveGapKept(siblings[boundary], gapOwners.DirectiveOwners, cancellationToken)
-			|| IsCommentedSiblingGap(siblings, boundary, commentedSiblingOwnerId: gapOwners.CommentedSiblingId, cancellationToken);
+			|| IsCommentedSiblingGap(siblings, boundary, gapOwners, cancellationToken);
 	}
 
 	private static ImmutableArray<Run> WalkRuns(
-		RunKeys keys,
+		StretchKeys keys,
 		ImmutableArray<SyntaxNode> siblings,
 		GapOwners gapOwners,
 		GatheredStretch? gathered,
@@ -363,7 +341,7 @@ internal static class BlankLineGrouping
 		// Such a run reaches the sibling above, so it holds more than one.
 		bool continuesAbove =
 			gathered is { ContinuesAbove: true, Start: > 0 }
-			&& ContinuesRun(keys[start - 1], keys[start])
+			&& RunKeys.ContinuesRun(keys[start - 1], keys[start])
 			&& IsOpenGap(siblings, boundary: start, gapOwners, gathered, cancellationToken);
 
 		while (start < stretchEnd)
@@ -375,7 +353,7 @@ internal static class BlankLineGrouping
 
 			while (
 				end < stretchEnd
-				&& ContinuesRun(keys[end - 1], keys[end])
+				&& RunKeys.ContinuesRun(keys[end - 1], keys[end])
 				&& IsOpenGap(siblings, boundary: end, gapOwners, gathered, cancellationToken)
 			)
 			{
@@ -397,28 +375,6 @@ internal static class BlankLineGrouping
 		}
 
 		return runs.ToImmutable();
-	}
-
-	/// <summary>Whether a sibling of this key can join the run of the sibling above it.</summary>
-	/// <remarks>
-	/// An assignment of no kind joins either neighbor, and a deconstruction of several kinds joins neither.
-	/// </remarks>
-	private static bool ContinuesRun(RunKey previousKey, RunKey key)
-	{
-		if (previousKey.Kind == RunKind.None || key.Kind != previousKey.Kind)
-			return false;
-
-		if (key.Kind != RunKind.Assignment)
-			return key.Name == previousKey.Name;
-
-		if (previousKey.Name == SeveralTargets || key.Name == SeveralTargets)
-			return false;
-
-		if (previousKey.Name is null || key.Name is null || key.Name == previousKey.Name)
-			return true;
-
-		// Two assignments through one root join whatever their kinds, as `_a = Read();` and `_a.B = 1;` do.
-		return key.Root is not null && SymbolEqualityComparer.Default.Equals(key.Root, previousKey.Root);
 	}
 
 	/// <summary>Whether no blank line stands above the sibling at the boundary and no rule keeps one there.</summary>
@@ -450,7 +406,7 @@ internal static class BlankLineGrouping
 		CancellationToken cancellationToken
 	)
 	{
-		return ReadGap(getKey: BuildStatementKeyReader(options, gapOwners, readTarget), siblings, boundary, gapOwners, cancellationToken);
+		return ReadGap(getKey: RunKeys.BuildStatementKeyReader(options, gapOwners, readTarget), siblings, boundary, gapOwners, cancellationToken);
 	}
 
 	/// <summary>Reads the gap by the key of the subscription runs, where the caller names the subscriptions.</summary>
@@ -463,16 +419,23 @@ internal static class BlankLineGrouping
 		CancellationToken cancellationToken
 	)
 	{
-		return ReadGap(getKey: BuildSubscriptionKeyReader(options, gapOwners, isSubscription), siblings, boundary, gapOwners, cancellationToken);
+		return ReadGap(
+			getKey: RunKeys.BuildSubscriptionKeyReader(options, gapOwners, isSubscription),
+			siblings,
+			boundary,
+			gapOwners,
+			cancellationToken
+		);
 	}
 
 	/// <summary>Reads the gap by the key of the runs of declarations of one type.</summary>
 	public static GapRead ReadSameTypeGap(
 		ImmutableArray<SyntaxNode> siblings,
 		int boundary,
+		StanzaOptions options,
 		GapOwners gapOwners,
 		CancellationToken cancellationToken
-	) => ReadGap(getKey: GetTypeKey, siblings, boundary, gapOwners, cancellationToken);
+	) => ReadGap(getKey: node => RunKeys.GetTypeKey(node, options), siblings, boundary, gapOwners, cancellationToken);
 
 	/// <summary>Reads the gap by the key of the runs of members of one kind.</summary>
 	public static GapRead ReadMemberGroupGap(
@@ -480,7 +443,7 @@ internal static class BlankLineGrouping
 		int boundary,
 		GapOwners gapOwners,
 		CancellationToken cancellationToken
-	) => ReadGap(getKey: GetMemberGroupKey, siblings, boundary, gapOwners, cancellationToken);
+	) => ReadGap(getKey: RunKeys.GetMemberGroupKey, siblings, boundary, gapOwners, cancellationToken);
 
 	/// <summary>Reads the gap by the key of the runs of members that share their modifiers.</summary>
 	public static GapRead ReadModifierGroupGap(
@@ -488,7 +451,7 @@ internal static class BlankLineGrouping
 		int boundary,
 		GapOwners gapOwners,
 		CancellationToken cancellationToken
-	) => ReadGap(getKey: GetModifierGroupKey, siblings, boundary, gapOwners, cancellationToken);
+	) => ReadGap(getKey: RunKeys.GetModifierGroupKey, siblings, boundary, gapOwners, cancellationToken);
 
 	/// <summary>Reads whether the key holds both siblings of a gap in one run, unless a rule keeps it blank.</summary>
 	private static GapRead ReadGap(
@@ -505,9 +468,9 @@ internal static class BlankLineGrouping
 		if (previous.Kind == RunKind.None || next.Kind == RunKind.None)
 			return new GapRead(GapReading.Unnamed);
 
-		bool together = ContinuesRun(previous, next) && !IsGapKeptBlank(siblings, boundary, gapOwners, cancellationToken);
+		bool together = RunKeys.ContinuesRun(previous, next) && !IsGapKeptBlank(siblings, boundary, gapOwners, cancellationToken);
 
-		return new GapRead(together ? GapReading.Together : GapReading.Apart, FindFamily(previous.Kind), FindFamily(next.Kind));
+		return new GapRead(together ? GapReading.Together : GapReading.Apart, RunKeys.FindFamily(previous.Kind), RunKeys.FindFamily(next.Kind));
 	}
 
 	/// <summary>Whether the declaration above the run at the index ends a repeated run, so it is no lone one.</summary>
@@ -517,7 +480,7 @@ internal static class BlankLineGrouping
 	private static bool IsRepeatedAboveLoneDeclaration(
 		ImmutableArray<Run> runs,
 		int index,
-		RunKeys keys,
+		StretchKeys keys,
 		ImmutableArray<SyntaxNode> siblings,
 		GapOwners gapOwners,
 		GatheredStretch? gathered,
@@ -539,17 +502,18 @@ internal static class BlankLineGrouping
 
 	/// <summary>Whether the run that ends where the one at the index starts holds more than one sibling.</summary>
 	private static bool IsRepeatedRunBefore(
-		RunKeys keys,
+		StretchKeys keys,
 		ImmutableArray<SyntaxNode> siblings,
 		int index,
 		GapOwners gapOwners,
 		GatheredStretch? gathered,
 		CancellationToken cancellationToken
-	) => ContinuesRun(keys[index - 2], keys[index - 1]) && IsOpenGap(siblings, boundary: index - 1, gapOwners, gathered, cancellationToken);
+	) => RunKeys.ContinuesRun(keys[index - 2], keys[index - 1]) && IsOpenGap(siblings, boundary: index - 1, gapOwners, gathered, cancellationToken);
 
 	/// <summary>Reads the same-type group borders, as if the gathered gaps held no blank line.</summary>
 	public static ImmutableArray<RunBorder> ReadSameTypeDeclarationBorders(
 		ImmutableArray<SyntaxNode> siblings,
+		StanzaOptions options,
 		GapOwners gapOwners,
 		GatheredStretch? gathered,
 		CancellationToken cancellationToken
@@ -558,7 +522,7 @@ internal static class BlankLineGrouping
 		if (siblings.Length < 2)
 			return [];
 
-		return WalkBorders(siblings, getKey: GetTypeKey, mode: WalkMode.None, gapOwners, gathered, cancellationToken);
+		return WalkBorders(siblings, getKey: node => RunKeys.GetTypeKey(node, options), mode: WalkMode.None, gapOwners, gathered, cancellationToken);
 	}
 
 	/// <summary>Reads the stretch of siblings around a gathered gap whose runs the gap can change.</summary>
@@ -582,26 +546,7 @@ internal static class BlankLineGrouping
 
 			// Assignments are read as one kind here, so a stretch holds every run a split of them can make and binds no symbol.
 			return IsOpenGap(siblings, boundary: candidate, gapOwners, gathered: read, cancellationToken)
-				&& (
-					ContinuesRun(
-						GetDeclarationRunKey(
-							node: siblings[candidate - 1],
-							options,
-							gapOwners,
-							readsReceiver: gapOwners.ReadsReceiverAt?.Invoke(siblings[candidate - 1].SpanStart) == true
-						),
-
-						GetDeclarationRunKey(
-							node: siblings[candidate],
-							options,
-							gapOwners,
-							readsReceiver: gapOwners.ReadsReceiverAt?.Invoke(siblings[candidate].SpanStart) == true
-						)
-					)
-					|| ContinuesRun(GetTypeKey(siblings[candidate - 1]), GetTypeKey(siblings[candidate]))
-					|| ContinuesRun(GetMemberGroupKey(siblings[candidate - 1]), GetMemberGroupKey(siblings[candidate]))
-					|| ContinuesRun(GetModifierGroupKey(siblings[candidate - 1]), GetModifierGroupKey(siblings[candidate]))
-				);
+				&& RunKeys.CanShareRun(previous: siblings[candidate - 1], next: siblings[candidate], options, gapOwners);
 		}
 
 		int start = boundary - 1;
@@ -636,458 +581,6 @@ internal static class BlankLineGrouping
 		return stretch.Written?.Contains(boundary) == true
 			|| (!stretch.Boundaries.Contains(boundary) && BlankLineGaps.HasBlankLineBetween(siblings[boundary - 1], siblings[boundary]));
 	}
-
-	/// <summary>Builds the reader of the keys that form the runs of statements.</summary>
-	private static Func<SyntaxNode, RunKey> BuildStatementKeyReader(
-		StanzaOptions options,
-		GapOwners gapOwners,
-		Func<SyntaxNode, AssignmentTarget>? readTarget
-	)
-	{
-		return node =>
-			GetSplitRunKey(
-				node,
-				options,
-				gapOwners,
-				readTarget,
-				readsReceiver: gapOwners.ReadsReceiverAt?.Invoke(node.SpanStart) == true
-			);
-	}
-
-	/// <summary>Builds the reader of the keys that form the runs of subscriptions.</summary>
-	private static Func<SyntaxNode, RunKey> BuildSubscriptionKeyReader(
-		StanzaOptions options,
-		GapOwners gapOwners,
-		Func<SyntaxNode, bool> isSubscription
-	)
-	{
-		return node =>
-			isSubscription(node)
-				? new RunKey(RunKind.Subscription)
-				: GetDeclarationRunKey(
-					node,
-					options,
-					gapOwners,
-					readsReceiver: gapOwners.ReadsReceiverAt?.Invoke(node.SpanStart) == true
-				);
-	}
-
-	/// <summary>Reads the run kind of a statement, where a target reader names what an assignment writes.</summary>
-	/// <remarks>
-	/// Without a reader every assignment is one kind, as the setting <c>merge</c> asks.
-	/// </remarks>
-	private static RunKey GetSplitRunKey(
-		SyntaxNode node,
-		StanzaOptions options,
-		GapOwners gapOwners,
-		Func<SyntaxNode, AssignmentTarget>? readTarget,
-		bool readsReceiver
-	)
-	{
-		RunKey key = GetDeclarationRunKey(node, options, gapOwners, readsReceiver);
-
-		if (key.Kind != RunKind.Assignment || readTarget is null)
-			return key;
-
-		AssignmentTarget target = readTarget(node);
-		return new RunKey(RunKind.Assignment, Name: ReadTargetName(target.Kind), Root: target.Root);
-	}
-
-	private static string? ReadTargetName(AssignmentKind kind)
-	{
-		return kind switch
-		{
-			AssignmentKind.Field => nameof(AssignmentKind.Field),
-			AssignmentKind.Property => nameof(AssignmentKind.Property),
-			AssignmentKind.Local => nameof(AssignmentKind.Local),
-			AssignmentKind.Element => nameof(AssignmentKind.Element),
-			AssignmentKind.Several => SeveralTargets,
-			_ => null,
-		};
-	}
-
-	/// <summary>Reads the run kind of a statement, including the await, yield and local function kinds.</summary>
-	private static RunKey GetDeclarationRunKey(SyntaxNode node, StanzaOptions options, GapOwners gapOwners, bool readsReceiver = true)
-	{
-		RunKey variableKey = GetVariableLikeKey(node);
-
-		if (variableKey.Kind != RunKind.None)
-		{
-			// Where typing is merged, a declaration with a type written joins a run of `var` ones.
-			if (!options.SplitsDeclarationTyping && variableKey.Kind == RunKind.ExplicitDeclaration)
-				variableKey = new RunKey(RunKind.Variable);
-
-			return options.SplitsDeclarationShapes && node is ExpressionStatementSyntax
-				? variableKey with { Name = DeconstructionDeclaration }
-				: variableKey;
-		}
-
-		if (gapOwners.YieldRuleEnabled && node.IsKind(SyntaxKind.YieldReturnStatement))
-			return new RunKey(RunKind.Yield);
-
-		if (gapOwners.LocalFunctionRuleEnabled && node is LocalFunctionStatementSyntax localFunction)
-			return ReadLocalFunctionKey(localFunction, options);
-
-		if (node is not ExpressionStatementSyntax expressionStatement)
-			return default;
-
-		RunKey expressionKey = GetExpressionRunKey(
-			expressionStatement.Expression,
-			options,
-			readsReceiver && !BlankLineGuards.IsGuard(node, options) && !BlankLineReceiverCalls.IsJoinedStatement(node)
-		);
-
-		// An awaited assertion stays an assertion, since checking a result is the more specific intent.
-		return
-			gapOwners.AwaitRuleEnabled
-			&& expressionKey.Kind is not (RunKind.Assertion or RunKind.ReceiverCall)
-			&& BlankLineExpressions.IsAwaitStatement(expressionStatement.Expression)
-			? new RunKey(RunKind.Await)
-			: expressionKey;
-	}
-
-	/// <summary>Reads the key of a local function, which only a single-line one has.</summary>
-	/// <remarks>
-	/// A multi-line local function has no kind, since ZA0001 owns the gaps around it.
-	/// </remarks>
-	private static RunKey ReadLocalFunctionKey(LocalFunctionStatementSyntax localFunction, StanzaOptions options)
-	{
-		if (StanzaSyntax.IsMultiLine(localFunction))
-			return default;
-
-		bool splitsStatic = options.SplitsLocalFunctionModifiers && localFunction.Modifiers.Any(SyntaxKind.StaticKeyword);
-		return new RunKey(RunKind.LocalFunction, Name: splitsStatic ? StaticLocalFunction : null);
-	}
-
-	private static RunKey GetExpressionRunKey(ExpressionSyntax expression, StanzaOptions options, bool readsReceiver)
-	{
-		if (BlankLineExpressions.FindInvocation(expression) is not { } invocation)
-			return BlankLineExpressions.FindAssignment(expression) is not null ? new RunKey(RunKind.Assignment) : default;
-
-		// A chain is named by the call it starts from, so what it goes on to do with the result, such as `.ConfigureAwait(false)`, names no run.
-		InvocationExpressionSyntax rootInvocation = BlankLineExpressions.GetRootInvocation(invocation);
-
-		string? rootName = BlankLineExpressions.FindName(rootInvocation.Expression);
-
-		if (rootName is null)
-			return default;
-
-		string? receiverName = BlankLineExpressions.FindRoot(rootInvocation.Expression, options.AssertionRoots);
-
-		if (receiverName is not null)
-			return new RunKey(RunKind.Assertion, Name: receiverName);
-
-		return
-			readsReceiver
-			&& !StanzaSyntax.IsMultiLine(expression)
-			&& BlankLineReceiverCalls.FindConfiguredReceiver(expression, options) is { } receiver
-			? new RunKey(RunKind.ReceiverCall, Name: receiver)
-			: new RunKey(RunKind.Call, Name: rootName);
-	}
-
-	public static bool IsReceiverCall(SyntaxNode node, StanzaOptions options, bool readsReceiver) =>
-		readsReceiver && GetDeclarationRunKey(node, options, gapOwners: default, readsReceiver).Kind == RunKind.ReceiverCall;
-
-	/// <summary>Whether two statements belong to one explicitly configured receiver run.</summary>
-	public static bool IsReceiverPair(SyntaxNode previous, SyntaxNode next, StanzaOptions options)
-	{
-		RunKey first = GetDeclarationRunKey(previous, options, gapOwners: default);
-		RunKey second = GetDeclarationRunKey(next, options, gapOwners: default);
-
-		return first.Kind == RunKind.ReceiverCall && ContinuesRun(first, second);
-	}
-
-	/// <summary>Finds the family that owns a run of this kind, or none for a kind of member or type.</summary>
-	private static RunFamily? FindFamily(RunKind kind)
-	{
-		return kind switch
-		{
-			RunKind.Constant or RunKind.Variable or RunKind.ExplicitDeclaration or RunKind.UsingDeclaration => RunFamily.Declaration,
-			RunKind.Call or RunKind.ReceiverCall => RunFamily.Invocation,
-			RunKind.Assertion => RunFamily.Assertion,
-			RunKind.Await => RunFamily.Await,
-			RunKind.Yield => RunFamily.Yield,
-			RunKind.Subscription => RunFamily.Subscription,
-			RunKind.Assignment => RunFamily.Assignment,
-			RunKind.LocalFunction => RunFamily.LocalFunction,
-			_ => null,
-		};
-	}
-
-	private static RunKey GetMemberGroupKey(SyntaxNode node)
-	{
-		if (IsVariableLikeDeclaration(node))
-			return GetVariableLikeKey(node);
-
-		RunKind memberKind = GetMemberKind(node);
-		return memberKind == RunKind.None ? default : new RunKey(memberKind);
-	}
-
-	/// <summary>Splits a member group by its access, static and readonly modifiers.</summary>
-	private static RunKey GetModifierGroupKey(SyntaxNode node)
-	{
-		// A top-level statement shares a member's container but is no member, so it joins no run.
-		if (node is not MemberDeclarationSyntax member)
-			return default;
-
-		RunKey memberKey = GetMemberGroupKey(node);
-
-		if (memberKey.Kind == RunKind.None)
-			return memberKey;
-
-		bool isStatic = member.Modifiers.Any(SyntaxKind.StaticKeyword);
-		bool isReadOnly = member.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
-
-		string? modifiers = (isStatic, isReadOnly) switch
-		{
-			(true, true) => "static readonly",
-			(true, false) => "static",
-			(false, true) => "readonly",
-			_ => null,
-		};
-
-		string? access = FindAccessLevel(member);
-
-		return new RunKey(
-			memberKey.Kind,
-
-			Name: access is null ? modifiers
-				: modifiers is null ? access
-				: $"{access} {modifiers}"
-		);
-	}
-
-	/// <summary>Finds the access of a member, or the default its container gives; an enum member has none.</summary>
-	private static string? FindAccessLevel(MemberDeclarationSyntax member)
-	{
-		if (member is EnumMemberDeclarationSyntax)
-			return null;
-
-		return ReadWrittenAccess(member)
-			?? FindAccessOfOtherPart(member)
-			?? member.Parent switch
-			{
-				InterfaceDeclarationSyntax => "public",
-				TypeDeclarationSyntax => "private",
-				_ => "internal",
-			};
-	}
-
-	private static string? ReadWrittenAccess(MemberDeclarationSyntax member)
-	{
-		bool isPublic = member.Modifiers.Any(SyntaxKind.PublicKeyword);
-		bool isPrivate = member.Modifiers.Any(SyntaxKind.PrivateKeyword);
-		bool isProtected = member.Modifiers.Any(SyntaxKind.ProtectedKeyword);
-		bool isInternal = member.Modifiers.Any(SyntaxKind.InternalKeyword);
-
-		return (isPublic, isPrivate, isProtected, isInternal) switch
-		{
-			(true, _, _, _) => "public",
-			(_, true, true, _) => "private protected",
-			(_, true, _, _) => "private",
-			(_, _, true, true) => "protected internal",
-			(_, _, true, _) => "protected",
-			(_, _, _, true) => "internal",
-			_ => null,
-		};
-	}
-
-	/// <summary>Finds the access another part of a partial type writes, as all parts share one access.</summary>
-	/// <remarks>
-	/// Only a part beside it is read, as a part elsewhere may write one the tree does not show.
-	/// </remarks>
-	private static string? FindAccessOfOtherPart(MemberDeclarationSyntax member)
-	{
-		if (member is not TypeDeclarationSyntax part || !part.Modifiers.Any(SyntaxKind.PartialKeyword))
-			return null;
-
-		if (part.Parent is not { } container)
-			return null;
-
-		// One pass over the container reads the access of every partial type in it, so a part does not scan its siblings.
-		Dictionary<(SyntaxKind Kind, string Name, int Arity), string> accesses = s_partAccesses.GetOrCompute(container, ReadPartAccesses);
-
-		return accesses.TryGetValue(ReadPartKey(part), out string? access) ? access : null;
-	}
-
-	/// <summary>Reads the first access written for each partial type of a container.</summary>
-	private static Dictionary<(SyntaxKind Kind, string Name, int Arity), string> ReadPartAccesses(SyntaxNode container)
-	{
-		Dictionary<(SyntaxKind Kind, string Name, int Arity), string> accesses = [];
-
-		foreach (SyntaxNode child in container.ChildNodes())
-		{
-			if (child is not TypeDeclarationSyntax other || !other.Modifiers.Any(SyntaxKind.PartialKeyword))
-				continue;
-
-			if (ReadWrittenAccess(other) is { } access && !accesses.ContainsKey(ReadPartKey(other)))
-				accesses.Add(ReadPartKey(other), access);
-		}
-
-		return accesses;
-	}
-
-	private static (SyntaxKind Kind, string Name, int Arity) ReadPartKey(TypeDeclarationSyntax type) =>
-		(type.Kind(), type.Identifier.ValueText, type.TypeParameterList?.Parameters.Count ?? 0);
-
-	private static RunKind GetMemberKind(SyntaxNode node)
-	{
-		return node switch
-		{
-			ConstructorDeclarationSyntax => RunKind.Constructor,
-			DestructorDeclarationSyntax => RunKind.Destructor,
-			EventDeclarationSyntax => RunKind.Event,
-			IndexerDeclarationSyntax => RunKind.Indexer,
-			MethodDeclarationSyntax => RunKind.Method,
-			OperatorDeclarationSyntax => RunKind.Operator,
-			ConversionOperatorDeclarationSyntax => RunKind.Operator,
-			PropertyDeclarationSyntax => RunKind.Property,
-			EnumMemberDeclarationSyntax => RunKind.EnumMember,
-			DelegateDeclarationSyntax => RunKind.Delegate,
-			BaseTypeDeclarationSyntax => RunKind.TypeDeclaration,
-			BaseNamespaceDeclarationSyntax => RunKind.Namespace,
-			_ => RunKind.None,
-		};
-	}
-
-	private static RunKey GetTypeKey(SyntaxNode node)
-	{
-		TypeSyntax? type = node switch
-		{
-			LocalDeclarationStatementSyntax localDeclaration => localDeclaration.Declaration.Type,
-			FieldDeclarationSyntax fieldDeclaration => fieldDeclaration.Declaration.Type,
-			EventFieldDeclarationSyntax eventField => eventField.Declaration.Type,
-			_ => null,
-		};
-
-		if (type is null)
-			return default;
-
-		string typeKey = ReadTypeKey(type);
-
-		// A const declaration never joins a run of non-const ones.
-		RunKind kind = GetDeclarationKind(node) == RunKind.Constant ? RunKind.ConstantType : RunKind.Type;
-		return new RunKey(kind, Name: typeKey);
-	}
-
-	/// <summary>Joins the type's tokens with single spaces, so whitespace inside a type cannot split a run.</summary>
-	private static string ReadTypeKey(SyntaxNode type)
-	{
-		StringBuilder builder = new();
-
-		foreach (SyntaxToken token in type.DescendantTokens())
-		{
-			if (builder.Length > 0)
-				builder.Append(' ');
-
-			builder.Append(token.Text);
-		}
-
-		return builder.ToString();
-	}
-
-	private static RunKey GetVariableLikeKey(SyntaxNode node)
-	{
-		RunKind kind = GetDeclarationKind(node);
-		return kind == RunKind.None ? default : new RunKey(kind);
-	}
-
-	private static RunKind GetDeclarationKind(SyntaxNode node)
-	{
-		return node switch
-		{
-			// Taking a resource is a different job from declaring a value, so a `using` declaration is a kind of its own.
-			LocalDeclarationStatementSyntax localDeclaration => localDeclaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)
-				? RunKind.UsingDeclaration
-				: GetDeclarationKind(localDeclaration.IsConst, localDeclaration.Declaration.Type),
-
-			FieldDeclarationSyntax fieldDeclaration => GetDeclarationKind(
-				fieldDeclaration.Modifiers.Any(SyntaxKind.ConstKeyword),
-				fieldDeclaration.Declaration.Type
-			),
-
-			// An event field is a field for a declaration run, but it can never be const.
-			EventFieldDeclarationSyntax eventField => GetDeclarationKind(isConst: false, eventField.Declaration.Type),
-
-			// A deconstruction such as `var (a, b) = Read();` declares in the syntax of an assignment.
-			ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { Left: DeclarationExpressionSyntax deconstruction } } =>
-				GetDeclarationKind(isConst: false, deconstruction.Type),
-
-			// So does `(int a, int b) = Read();`, while a tuple that writes an existing name, as `(int a, b)` does, assigns.
-			ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { Left: TupleExpressionSyntax tuple } } => GetDeclarationKind(tuple),
-			_ => RunKind.None,
-		};
-	}
-
-	/// <summary>Reads the kind a tuple declares, which is none unless every element declares.</summary>
-	private static RunKind GetDeclarationKind(TupleExpressionSyntax tuple)
-	{
-		RunKind kind = RunKind.Variable;
-
-		foreach (ArgumentSyntax argument in tuple.Arguments)
-		{
-			RunKind element = argument.Expression switch
-			{
-				DeclarationExpressionSyntax declaration => GetDeclarationKind(isConst: false, declaration.Type),
-				TupleExpressionSyntax nested => GetDeclarationKind(nested),
-				_ => RunKind.None,
-			};
-
-			if (element == RunKind.None)
-				return RunKind.None;
-
-			// One explicit type makes the whole a declaration with types, as `var` declares only where every element does.
-			if (element == RunKind.ExplicitDeclaration)
-				kind = RunKind.ExplicitDeclaration;
-		}
-
-		return kind;
-	}
-
-	private static RunKind GetDeclarationKind(bool isConst, TypeSyntax type)
-	{
-		if (isConst)
-			return RunKind.Constant;
-
-		if (type is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == "var")
-			return RunKind.Variable;
-
-		return RunKind.ExplicitDeclaration;
-	}
-
-	private static bool IsVariableLikeDeclaration(SyntaxNode node) => GetDeclarationKind(node) != RunKind.None;
-
-	private enum RunKind
-	{
-		None,
-		Constant,
-		Variable,
-		ExplicitDeclaration,
-		UsingDeclaration,
-		Type,
-		ConstantType,
-		Constructor,
-		Destructor,
-		Event,
-		Indexer,
-		Method,
-		Operator,
-		Property,
-		EnumMember,
-		Delegate,
-		TypeDeclaration,
-		Namespace,
-		Call,
-		ReceiverCall,
-		Assertion,
-		Await,
-		Yield,
-		Subscription,
-		Assignment,
-		LocalFunction,
-	}
-
-	private static readonly WeakCache<SyntaxNode, Dictionary<(SyntaxKind Kind, string Name, int Arity), string>> s_partAccesses = new();
 
 	/// <summary>A stretch of siblings one key holds, from <c>Start</c> to one before <c>End</c>.</summary>
 	private readonly record struct Run(int Start, int End, RunKind Kind, bool IsRepeated, bool ContinuesAbove);

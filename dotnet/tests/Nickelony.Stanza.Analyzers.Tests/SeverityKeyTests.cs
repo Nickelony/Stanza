@@ -17,7 +17,11 @@ public sealed class SeverityKeyTests
 	private static readonly string[] s_boundaryOwners =
 	[
 		.. StanzaRules
-			.All.SelectMany(static rule => (rule.DefersTo.IsDefault ? [] : rule.DefersTo).Concat(rule.Reads.IsDefault ? [] : rule.Reads))
+			.All.SelectMany(static rule =>
+				(rule.DefersTo.IsDefault ? [] : rule.DefersTo).Concat(
+					rule.Reads.IsDefault ? [] : rule.Reads
+				)
+			)
 			.Select(static owner => owner.Id)
 			.Distinct(),
 	];
@@ -39,20 +43,29 @@ public sealed class SeverityKeyTests
 	public void OnlyTheNoneSeverityDisablesAnOwner(string severity, bool disabled)
 	{
 		bool isDisabled = ReadRulesDisabledUnlessEnabled((CategoryKey, severity))
-			.Contains(DiagnosticDescriptors.SeparateMultiLineConstructs.Id);
+			.Contains(DiagnosticDescriptors.SeparateImportSection.Id);
 
 		Assert.AreEqual(disabled, isDisabled, $"The severity '{severity}' was read as disabling.");
 	}
 
 	[TestMethod]
-	[DataRow("dotnet_analyzer_diagnostic.category-Formatting.severity")]
-	[DataRow("dotnet_analyzer_diagnostic.severity")]
-	public void ABulkSeverityKeyDisablesEveryOwner(string bulkKey)
+	[DataRow("dotnet_analyzer_diagnostic.category-Stanza.Layout.severity", "Stanza.Layout")]
+	[DataRow("dotnet_analyzer_diagnostic.category-Stanza.Style.severity", "Stanza.Style")]
+	[DataRow("dotnet_analyzer_diagnostic.severity", null)]
+	public void ADisablingBulkKeyReachesOnlyTheOwnersItCovers(string bulkKey, string? category)
 	{
 		ImmutableHashSet<string> disabled = ReadRulesDisabledUnlessEnabled((bulkKey, "none"));
 
 		foreach (string ownerId in s_boundaryOwners)
-			Assert.Contains(ownerId, disabled, $"{bulkKey} does not disable {ownerId}.");
+		{
+			DiagnosticDescriptor owner = StanzaRules.Find(ownerId)!.Descriptor;
+
+			Assert.AreEqual(
+				!owner.IsEnabledByDefault || category is null || category == owner.Category,
+				disabled.Contains(ownerId),
+				$"{bulkKey} read the wrong state for {ownerId}."
+			);
+		}
 	}
 
 	// A category value that names no severity leaves `dotnet_analyzer_diagnostic.severity` to decide, as Roslyn reads it.
@@ -72,14 +85,14 @@ public sealed class SeverityKeyTests
 				(CategoryKey, categorySeverity),
 				("dotnet_analyzer_diagnostic.severity", bulkSeverity)
 			)
-			.Contains(DiagnosticDescriptors.SeparateMultiLineConstructs.Id);
+			.Contains(DiagnosticDescriptors.SeparateImportSection.Id);
 
 		Assert.AreEqual(expected, disabled);
 	}
 
 	[TestMethod]
 	[DataRow("dotnet_diagnostic.ZA9999.severity", "none")]
-	[DataRow("dotnet_analyzer_diagnostic.category-Formatting.severity", "default")]
+	[DataRow("dotnet_analyzer_diagnostic.category-Stanza.Layout.severity", "default")]
 	public void AnOwnerNoKeyNamesKeepsTheDefaultItShipsWith(string key, string value)
 	{
 		ImmutableHashSet<string> disabled = ReadRulesDisabledUnlessEnabled((key, value));
@@ -241,6 +254,7 @@ public sealed class SeverityKeyTests
 				diagnosticOptions: new Dictionary<string, ReportDiagnostic>
 				{
 					[deferredTo] = ReportDiagnostic.Suppress,
+					[DiagnosticDescriptors.SeparateDeclarationRuns.Id] = ReportDiagnostic.Warn,
 				},
 
 				treeOptions: new Dictionary<string, ReportDiagnostic>
@@ -253,7 +267,7 @@ public sealed class SeverityKeyTests
 	}
 
 	// Roslyn lets a rule's own key block a bulk key, and `default` keeps the state the rule ships with,
-	// so ZA0001 still owns the gap that ZA0002 defers to it.
+	// so ZA0001 stays off and leaves the gap to ZA0002.
 	[TestMethod]
 	[CrossCutting]
 	public async Task ARuleSetToDefaultKeepsItsShippedStateUnderABulkKey()
@@ -277,7 +291,7 @@ public sealed class SeverityKeyTests
 		string deferring = DiagnosticDescriptors.SeparateDeclarationRuns.Id;
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
 				source,
 
 				treeOptions: new Dictionary<string, ReportDiagnostic>
@@ -288,7 +302,7 @@ public sealed class SeverityKeyTests
 				}
 			);
 
-		Assert.IsEmpty(result.Diagnostics);
+		Assert.HasCount(1, result.Diagnostics);
 	}
 
 	[TestMethod]
@@ -322,6 +336,9 @@ public sealed class SeverityKeyTests
 				diagnosticOptions: new Dictionary<string, ReportDiagnostic>
 				{
 					[tight] = ReportDiagnostic.Suppress,
+
+					[DiagnosticDescriptors.SeparateMultiLineSwitchSections.Id] =
+						ReportDiagnostic.Warn,
 				},
 
 				treeOptions: new Dictionary<string, ReportDiagnostic>
@@ -338,9 +355,9 @@ public sealed class SeverityKeyTests
 	[DataRow("dotnet_analyzer_diagnostic.severity", "suggestion")]
 	[DataRow("dotnet_analyzer_diagnostic.severity", "warning")]
 	[DataRow("dotnet_analyzer_diagnostic.severity", "error")]
-	[DataRow("dotnet_analyzer_diagnostic.category-Formatting.severity", "suggestion")]
-	[DataRow("dotnet_analyzer_diagnostic.category-Formatting.severity", "warning")]
-	[DataRow("dotnet_analyzer_diagnostic.category-Formatting.severity", "error")]
+	[DataRow("dotnet_analyzer_diagnostic.category-Stanza.Layout.severity", "suggestion")]
+	[DataRow("dotnet_analyzer_diagnostic.category-Stanza.Layout.severity", "warning")]
+	[DataRow("dotnet_analyzer_diagnostic.category-Stanza.Layout.severity", "error")]
 	public void ABulkSeverityLeavesAnOwnerThatShipsOffOff(string key, string value)
 	{
 		string ownerId = DiagnosticDescriptors.LayOutDocumentationComment.Id;

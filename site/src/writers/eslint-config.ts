@@ -108,8 +108,10 @@ export function generateEslintConfig<S>(catalog: Catalog<S>, config: Config): st
 	return [
 		"import prettier from 'eslint-config-prettier';",
 		"import stanza from 'eslint-plugin-stanza';",
+		"import tseslint from 'typescript-eslint';",
 		'',
 		'export default [',
+		"\t{ files: ['**/*.{ts,tsx,mts,cts,jsx}'], languageOptions: { parser: tseslint.parser } },",
 		'\tprettier,',
 		`\tstanza.configs.${config.level},`,
 		...(body.length === 0 ? [] : ['\t{', ...body, '\t},']),

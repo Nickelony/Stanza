@@ -39,8 +39,8 @@ so its lines are not indented.
   as [`ZA0901`](ZA0901-Lay-out-a-documentation-comment.md) keeps that element as written.
 - A comment that holds an attribute value spanning lines is left alone,
   for the reason [Limitations](../Limitations.md) gives.
-- A list that shares a line with a sentence is left alone,
-  and so is one with a blank line in an item too long for one line.
+- The rule leaves a list alone if it shares a line with a sentence or an item contains a blank line,
+  even inside an inline element.
 - In a `/** */` comment, the list's lines take the star column of the comment's other lines,
   or keep their own when the comment has no other line.
 - The compiler drops the stars from the XML only when every line has one at the same column,
@@ -48,3 +48,5 @@ so its lines are not indented.
 - A comment that [`ZA0901`](ZA0901-Lay-out-a-documentation-comment.md) or [`ZA0902`](ZA0902-Mark-documentation-paragraphs.md) lays out gets its lists from that rule,
   so this rule reports only the lists of other comments.
 - A pragma that silences that rule where it reports, at the comment's member or its paragraph break, hands the lists back.
+- The layout rules wait for [`ZA0914`](ZA0914-Order-the-elements-of-a-documentation-list.md) to order a list,
+  because that rule leaves a row on one line alone.

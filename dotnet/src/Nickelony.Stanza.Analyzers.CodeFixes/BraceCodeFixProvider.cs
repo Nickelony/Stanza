@@ -8,7 +8,8 @@ using Nickelony.Stanza.Analyzers.Braces;
 
 namespace Nickelony.Stanza.Analyzers.CodeFixes;
 
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BraceCodeFixProvider)), Shared]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BraceCodeFixProvider))]
+[Shared]
 internal sealed class BraceCodeFixProvider : StanzaCodeFixProvider
 {
 	private static readonly FixTable s_fixes = new([
@@ -52,10 +53,18 @@ internal sealed class BraceCodeFixProvider : StanzaCodeFixProvider
 	{
 		TextSpan bodySpan = diagnostic.AdditionalLocations.Count > 0 ? diagnostic.AdditionalLocations[0].SourceSpan : diagnostic.Location.SourceSpan;
 
+		var options = FixOptions.Parse(diagnostic);
+
 		return
 			root.FindNode(bodySpan, getInnermostNodeForTie: false).FirstAncestorOrSelf<StatementSyntax>() is { } body
 			&& BraceTargets.FindTarget(body) is { } target
-			? BraceEdits.CreateBraceInsertions(sourceText, target.HeaderSpan, target.Body)
+			? BraceEdits.CreateBraceInsertions(
+				sourceText,
+				headerSpan: target.HeaderSpan,
+				body: target.Body,
+				tabColumns: options.TabColumns,
+				indentStepColumns: options.IndentStepColumns
+			)
 			: [];
 	}
 

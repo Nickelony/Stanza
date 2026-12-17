@@ -1,0 +1,14 @@
+=== before ===
+local function first()
+  work()
+end
+
+local function second()
+  work()
+end
+
+-- A comment above.
+
+local t = {
+  1,
+}

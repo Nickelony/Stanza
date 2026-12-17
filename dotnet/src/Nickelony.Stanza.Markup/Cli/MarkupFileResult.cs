@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Nickelony.Stanza.Markup.Core.Formatting;
+using Nickelony.Stanza.Markup.Formatting;
 
 namespace Nickelony.Stanza.Markup.Cli;
 

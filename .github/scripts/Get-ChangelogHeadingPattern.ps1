@@ -7,8 +7,16 @@ function Get-ChangelogHeadingPattern([string]$Version, [switch]$Dated) {
 	$pattern = "^##\s*\[$([regex]::Escape($Version))\]"
 
 	if ($Dated) {
-		$pattern += '\s*-\s*\d{4}-\d{2}-\d{2}\s*$'
+		$pattern += '\s*-\s*(?<date>\d{4}-\d{2}-\d{2})\s*$'
 	}
 
 	return $pattern
+}
+
+function Assert-ChangelogDate([string] $Date) {
+	$parsed = [datetime]::MinValue
+
+	if (-not [datetime]::TryParseExact($Date, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref] $parsed)) {
+		throw "'$Date' is not a date in yyyy-MM-dd form."
+	}
 }

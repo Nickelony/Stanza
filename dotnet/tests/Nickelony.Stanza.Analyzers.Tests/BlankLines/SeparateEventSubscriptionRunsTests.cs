@@ -14,6 +14,9 @@ namespace Nickelony.Stanza.Analyzers.Tests.BlankLines;
 public sealed class SeparateEventSubscriptionRunsTests
 {
 	private static readonly IReadOnlyDictionary<string, ReportDiagnostic> s_on = TestRuleSets.Only(
+		DiagnosticDescriptors.SeparateDeclarationRuns,
+		DiagnosticDescriptors.SeparateInvocationRuns,
+		DiagnosticDescriptors.SeparateAssertionRuns,
 		DiagnosticDescriptors.SeparateEventSubscriptionRuns
 	);
 

@@ -13,9 +13,9 @@ export type RuleSetting = Severity | 'default';
  * `always` marks a rule that sits outside the levels and reports at its own tier in each of them:
  * a configuration check of C#, or a core rule of Stylelint that `stylelint-config-stanza` sets and the JS page lists.
  */
-export type RuleLevel = 'minimal' | 'moderate' | 'strong' | 'opt-in' | 'no-level' | 'always';
+export type RuleLevel = 'minimal' | 'recommended' | 'stanza' | 'opt-in' | 'no-level' | 'always';
 
-/** What the `csharpier` formatter does to a rule at the strong level: turns it off, or turns on the tight half of its pair. */
+/** What the `csharpier` formatter does to a rule at the Stanza level: turns it off, or turns on the tight half of its pair. */
 export type CSharpierMark = 'off' | 'on';
 
 /** A fenced code block of a page, before highlighting. */
@@ -67,7 +67,7 @@ export type OptionPart = Block | ExampleRef | { kind: 'values' };
 
 /** What a C# rule has that a rule of another language lacks: how CSharpier and `stanza-markup` treat it. */
 export interface CSharpRule {
-	/** What the `csharpier` formatter does to the rule at the strong level, from the level table, or `null` when it does nothing. */
+	/** What the `csharpier` formatter does to the rule at the Stanza level, from the level table, or `null` when it does nothing. */
 	csharpier: CSharpierMark | null;
 
 	/** Whether `stanza-markup` applies the rule with no `.editorconfig` line; the tool never reads the level. */
@@ -90,10 +90,10 @@ export interface Rule<S> {
 	id: string;
 	title: string;
 
-	/** The README `###` heading of the table that lists the rule. */
+	/** The heading of the group that lists the rule. */
 	group: string;
 
-	/** The gap text of the README row, on one line, as plain text. */
+	/** The summary of the rule, on one line, as plain text. */
 	summary: string;
 
 	/** The severity the rule ships at, as its tier line says. A level reports its rules at the severity the visitor picks instead. */
@@ -104,6 +104,9 @@ export interface Rule<S> {
 
 	/** The first level that enables the rule, from the level table; `no-level` for a markup rule and `always` for a configuration check or a core rule of Stylelint, which the level table does not list. */
 	level: RuleLevel;
+
+	/** The first level that enables this Python rule when the formatter has the last word, if that changes the preset. */
+	formatterLevel?: RuleLevel;
 
 	/** The facts only the C# and Markup pages hold; absent for a rule of another language. */
 	csharp?: CSharpRule;
@@ -162,7 +165,10 @@ export interface CSharpOption {
 	/** Whether the page says the tool's default is the profile's own. */
 	markupDefaultByProfile: boolean;
 
-	/** Who reads the key: the analyzer (it is in the README table), `stanza-markup`, or both. */
+	/**
+	 * Who reads the key: `analyzer` for a key the analyzer or `stanza-format` reads from [*.cs] (the analyzer's are in the README table),
+	 * `markup` for `stanza-markup` alone, and `both` for a key in the README table that `stanza-markup` also reads.
+	 */
 	audience: Audience;
 
 	/** Whether the key picks a profile per file, so a line under a glob gives every file the glob matches that profile. */
@@ -187,6 +193,9 @@ export interface Option<S> {
 	readByHtml: string;
 	kind: OptionKind;
 
+	/** Whether the list takes receiver names or a single wildcard. */
+	receiverNames?: boolean;
+
 	/** The literals of an `enum`, or the words each item of a `list` takes; empty for a list of free text. */
 	choices: string[];
 
@@ -208,6 +217,9 @@ export interface Option<S> {
 	/** The rule whose entry takes the key as its own option, so another rule may take the same key; absent for a key that no one rule owns. */
 	scope?: string;
 
+	/** Whether the page opens with **Experimental.**, so a minor release may change the key; absent for a stable key. */
+	experimental?: boolean;
+
 	/** The facts only the C# and Markup pages hold; absent for a key of another language, which the analyzer's reader alone reads. */
 	csharp?: CSharpOption;
 }
@@ -220,7 +232,7 @@ export interface RulePair {
 	/** The half that owns the gap or construct while a file enables neither. */
 	defaultHalf: string;
 
-	/** The half that owns the gap or construct when a file enables both. */
+	/** The half that owns the gap or construct when both halves are enabled from one source. */
 	ownerWhenBothEnabled: string;
 }
 

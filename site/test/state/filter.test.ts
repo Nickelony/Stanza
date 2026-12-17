@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { matchesFilter, tokenize } from '../../src/state/filter.ts';
+import { optionId } from '../../src/state/model.ts';
+import { realJavascript } from '../fixtures.ts';
+
+it('matches every camelCase JS option by its exact key', () => {
+	const missed = realJavascript.options.filter((option) => !matchesFilter(optionId(option), tokenize(option.key), false, false));
+	expect(missed.map(optionId)).toEqual([]);
+});
 
 describe('the filter words', () => {
 	it('are the lowercase words of the text, with the space around them dropped', () => {

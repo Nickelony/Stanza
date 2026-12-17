@@ -1,0 +1,8 @@
+=== before ===
+local a = require("a")
+
+local b = require("b")
+
+local c = require("c")
+
+local d = require("d")

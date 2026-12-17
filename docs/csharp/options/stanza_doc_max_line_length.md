@@ -11,6 +11,7 @@ and by the stanza-markup [reprint](../../Terms.md).
 | a number from 1 to 1000                         | at most that many columns                                               |
 | below zero, above 1000, absent, or not a number | the default; the tool also reports a warning for a value it cannot read |
 
+An absent or invalid documentation width inherits the resolved code width.
 When [`stanza_max_line_length`](stanza_max_line_length.md) is `0`,
 the default is `0` too, so the documentation layout is off.
 

@@ -7,7 +7,7 @@ namespace Nickelony.Stanza.Markup.Core.Tests;
 [TestClass]
 public sealed class DocLayoutOptionsTests
 {
-	private static readonly DocLayoutOptions s_layout = MarkupFormatFixtures.ReprintLayout(
+	private static readonly DocLayoutOptions s_layout = DocLayoutFixtures.ReprintLayout(
 		contentWidth: 80
 	);
 

@@ -3,13 +3,29 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Tests.Shared;
 
 using static Nickelony.Stanza.Markup.Tests.MarkupFixtures;
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
+using static Nickelony.Stanza.Markup.Tests.MarkupFormatFixtures;
 
 namespace Nickelony.Stanza.Markup.Tests;
 
 [TestClass]
 public sealed class MarkupToolArgumentTests
 {
+	[TestMethod]
+	[DataRow("check", "--check", "the --check option only applies to 'format'")]
+	[DataRow("format", "--reprint", "unknown option '--reprint'")]
+	[DataRow("format", "--check=true", "unknown option '--check=true'")]
+	public void AnInvalidFlagLeavesTheFileAlone(string command, string flag, string message)
+	{
+		using TempDirectory directory = new();
+		_ = directory.Write("sample.xml", LineFeed(Source));
+
+		RunResult result = Run(directory, command, flag, "sample.xml");
+
+		Assert.AreEqual(2, result.ExitCode);
+		Assert.Contains(message, result.Error);
+		Assert.AreEqual(LineFeed(Source), directory.Read("sample.xml"));
+	}
+
 	[TestMethod]
 	public void AnUnreadableCommandLinePointsAtTheHelpInsteadOfPrintingIt()
 	{

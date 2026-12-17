@@ -8,7 +8,7 @@ from nickelony_stanza.rules.claims import claim_run_boundary
 RULE = Rule(
     code="ZA3008",
     name="separate-subscription-runs",
-    level="strong",
+    level="stanza",
     message="Add a blank line between this subscription run and its neighbor.",
     description="Separate a run of two or more event subscriptions from the statements beside it.",
     claim=claim_run_boundary("subscription"),

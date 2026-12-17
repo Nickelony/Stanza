@@ -72,7 +72,7 @@ internal static partial class RoslynTestHarness
 
 		return new RunOptions(analyzers)
 		{
-			DiagnosticOptions = diagnosticOptions,
+			DiagnosticOptions = diagnosticOptions ?? TestRuleSets.GroupingRules,
 			AnalyzerConfigOptions = analyzerConfigOptions,
 			TreeOptions = treeOptions,
 			GlobalOptions = globalOptions,

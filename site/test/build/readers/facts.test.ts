@@ -19,22 +19,23 @@ describe('the conflict facts of the pages', () => {
 	});
 
 	it('read the halves, the default half and the owner when both are enabled', () => {
+		expect(pairOf('ZA0196')).toEqual({ first: 'ZA0196', second: 'ZA0197', defaultHalf: 'ZA0196', ownerWhenBothEnabled: 'ZA0196' });
 		expect(pairOf('ZA0198')).toEqual({ first: 'ZA0198', second: 'ZA0199', defaultHalf: 'ZA0198', ownerWhenBothEnabled: 'ZA0198' });
 		expect(pairOf('ZA2009')).toEqual({ first: 'ZA2008', second: 'ZA2009', defaultHalf: 'ZA2008', ownerWhenBothEnabled: 'ZA2008' });
 		expect(pairOf('ZA0151')).toEqual({ first: 'ZA0151', second: 'ZA0152', defaultHalf: 'ZA0152', ownerWhenBothEnabled: 'ZA0152' });
-		expect(pairOf('ZA0306')).toEqual({ first: 'ZA0306', second: 'ZA0307', defaultHalf: 'ZA0306', ownerWhenBothEnabled: 'ZA0307' });
-		expect(pairOf('ZA2001')).toEqual({ first: 'ZA2001', second: 'ZA2002', defaultHalf: 'ZA2002', ownerWhenBothEnabled: 'ZA2002' });
+		expect(pairOf('ZA0306')).toEqual({ first: 'ZA0306', second: 'ZA0307', defaultHalf: 'ZA0306', ownerWhenBothEnabled: 'ZA0306' });
+		expect(pairOf('ZA2001')).toEqual({ first: 'ZA2001', second: 'ZA2002', defaultHalf: 'ZA2001', ownerWhenBothEnabled: 'ZA2001' });
 		expect(pairOf('ZA0652')).toEqual({ first: 'ZA0651', second: 'ZA0652', defaultHalf: 'ZA0651', ownerWhenBothEnabled: 'ZA0651' });
 	});
 
 	it('mark the rules whose layout CSharpier undoes', () => {
 		const undone = realCombined.rules.filter((rule) => rule.csharp!.undoneByCSharpier).map((rule) => rule.id);
 
-		for (const id of ['ZA0101', 'ZA0141', 'ZA0151', 'ZA0161', 'ZA0171', 'ZA0201', 'ZA0199', 'ZA2009']) {
+		for (const id of ['ZA0101', 'ZA0141', 'ZA0151', 'ZA0161', 'ZA0171', 'ZA0201', 'ZA0197', 'ZA0199', 'ZA2009']) {
 			expect(undone, id).toContain(id);
 		}
 
-		for (const id of ['ZA0002', 'ZA0152', 'ZA0198', 'ZA2008', 'ZA2005', 'ZA0406']) {
+		for (const id of ['ZA0002', 'ZA0152', 'ZA0196', 'ZA0198', 'ZA2008', 'ZA2005', 'ZA0406']) {
 			expect(undone, id).not.toContain(id);
 		}
 	});

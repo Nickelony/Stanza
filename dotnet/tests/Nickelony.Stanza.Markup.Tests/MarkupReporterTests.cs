@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Cli;
 using Nickelony.Stanza.Markup.Core;
-using Nickelony.Stanza.Markup.Core.Formatting;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 
 namespace Nickelony.Stanza.Markup.Tests;
@@ -24,7 +25,13 @@ public sealed class MarkupReporterTests
 			Id: MarkupDiagnostics.SeparateMultiLineMarkupElementsId
 		);
 
-		new MarkupMsBuildReporter(output, error).ReportChanged("sample.xml", [edit], write: false);
+		MarkupFileResult result = new(MarkupFileOutcome.Changed, "sample.xml", [edit]);
+
+		new MarkupMsBuildReporter(output, error).ReportChanged(
+			result,
+			new Dictionary<string, string>(),
+			write: false
+		);
 
 		Assert.AreEqual(
 			$"sample.xml(3,1): warning ZA2001: first second{System.Environment.NewLine}",

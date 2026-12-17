@@ -1,0 +1,45 @@
+=== before ===
+local function outer()
+  -- stylua: ignore start
+  first(
+    1
+  )
+  second(
+    2
+  )
+end
+local function after()
+  work()
+end
+if flag then
+  one(
+    1
+  )
+  two(
+    2
+  )
+end
+=== after ===
+local function outer()
+  -- stylua: ignore start
+  first(
+    1
+  )
+  second(
+    2
+  )
+end
+
+local function after()
+  work()
+end
+
+if flag then
+  one(
+    1
+  )
+
+  two(
+    2
+  )
+end

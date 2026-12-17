@@ -8,8 +8,7 @@ from pathlib import Path
 from nickelony_stanza.analysis.binding import Reason, SourceIndex, detect_roots
 from nickelony_stanza.analysis.module_index import ParsedFiles, normalize
 
-# The path the resolver reads a text without a file under: no file or package can stand there,
-# so the text resolves its own definitions, the standard library and the installed packages, and no project module.
+# Anonymous input has no path to detect roots from. Configured roots still apply.
 STDIN_PATH = Path("<stdin>", "<stdin>.py")
 
 
@@ -41,7 +40,7 @@ class Projects:
         return frozenset(index.scan_gap for index in self._indexes.values() if index.scan_gap is not None)
 
     def index_for(self, path: Path | None) -> SourceIndex:
-        """Gets the index of a file, shared with every file of the same roots; a text without a file has no roots."""
+        """Gets the index shared by the files of the same roots."""
         roots = self._roots if self._roots or path is None else self._detect(path)
         index = self._indexes.get(roots)
 

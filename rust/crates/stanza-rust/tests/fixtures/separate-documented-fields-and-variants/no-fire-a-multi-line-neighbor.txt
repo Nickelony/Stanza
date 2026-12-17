@@ -1,0 +1,8 @@
+=== before ===
+enum Shape {
+    Dot,
+    /// A square.
+    Square {
+        side: u32,
+    },
+}

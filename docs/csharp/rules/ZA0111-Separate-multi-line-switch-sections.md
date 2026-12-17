@@ -1,6 +1,6 @@
 # ZA0111 - Separate multi-line switch sections
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Separates two sections of a `switch` statement when either spans more than one line.
 
 ```csharp

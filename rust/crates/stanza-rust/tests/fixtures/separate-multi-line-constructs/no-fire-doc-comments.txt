@@ -1,0 +1,7 @@
+=== before ===
+fn a() {}
+/// A documented one-line item.
+fn b() {}
+/** A block doc comment. */
+fn c() {}
+fn d() {}

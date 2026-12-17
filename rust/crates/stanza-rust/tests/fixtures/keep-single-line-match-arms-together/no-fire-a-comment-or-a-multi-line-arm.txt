@@ -1,0 +1,14 @@
+=== before ===
+fn name(code: u32) -> &'static str {
+    match code {
+        0 => "zero",
+
+        // One is odd.
+        1 => "one",
+
+        2 => {
+            "two"
+        }
+        _ => "many",
+    }
+}

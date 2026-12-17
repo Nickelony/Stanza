@@ -68,13 +68,13 @@ A fix can leave work for a second [pass](../Terms.md);
 ## A rule and the formatter undo each other
 
 [Working with formatters](Working-with-formatters.md#layout-that-csharpier-undoes) says which rules disagree with the formatter.
-Set `<StanzaFormatter>csharpier</StanzaFormatter>` at the `strong` level, which disables the rules CSharpier undoes,
+Set `<StanzaFormatter>csharpier</StanzaFormatter>` at the `stanza` level, which disables the rules CSharpier undoes at the default options,
 or disable the rule as described on [Disabling and silencing a rule](Disabling-and-silencing-a-rule.md).
 Also check whether an IDE style setting asks for the opposite shape.
 
 ## A documentation comment is not re-wrapped
 
-[ZA0901](rules/ZA0901-Lay-out-a-documentation-comment.md) is the rule that re-wraps a documentation comment, and it is in the `strong` level; set that level or enable the rule.
+[ZA0901](rules/ZA0901-Lay-out-a-documentation-comment.md) is the rule that re-wraps a documentation comment, and it is in the `stanza` level; set that level or enable the rule.
 The width comes from [`stanza_doc_max_line_length`](options/stanza_doc_max_line_length.md).
 
 ## `stanza-markup` skips a markup file
@@ -103,17 +103,29 @@ The report sits at the first token of a source file, because an analyzer cannot 
 so search the `.editorconfig` and the `.globalconfig` files for the key.
 The check reports at warning in every level, and `dotnet_diagnostic.ZA1101.severity = none` turns it off.
 
+## A build reports ZA1102 for a value
+
+[ZA1102](rules/ZA1102-Use-a-valid-Stanza-value.md) names the setting and explains which value it rejects.
+Check the option page for the accepted values and the fallback.
+For example, [`stanza_max_parameters`](options/stanza_max_parameters.md) takes a whole number.
+
 ## `stanza-markup` exits with 2
 
 The run failed, or the command line could not be read. The [exit codes](../markup/Markup-command-reference.md#exit-codes) say which.
 
-## `stanza-format` refuses the layout with exit code 2
+## `stanza-format` refuses a run with exit code 2
 
-The tool manifest decides the layout, and a run stops before its first step when it cannot use CSharpier:
+The tool manifest decides the layout, and a run stops before its first step when it cannot use CSharpier,
+or when [`stanza_format_report_only`](options/stanza_format_report_only.md) holds a list it cannot keep:
 
 - `--layout csharpier` needs CSharpier in the tool manifest, so add it with `dotnet tool install csharpier`.
 - A manifest that pins a CSharpier older than the [floor of a run](Format-command-reference.md#layout) fails a run that lays out with it,
   so update it with `dotnet tool update csharpier`, or pass `--layout whitespace`.
+- A word in `stanza_format_report_only` that is no diagnostic ID fails every run, so write the IDs apart with commas.
+- If the list includes `ZA0099`, omit [`--reset`](Format-command-reference.md#reset) or take `ZA0099` off the list.
+- Under CSharpier, `stanza_format_report_only` cannot list a rule with a fix
+  whose layout [CSharpier undoes](Working-with-formatters.md#layout-that-csharpier-undoes),
+  so take the rule off the list, or pass `--layout whitespace`.
 
 The [`--layout` section](Format-command-reference.md#layout) says which layout a run uses by default.
 
@@ -127,6 +139,7 @@ The [`--since` section](Format-command-reference.md#since-a-ref) says how a ref 
 
 The [settle check](Format-command-reference.md#steps) that ends a write run found work a check would fail on.
 A diagnostic that no fix can apply is fixed by hand, or its severity set below `info`.
+Listing its rule in [`stanza_format_report_only`](options/stanza_format_report_only.md) keeps it in the IDE and the build, and the run does not fail on it.
 
 A fix the run made and a later pass undid means a [rule and the formatter undo each other](#a-rule-and-the-formatter-undo-each-other).
 `IDE2001` and CSharpier do so with an empty block body, as [IDE style rules](Working-with-formatters.md#ide-style-rules) says.

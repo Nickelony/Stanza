@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import ast
+
 from dataclasses import dataclass
 from functools import partial
 from typing import Literal
 
 from nickelony_stanza.analysis.model import Container
-from nickelony_stanza.analysis.receivers import read_receiver_key
-from nickelony_stanza.analysis.syntax import callee_names, callee_path, matches_any
+from nickelony_stanza.analysis.receivers import can_join_receivers, read_receiver_key
+from nickelony_stanza.analysis.syntax import callee_names, callee_path, matches_any, unwrap_await
 from nickelony_stanza.options import Options
 
 Family = Literal[
@@ -66,30 +67,25 @@ def _binds_only_names(target: ast.expr) -> bool:
 
 def _classify_call(statement: ast.Expr, environment: Environment) -> RunKey | None:
     value = statement.value
-
     if isinstance(value, ast.Yield | ast.YieldFrom):
         return _key("yield") if "yield" in environment.families else None
 
     awaited = isinstance(value, ast.Await)
-    call = value.value if isinstance(value, ast.Await) else value
-
+    call = unwrap_await(value)
     if not isinstance(call, ast.Call):
         return _key("await") if awaited and "await" in environment.families else None
 
     path = callee_path(call.func)
     names = callee_names(call.func)
-
     if path is not None and matches_any(environment.options.assertion_roots, path, names):
         return _key("assertion")
 
     if path is not None and "subscription" in environment.families:
         roots = environment.options.subscription_roots
-
         if matches_any(roots, path, names):
             return _key("subscription")
 
     receiver = read_receiver_key(statement, environment.options) if environment.receiver_calls else None
-
     if receiver is not None:
         return _key("invocation", f"receiver-{environment.options.receiver_comparison}:{receiver}")
 
@@ -103,12 +99,10 @@ def _classify_with(statement: ast.With | ast.AsyncWith, environment: Environment
     """Reads a `with` block whose items are all assertion contexts, such as `pytest.raises(...)`."""
     for item in statement.items:
         call = item.context_expr
-
         if not isinstance(call, ast.Call):
             return None
 
         path = callee_path(call.func)
-
         if path is None or not matches_any(environment.options.assertion_roots, path, callee_names(call.func)):
             return None
 
@@ -127,7 +121,6 @@ def classify_statement(node: ast.AST, environment: Environment) -> RunKey | None
 
     if isinstance(node, ast.Assign):
         pure = all(_binds_only_names(target) for target in node.targets)
-
         if not pure:
             return _key("assignment")
 
@@ -205,8 +198,7 @@ def find_runs(
         continues = key is not None and index > 0 and keys[index - 1] == key and index - 1 not in borders
 
         if continues and key is not None and key.identity.startswith("invocation:receiver-"):
-            gap = container.gaps[index - 1]
-            continues = not gap.has_comment and not gap.is_joined and gap.restriction is None
+            continues = can_join_receivers(container, index - 1)
 
         starts.append(starts[index - 1] if continues else index)
 
@@ -223,7 +215,6 @@ def read_boundary_families(runs: Runs, gap_index: int) -> list[Family]:
     """Reads the families of the runs of two or more units that end or begin at a gap."""
     before = runs.keys[gap_index]
     after = runs.keys[gap_index + 1]
-
     if (
         before is not None
         and after is not None

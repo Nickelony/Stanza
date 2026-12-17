@@ -16,7 +16,11 @@ namespace Nickelony.Stanza.Analyzers.Tests.BlankLines;
 public sealed class BlankLineFamilyTests
 {
 	private static readonly IReadOnlyDictionary<string, ReportDiagnostic> s_sameTypeOn =
-		TestRuleSets.Only(DiagnosticDescriptors.SeparateSameTypeDeclarationRuns);
+		TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateMemberGroups
+		);
 
 	[TestMethod]
 	public async Task AdjacentUsingDirectivesRemainTogether()
@@ -41,7 +45,10 @@ public sealed class BlankLineFamilyTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -79,7 +86,10 @@ public sealed class BlankLineFamilyTests
 		// The run boundary belongs to the declaration run rule, which owns every boundary it reports,
 		// so the same-type rule stays silent here instead of reporting the same gap twice.
 		AnalyzerRunResult declarationRuns =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, declarationRuns.Diagnostics);
 
@@ -119,7 +129,10 @@ public sealed class BlankLineFamilyTests
 		Assert.IsEmpty(result.Diagnostics, name);
 
 		AnalyzerRunResult owner =
-			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, owner.Diagnostics, name);
 	}
@@ -151,10 +164,16 @@ public sealed class BlankLineFamilyTests
 				);
 
 			AnalyzerRunResult declarationRuns =
-				await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(source);
+				await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
+					source,
+					TestRuleSets.GroupingRules
+				);
 
 			AnalyzerRunResult memberGroups =
-				await RoslynTestHarness.ReportAsync<SeparateMemberGroupsAnalyzer>(source);
+				await RoslynTestHarness.ReportAsync<SeparateMemberGroupsAnalyzer>(
+					source,
+					TestRuleSets.GroupingRules
+				);
 
 			HashSet<int> owned =
 			[
@@ -204,7 +223,10 @@ public sealed class BlankLineFamilyTests
 
 		// The field run belongs to the declaration run rule and the property run to the member group rule,
 		// so a run of declarations is separated by exactly one of the two.
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		string reportedIds = string.Join(
 			",",
@@ -268,7 +290,10 @@ public sealed class BlankLineFamilyTests
 			""";
 
 		// ZA0001 keeps the gaps around the multi-line call, so the calls make no run, and only the declarations end one.
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(3, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -321,7 +346,10 @@ public sealed class BlankLineFamilyTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		// A directive line ends the run before it and blocks the boundary next to it,
 		// while the boundary after the region is still separated.
@@ -366,7 +394,10 @@ public sealed class BlankLineFamilyTests
 		Assert.HasCount(ownerReports, owned.Diagnostics, $"The import section rule under {id}.");
 
 		AnalyzerRunResult neighbor =
-			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(neighborReports, neighbor.Diagnostics, $"The neighbor under {id}.");
 	}
@@ -587,7 +618,14 @@ public sealed class BlankLineFamilyTests
 							2)
 					);
 
-					return item;
+					return capacity switch
+					{
+						0 => new Item
+						{
+							Name = "empty",
+						},
+						_ => item,
+					};
 				}
 			}
 			""";
@@ -611,7 +649,7 @@ public sealed class BlankLineFamilyTests
 
 		// Every list-family rule anchors on the first token of the second unit of its list; one rule per gap.
 		Assert.AreEqual(TestRuleSets.JoinSortedIds(TestRuleSets.ListRules), reportedIds);
-		Assert.HasCount(5, result.Diagnostics);
+		Assert.HasCount(TestRuleSets.ListRules.Length, result.Diagnostics);
 		Assert.HasCount(locations.Length, locations.Distinct());
 	}
 
@@ -786,8 +824,7 @@ public sealed class BlankLineFamilyTests
 
 		Dictionary<string, ReportDiagnostic> rules = new()
 		{
-			[DiagnosticDescriptors.SeparateClauseKeywords.Id] =
-				ReportDiagnostic.Warn,
+			[DiagnosticDescriptors.SeparateClauseKeywords.Id] = ReportDiagnostic.Warn,
 		};
 
 		AnalyzerRunResult spacing = inTheTree
@@ -795,10 +832,7 @@ public sealed class BlankLineFamilyTests
 				adjacent,
 				treeOptions: rules
 			)
-			: await RoslynTestHarness.ReportAsync<SeparateClauseKeywordsAnalyzer>(
-				adjacent,
-				rules
-			);
+			: await RoslynTestHarness.ReportAsync<SeparateClauseKeywordsAnalyzer>(adjacent, rules);
 
 		AnalyzerRunResult tight = inTheTree
 			? await RoslynTestHarness.ReportAsync<KeepClauseKeywordsAdjacentAnalyzer>(
@@ -846,9 +880,7 @@ public sealed class BlankLineFamilyTests
 
 		Dictionary<string, ReportDiagnostic> rules = new()
 		{
-			[DiagnosticDescriptors.SeparateClauseKeywords.Id] =
-				ReportDiagnostic.Warn,
-
+			[DiagnosticDescriptors.SeparateClauseKeywords.Id] = ReportDiagnostic.Warn,
 			[DiagnosticDescriptors.KeepClauseKeywordsAdjacent.Id] = ReportDiagnostic.Warn,
 		};
 
@@ -989,6 +1021,112 @@ public sealed class BlankLineFamilyTests
 				for (int index = 1; index < siblings.Length; index++)
 					SiblingGaps.GetGapStartToken(siblings[index - 1], siblings[index]);
 			}
+		);
+	}
+
+	[TestMethod]
+	[DataRow("Do();\nreturn x;", "Do();\nreturn x;", "ZA0054")]
+	[DataRow("Do();\n\nreturn x;", "Do();\nreturn x;", "ZA0054")]
+	[DataRow("Do();\n// Done.\nreturn x;", "Do();\n\n// Done.\nreturn x;", "ZA0054")]
+	[DataRow("Do();\n\nvar c = x;\n\nreturn c;", "Do();\n\nvar c = x;\nreturn c;", "ZA0059")]
+	[DataRow("if (a == 0) return 1;\nreturn x;", "if (a == 0) return 1;\n\nreturn x;", "ZA0012")]
+	[DataRow("Do();\n\nDo();\n\nreturn x;", "Do();\nDo();\n\nreturn x;", "ZA0052")]
+	[DataRow(
+		"x.ToString();\n\nx.GetHashCode();\n\nreturn x;",
+		"x.ToString();\nx.GetHashCode();\nreturn x;",
+		"ZA0052"
+	)]
+	public async Task ReturnGapsRespectOwnersAndTheStanzaAfterGathering(
+		string body,
+		string fixedBody,
+		string other
+	)
+	{
+		string source = ReturnMethod(body);
+		string fixedSource = ReturnMethod(fixedBody);
+
+		var options = new Dictionary<string, string>
+		{
+			["stanza_return_gaps"] = "unrelated",
+			["stanza_max_loose_run_size"] = "1",
+		};
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.SeparateJumpStatement,
+			TestRuleSets.Declared.Single(rule => rule.Descriptor.Id == other).Descriptor,
+		]);
+
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source, rules, options);
+
+		if (source == fixedSource)
+			Assert.IsEmpty(result.Diagnostics);
+		else
+			RoslynTestHarness.AssertEachGapIsClaimedOnce(result);
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: fixedSource,
+			source,
+
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = rules,
+				AnalyzerConfigOptions = options,
+			}
+		);
+	}
+
+	[TestMethod]
+	[DataRow("result.Refresh();\nresult.Normalize();", false)]
+	[DataRow("result.Refresh();\nresult.Refresh();", true)]
+	public async Task ReturnGapsLeaveTheInvocationRunItsBorderAtTheStanzaLevel(
+		string above,
+		bool split
+	)
+	{
+		HashSet<string> enabled = [.. PresetFiles.ReadTable().ReadEnabled("stanza")];
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			.. TestRuleSets
+				.Declared.Select(rule => rule.Descriptor)
+				.Where(rule =>
+					rule.Id.StartsWith("ZA00", System.StringComparison.Ordinal)
+					&& enabled.Contains(rule.Id)
+				),
+		]);
+
+		var options = new Dictionary<string, string> { ["stanza_return_gaps"] = "unrelated" };
+
+		string source = SourceFixtures.WrapBody(
+			$"{above}\nreturn result;",
+			"dynamic M(dynamic result)"
+		);
+
+		string fixedSource = split
+			? SourceFixtures.WrapBody($"{above}\n\nreturn result;", "dynamic M(dynamic result)")
+			: source;
+
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source, rules, options);
+		Assert.AreSequenceEqual(split ? ["ZA0004"] : [], [.. result.Diagnostics.Select(d => d.Id)]);
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: fixedSource,
+			source,
+
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = rules,
+				AnalyzerConfigOptions = options,
+			}
+		);
+	}
+
+	private static string ReturnMethod(string body)
+	{
+		return SourceFixtures.WrapBody(
+			body,
+			signature: "int M(int x)",
+			members: "\tint a;\n\n",
+			after: "\n\tvoid Do() { }\n"
 		);
 	}
 }

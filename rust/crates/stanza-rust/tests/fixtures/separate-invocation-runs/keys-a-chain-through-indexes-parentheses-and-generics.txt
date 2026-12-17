@@ -1,0 +1,29 @@
+=== before ===
+fn f() {
+    v[0].push(1);
+    v[1].push(2);
+    let z = 1;
+    (go)(1);
+    go(2);
+    let x = 1;
+    Foo::<u8>::new(1);
+    Foo::<u16>::new(2);
+    done();
+}
+=== after ===
+fn f() {
+    v[0].push(1);
+    v[1].push(2);
+
+    let z = 1;
+
+    (go)(1);
+    go(2);
+
+    let x = 1;
+
+    Foo::<u8>::new(1);
+    Foo::<u16>::new(2);
+
+    done();
+}

@@ -34,7 +34,8 @@ internal static class ProcessRunner
 		string workingDirectory,
 		ProcessEcho? echo,
 		CancellationToken cancellationToken,
-		TimeSpan? drainTimeout = null
+		TimeSpan? drainTimeout = null,
+		IReadOnlyDictionary<string, string>? environment = null
 	)
 	{
 		// A run that was canceled before the child started never starts it.
@@ -54,6 +55,9 @@ internal static class ProcessRunner
 		foreach (string argument in arguments)
 			start.ArgumentList.Add(argument);
 
+		foreach (KeyValuePair<string, string> variable in environment ?? ImmutableDictionary<string, string>.Empty)
+			start.Environment[variable.Key] = variable.Value;
+
 		using Process process = Start(start);
 
 		try
@@ -70,7 +74,10 @@ internal static class ProcessRunner
 
 			using CancellationTokenSource echoEnd = new();
 
-			Task output = StartThread(() => Copy(reader: process.StandardOutput, echo: echo?.Output, text: outputText, cancellationToken: echoEnd.Token));
+			Task output = StartThread(() =>
+				Copy(reader: process.StandardOutput, echo: echo?.Output, text: outputText, cancellationToken: echoEnd.Token)
+			);
+
 			Task error = StartThread(() => Copy(reader: process.StandardError, echo: echo?.Error, text: errorText, cancellationToken: echoEnd.Token));
 
 			// A drain that fails, as an echo to a closed console does, ends the run at once:

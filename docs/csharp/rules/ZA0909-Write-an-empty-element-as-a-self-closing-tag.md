@@ -1,6 +1,6 @@
 # ZA0909 - Write an empty element as a self-closing tag
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Writes an element of a documentation comment that holds nothing, or only whitespace,
 as one tag that opens and closes at once.
 

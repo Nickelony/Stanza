@@ -1,0 +1,14 @@
+=== before ===
+local options = load()
+-- stylua: ignore start
+local legacy   = options.old
+-- stylua: ignore end
+apply(legacy)
+=== after ===
+local options = load()
+
+-- stylua: ignore start
+local legacy   = options.old
+-- stylua: ignore end
+
+apply(legacy)

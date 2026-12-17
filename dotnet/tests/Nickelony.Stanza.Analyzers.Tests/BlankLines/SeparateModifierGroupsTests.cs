@@ -470,7 +470,11 @@ public sealed class SeparateModifierGroupsTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateModifierGroupsAnalyzer>(
 			source,
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateModifierGroups)
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.SeparateModifierGroups,
+				DiagnosticDescriptors.SeparateMemberGroups
+			)
 		);
 
 		Assert.IsEmpty(result.Diagnostics);

@@ -1,0 +1,7 @@
+=== before ===
+fn report() {
+    open();
+    /// Writes the body.
+    fn write() {}
+    write();
+}

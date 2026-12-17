@@ -92,9 +92,9 @@ describe('the none level', () => {
 });
 
 describe('the corpus', () => {
-	it('exercises the rules: the strong level writes blank lines into every file', async () => {
+	it('exercises the rules: the Stanza level writes blank lines into every file', async () => {
 		const linter = new Linter();
-		const config = createConfig(readPresetRules('strong'));
+		const config = createConfig(readPresetRules('stanza'));
 
 		for (const file of readCorpus()) {
 			const formatted = await formatWithPrettier(file.text, file.path);

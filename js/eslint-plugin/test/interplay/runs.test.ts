@@ -423,11 +423,32 @@ describe('the removal rules together', () => {
 });
 
 describe('separate-base-call', () => {
+	it('rejects an unknown gap choice', () => {
+		assert.throws(() => reporters('work();', { 'separate-base-call': ['error', { baseCallGaps: 'neither' }] }), /baseCallGaps|allowed values/);
+	});
+
+	it('settles the selected gap and the guard gap in either order', () => {
+		const code = lines('class C extends B {', '  run() {', '    assert(ok);', '    super.a();', '    work();', '    super.b();', '  }', '}');
+
+		const rules: Entries = { 'separate-guard-clauses': 'error', 'separate-base-call': ['error', { baseCallGaps: 'opening' }] };
+
+		assert.deepEqual(reporters(code, rules), ['stanza/separate-guard-clauses', 'stanza/separate-base-call']);
+
+		assert.equal(
+			settled(code, rules),
+			lines('class C extends B {', '  run() {', '    assert(ok);', '', '    super.a();', '', '    work();', '    super.b();', '  }', '}'),
+		);
+	});
+
 	it('reports a gap once when the guard clauses ask for it too', () => {
 		const code = lines('class A extends B {', '  run() {', '    if (!this.ok) return;', '    invariant(this.ok);', '    super.run();', '  }', '}');
 
 		assert.deepEqual(reporters(code, { 'separate-base-call': 'error', 'separate-guard-clauses': 'error' }), ['stanza/separate-base-call']);
 		assert.deepEqual(reporters(code, { 'separate-guard-clauses': 'error' }), ['stanza/separate-guard-clauses']);
+
+		const rules: Entries = { 'separate-guard-clauses': 'error', 'separate-base-call': ['error', { baseCallGaps: 'opening' }] };
+
+		assert.deepEqual(reporters(code, rules), ['stanza/separate-guard-clauses']);
 		assert.deepEqual(reporters(code, { 'separate-base-call': 'error' }), ['stanza/separate-base-call']);
 	});
 
@@ -453,6 +474,9 @@ describe('separate-base-call', () => {
 
 		assert.deepEqual(reporters(code, { 'separate-base-call': 'error' }), ['stanza/separate-base-call']);
 		assert.deepEqual(reporters(code, { 'separate-base-call': 'error', 'separate-jump-statements': 'error' }), ['stanza/separate-base-call']);
+
+		const rules: Entries = { 'separate-jump-statements': 'error', 'separate-base-call': ['error', { baseCallGaps: 'closing' }] };
+		assert.deepEqual(reporters(code, rules), ['stanza/separate-jump-statements']);
 	});
 });
 
@@ -467,15 +491,15 @@ describe('separate-modifier-groups', () => {
 
 describe('the yield runs', () => {
 	const yieldRuns = 'separate-yield-runs';
-	const strong = readPresetRules('strong');
+	const stanza = readPresetRules('stanza');
 	const generator = (...body: string[]): string => lines('function* f() {', ...body, '}');
 	const tight = generator('  start();', '  yield a;', '  yield b;', '  stop();');
 	const apart = generator('  start();', '', '  yield a;', '  yield b;', '', '  stop();');
 
-	it('is enabled at the strong level and not below it', () => {
-		assert.equal(fixWithPreset(tight, 'strong'), apart);
-		assert.equal(fixWithPreset(tight, 'moderate'), tight);
-		assert.equal(fixWithPreset(apart, 'strong'), apart);
+	it('is enabled at the Stanza level and not below it', () => {
+		assert.equal(fixWithPreset(tight, 'stanza'), apart);
+		assert.equal(fixWithPreset(tight, 'recommended'), tight);
+		assert.equal(fixWithPreset(apart, 'stanza'), apart);
 	});
 
 	it('writes one text in one pass in every order of the rules, beside the rules that read the same statements', () => {
@@ -487,7 +511,7 @@ describe('the yield runs', () => {
 		];
 
 		for (const source of sources) {
-			const entries = Object.entries({ ...strong, 'keep-statement-runs-together': 'error' } as Record<string, Linter.RuleEntry>);
+			const entries = Object.entries({ ...stanza, 'keep-statement-runs-together': 'error' } as Record<string, Linter.RuleEntry>);
 			const forward = settled(source, Object.fromEntries(entries));
 
 			assert.equal(settled(source, Object.fromEntries(entries.toReversed())), forward);

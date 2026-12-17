@@ -1,0 +1,293 @@
+{
+  "default-level": "recommended",
+  "format": 1,
+  "keys": [
+    "disable",
+    "enable",
+    "exclude",
+    "formatter",
+    "level",
+    "receiver-comparison",
+    "receiver-roots",
+    "region-padding",
+    "return-gaps"
+  ],
+  "levels": [
+    "none",
+    "minimal",
+    "recommended",
+    "stanza"
+  ],
+  "options": {
+    "formatter": {
+      "choices": [
+        "auto",
+        "stylua",
+        "none"
+      ],
+      "default": "auto",
+      "kind": "word"
+    },
+    "receiver-comparison": {
+      "choices": [
+        "root",
+        "path"
+      ],
+      "default": "root",
+      "kind": "word"
+    },
+    "receiver-roots": {
+      "default": [],
+      "kind": "list"
+    },
+    "region-padding": {
+      "choices": [
+        "padded",
+        "tight"
+      ],
+      "default": "padded",
+      "kind": "word"
+    },
+    "return-gaps": {
+      "choices": [
+        "multiline",
+        "multiline-or-unrelated",
+        "unrelated"
+      ],
+      "default": "multiline",
+      "kind": "word"
+    }
+  },
+  "rules": [
+    {
+      "level": "minimal",
+      "name": "collapse-extra-blank-lines",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "stanza",
+      "name": "gather-loose-statements",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-accumulator-with-loop",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-assertion-with-binding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-dependent-bindings-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "minimal",
+      "name": "keep-doc-comment-with-declaration",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-guard-clauses-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-guard-with-binding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-initialization-with-calls",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-jump-with-binding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-receiver-groups-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "stanza",
+      "name": "keep-single-line-elements-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "opt-in",
+      "name": "keep-statement-runs-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "stanza",
+      "name": "keep-two-units-together",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "stanza",
+      "name": "name-closing-region-marker",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "minimal",
+      "name": "remove-block-padding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "stanza",
+      "name": "remove-empty-regions",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "remove-suppression-block-padding",
+      "opposite": null,
+      "role": "keep"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-assertion-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-assignment-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "opt-in",
+      "name": "separate-checked-stanzas",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "opt-in",
+      "name": "separate-clause-keywords",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-commented-siblings",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-declaration-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-documented-siblings",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-file-header",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-guard-clauses",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "recommended",
+      "name": "separate-import-section",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-invocation-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-jump-statements",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-local-function-runs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "opt-in",
+      "name": "separate-multi-line-arguments",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-multi-line-constructs",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-multi-line-table-fields",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "opt-in",
+      "name": "separate-narrowing-assertion-stanzas",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "opt-in",
+      "name": "separate-receiver-groups",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-region-markers",
+      "opposite": null,
+      "role": "separate"
+    },
+    {
+      "level": "stanza",
+      "name": "separate-suppression-blocks",
+      "opposite": null,
+      "role": "separate"
+    }
+  ],
+  "table": "lua",
+  "tool": "stanza-lua"
+}

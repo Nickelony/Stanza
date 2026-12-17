@@ -39,6 +39,6 @@ Initialize();
 - A declaration on its own, directly above a run of assignments, takes its blank line from this rule,
   and stays tight against the run while this rule is [off](../../Terms.md).
 - A gap where two runs meet goes to the owner that [One run of statements, several owners](../Which-rule-owns-which-gap.md#one-run-of-statements-several-owners) names.
-- Only the `strong` level enables the rule, because it reports every run of assignments, including one that a call finishes,
+- Only the `stanza` level enables the rule, because it reports every run of assignments, including one that a call finishes,
   so `button.Text = text; button.Size = size; panel.Add(button);` gets a blank line above `panel.Add(button);`.
 - [`ZA0055`](ZA0055-Keep-a-run-of-statements-together.md) removes the blank lines inside a run of assignments where it is on.

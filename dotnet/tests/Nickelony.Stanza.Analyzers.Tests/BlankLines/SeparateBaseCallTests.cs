@@ -170,6 +170,83 @@ public sealed class SeparateBaseCallTests
 	}
 
 	[TestMethod]
+	[DataRow("opening", "base.OnStart();\n\na = 1;\nbase.OnStop();", 1)]
+	[DataRow("CLOSING", "base.OnStart();\na = 1;\n\nbase.OnStop();", 1)]
+	[DataRow("both", "base.OnStart();\n\na = 1;\n\nbase.OnStop();", 2)]
+	[DataRow("unknown", "base.OnStart();\n\na = 1;\n\nbase.OnStop();", 2)]
+	public async Task OnlyTheSelectedBaseCallsAreSetApart(string gaps, string body, int count)
+	{
+		string source = Method("base.OnStart();\na = 1;\nbase.OnStop();");
+		string fixedSource = Method(body);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateBaseCallAnalyzer>(
+			source,
+			Alone(),
+			new Dictionary<string, string> { ["stanza_base_call_gaps"] = gaps }
+		);
+
+		Assert.HasCount(count, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("opening")]
+	[DataRow("closing")]
+	[DataRow("both")]
+	public async Task AdjacentBaseCallsShareOneGapWhicheverEndIsSelected(string gaps)
+	{
+		string source = Method("if (a == 0) return;\nbase.OnStart();\nbase.OnStop();");
+		string fixedSource = Method("if (a == 0) return;\nbase.OnStart();\n\nbase.OnStop();");
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateBaseCallAnalyzer>(
+			source,
+			Alone(),
+			new Dictionary<string, string> { ["stanza_base_call_gaps"] = gaps }
+		);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("opening", "if (a == 0) return;\nif (b == 0) return;", "base.OnStop();", "ZA0012")]
+	[DataRow("closing", "if (a == 0) return;\nbase.OnStart();", "return;", "ZA0013")]
+	public async Task TheGuardOrJumpRuleGetsTheGapTheBaseCallRuleLeaves(
+		string gaps,
+		string above,
+		string below,
+		string owner
+	)
+	{
+		string source = Method(above + "\n" + below);
+		string fixedSource = Method(above + "\n\n" + below);
+
+		Dictionary<string, ReportDiagnostic> rules = Alone(
+			gaps == "opening"
+				? DiagnosticDescriptors.SeparateGuardClauses
+				: DiagnosticDescriptors.SeparateJumpStatement
+		);
+
+		var options = new Dictionary<string, string> { ["stanza_base_call_gaps"] = gaps };
+
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source, rules, options);
+
+		Assert.HasCount(1, result.Diagnostics);
+		Assert.AreEqual(owner, result.Diagnostics[0].Id);
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: fixedSource,
+			source,
+
+			options: new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = rules,
+				AnalyzerConfigOptions = options,
+			}
+		);
+	}
+
+	[TestMethod]
 	public async Task TheBodyOfAConstructorAFinalizerAndAnAccessorIsJudged()
 	{
 		const string source = """
@@ -253,7 +330,10 @@ public sealed class SeparateBaseCallTests
 	{
 		string source = Method("base.OnStart();\na = 1;\nb = 2;");
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		AnalyzerRunResult enabled = await RoslynTestHarness.ReportAsync<SeparateBaseCallAnalyzer>(
 			source,
@@ -398,12 +478,12 @@ public sealed class SeparateBaseCallTests
 			rules
 		);
 
-		Assert.IsEmpty(guard.Diagnostics, "This rule owns the gap, so ZA0011 leaves it.");
+		Assert.IsEmpty(guard.Diagnostics, "This rule owns the gap, so ZA0012 leaves it.");
 
 		Assert.HasCount(
 			1,
 			guardAlone.Diagnostics,
-			"With this rule off, ZA0011 writes the blank line."
+			"With this rule off, ZA0012 writes the blank line."
 		);
 
 		Assert.HasCount(1, baseCall.Diagnostics);

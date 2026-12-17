@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Format.Cli;
+using Nickelony.Stanza.Format.Planning;
 using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Format.Tests;
@@ -12,6 +13,50 @@ namespace Nickelony.Stanza.Format.Tests;
 [TestClass]
 public sealed class FormatToolTests
 {
+	[TestMethod]
+	public void DistinctCompiledFilesThatDifferOnlyInCaseStopAWindowsRunBeforeAnyStep()
+	{
+		if (!OperatingSystem.IsWindows())
+			ExpectedSkip.Skip("Windows compares source paths without case.");
+
+		using TempDirectory directory = new();
+		_ = CaseSensitiveDirectory.Create(directory, "src");
+
+		_ = directory.Write("App.slnx", """<Solution><Project Path="App.csproj" /></Solution>""");
+
+		_ = directory.Write(
+			"App.csproj",
+
+			"""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup>
+			    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
+			    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <Compile Include="src/a.cs" Condition="'$(TargetFramework)' == 'net8.0'" />
+			    <Compile Include="src/A.cs" Condition="'$(TargetFramework)' == 'netstandard2.0'" />
+			  </ItemGroup>
+			</Project>
+			"""
+		);
+
+		_ = directory.Write("src/a.cs", "class Lower{ }");
+		_ = directory.Write("src/A.cs", "class Upper{ }");
+
+		TestGit.Init(directory.Root);
+
+		(int exitCode, string output, string error) = Run(directory.Root, "--all");
+
+		Assert.AreEqual(2, exitCode, error);
+		Assert.Contains("src/a.cs", error);
+		Assert.Contains("src/A.cs", error);
+		Assert.Contains("differ only in case", error);
+		Assert.IsEmpty(output);
+		Assert.AreEqual("class Lower{ }", directory.Read("src/a.cs"));
+		Assert.AreEqual("class Upper{ }", directory.Read("src/A.cs"));
+	}
+
 	[TestMethod]
 	public void AMultiLineErrorIsWrittenAsOneErrorLine()
 	{
@@ -131,6 +176,20 @@ public sealed class FormatToolTests
 		Assert.Contains("Convert each file under Line endings", error);
 		Assert.Contains("Resolve the conflict in each file under Merge markers.", error);
 		Assert.DoesNotContain("--all", error);
+	}
+
+	[TestMethod]
+	public void AResetWithACheckIsAUsageErrorThatSaysHowToEnforceTheReset()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		(int exitCode, string output, string error) = Run(directory.Root, "--reset", "--check");
+
+		Assert.AreEqual(2, exitCode, error);
+		Assert.Contains("error: --reset cannot be combined with --check", error);
+		Assert.Contains("'stanza-format --reset --all', then 'git diff --exit-code'", error);
+		Assert.Contains("Run 'stanza-format --help' for the usage.", error);
+		Assert.AreEqual(string.Empty, output);
 	}
 
 	[TestMethod]
@@ -1269,6 +1328,83 @@ public sealed class FormatToolTests
 	}
 
 	[TestMethod]
+	[DataRow(true)]
+	[DataRow(false)]
+	public void AScopedCheckKeepsTheSolutionsDiagnosticsForALinkedFile(bool twoProjects)
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write(
+			".editorconfig",
+			"root = true\n[*.cs]\ndotnet_diagnostic.CA1822.severity = warning\n"
+		);
+
+		string second = twoProjects ? """<Project Path="B/B.csproj" />""" : string.Empty;
+
+		_ = directory.Write(
+			"src/App.slnx",
+			$"""<Solution><Project Path="A/A.csproj" />{second}</Solution>"""
+		);
+
+		// The second project of one view reports what the first suppresses. A lone project needs SolutionDir to compile the file and report on it.
+		string condition = twoProjects
+			? string.Empty
+			: "Condition=\"Exists('$(SolutionDir)App.slnx')\"";
+
+		string suppression = twoProjects
+			? "<NoWarn>CA1822</NoWarn>"
+			: """<NoWarn Condition="!Exists('$(SolutionDir)App.slnx')">CA1822</NoWarn>""";
+
+		foreach (string project in twoProjects ? (string[])["A", "B"] : ["A"])
+		{
+			_ = directory.Write(
+				$"src/{project}/{project}.csproj",
+
+				$"""
+				<Project Sdk="Microsoft.NET.Sdk">
+					<PropertyGroup>
+						<TargetFramework>net8.0</TargetFramework>
+						{(project == "A" ? suppression : string.Empty)}
+					</PropertyGroup>
+					<ItemGroup><Compile Include="../../Linked.cs" Link="Linked.cs" {condition} /></ItemGroup>
+				</Project>
+				"""
+			);
+		}
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		_ = directory.Write(
+			"Linked.cs",
+			"namespace Test;\npublic class Linked { public int Value() => 1; }\n"
+		);
+
+		(int exitCode, string output, string error) = Run(
+			directory.Root,
+			"src/App.slnx",
+			"--layout",
+			"none",
+			"--check",
+			"--since",
+			"HEAD",
+			"--include",
+			"Linked.cs"
+		);
+
+		Assert.AreEqual(1, exitCode, output + error);
+		Assert.Contains("CA1822", error);
+
+		Assert.Contains(
+			twoProjects
+				? "dotnet format src/App.slnx analyzers"
+				: "dotnet format src/A/A.csproj analyzers",
+
+			output
+		);
+	}
+
+	[TestMethod]
 	public void AnIncludedSourceThatTwoViewsCompileGoesThroughEachOfThemAndNotTheSolution()
 	{
 		using TempDirectory directory = new(editorConfig: false);
@@ -1648,6 +1784,605 @@ public sealed class FormatToolTests
 		);
 
 		Assert.DoesNotContain("==>", output);
+	}
+
+	[TestMethod]
+	public void ARefusedExcludeStopsTheRunBeforeAnyWrite()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		WriteIncludeFixture(directory, "A/One.cs");
+
+		(int code, string output, string error) = Run(
+			directory.Root,
+			"--all",
+			"--exclude",
+			"*.xml",
+			"--exclude",
+			"A/[broken.cs"
+		);
+
+		Assert.AreEqual(2, code, error);
+		Assert.Contains("the exclude pattern 'A/[broken.cs' is refused", error);
+		Assert.DoesNotContain("==>", output);
+		Assert.AreEqual(BuildOldStyleSource("One"), directory.Read("A/One.cs"));
+	}
+
+	[TestMethod]
+	public void ACheckAndAResetKeepAnIgnoredCompiledSourceAndLeaveOutExcludedSources()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		WriteIncludeFixture(directory, "A/Sub/Two.cs", "A/-Three.cs");
+
+		_ = directory.Write(".gitignore", "Ignored.cs\nmarker.txt\n");
+		_ = directory.Write("A/Ignored.cs", BuildOldStyleSource("Ignored"));
+		_ = directory.Write("marker.txt", "<<<<<<< ours\n");
+
+		string working = Path.Combine(directory.Root, "A");
+
+		string[] arguments =
+		[
+			"--exclude",
+			@".\sub\**",
+			"--exclude=-*.cs",
+			"--layout",
+			"none",
+			"..",
+		];
+
+		(int check, string output, string error) = Run(working, ["--check", .. arguments]);
+
+		Assert.AreEqual(1, check, error);
+		Assert.Contains("Ignored.cs", output + error);
+		Assert.DoesNotContain("Two.cs", output + error);
+		Assert.DoesNotContain("Three.cs", output + error);
+		Assert.DoesNotContain("marker.txt", output + error);
+
+		Assert.Contains(
+			"""stanza-format --all --exclude ".\sub\**" --exclude="-*.cs" --layout none ..""",
+			error
+		);
+
+		(int write, string report, string problems) = Run(
+			working,
+			["--all", "--reset", .. arguments]
+		);
+
+		Assert.AreEqual(0, write, problems);
+		Assert.Contains("Reset blank lines", report);
+		Assert.Contains("Formatting finished.", report);
+		Assert.DoesNotContain("Two.cs", report + problems);
+		Assert.DoesNotContain("Three.cs", report + problems);
+		Assert.StartsWith("namespace A;", directory.Read("A/Ignored.cs"));
+		Assert.AreEqual(BuildOldStyleSource("Two"), directory.Read("A/Sub/Two.cs"));
+		Assert.AreEqual(BuildOldStyleSource("Three"), directory.Read("A/-Three.cs"));
+	}
+
+	[TestMethod]
+	public void ExcludesNarrowTheChangedFilesAndTheIncludesEvenForTheGitChecks()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".gitattributes", "*.txt text eol=lf\n");
+		_ = directory.Write("src/unchanged.txt", "<<<<<<< ours\n");
+		_ = directory.Write("src/changed.txt", "clean\n");
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		_ = directory.Write("src/changed.txt", "<<<<<<< ours\r\n");
+		_ = directory.Write("src/cache/deep/hidden.txt", "<<<<<<< ours\r\n");
+		_ = directory.Write("elsewhere.txt", "<<<<<<< ours\r\n");
+
+		string[] arguments =
+		[
+			"--include",
+			"src",
+			"--include",
+			"src/changed.txt",
+			"--exclude",
+			"cache",
+			"--layout",
+			"none",
+		];
+
+		(int check, string output, string error) = Run(
+			directory.Root,
+			["--since", "HEAD", "--check", .. arguments]
+		);
+
+		Assert.AreEqual(1, check, error);
+		Assert.Contains("    src/changed.txt", output);
+		Assert.Contains("Line endings", error);
+		Assert.Contains("Merge markers", error);
+		Assert.DoesNotContain("unchanged.txt", output);
+		Assert.DoesNotContain("hidden.txt", output);
+		Assert.DoesNotContain("elsewhere.txt", output);
+
+		(int write, string report, string problems) = Run(
+			directory.Root,
+			["--exclude", "**/ch[ae]nged.txt", .. arguments]
+		);
+
+		Assert.AreEqual(0, write, problems);
+		Assert.Contains("No changed source", report);
+		Assert.DoesNotContain("Merge markers", report);
+	}
+
+	[TestMethod]
+	[DataRow("--all")]
+	[DataRow("--check")]
+	public void ExcludingEveryFileRunsNoStep(string mode)
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("marker.txt", "<<<<<<< ours\n");
+		_ = directory.Write("data.xml", "<root><a/></root>");
+
+		TestGit.Init(directory.Root);
+
+		(int code, string output, string error) = Run(directory.Root, mode, "--exclude", "**");
+
+		Assert.AreEqual(0, code, error);
+		Assert.Contains("No source, project or markup file left", output);
+		Assert.DoesNotContain("Local tools", output);
+		Assert.DoesNotContain("Merge markers", output);
+		Assert.AreEqual("<root><a/></root>", directory.Read("data.xml"));
+	}
+
+	[TestMethod]
+	[DataRow("$Generated.xml")]
+	[DataRow("`Generated.xml")]
+	[DataRow("a\"b.xml")]
+	[DataRow("a'b.xml")]
+	[DataRow("%name%.xml")]
+	public void ACheckNeverSuggestsACopyableCommandThatCouldExpandItsFilters(string value)
+	{
+		FormatOptions options = new(All: false, Check: true, Path: ".", Layout: null)
+		{
+			Excludes = [value],
+		};
+
+		Assert.AreEqual(
+			"the same command with --all in place of --check",
+			FormatTool.BuildWriteCommand(options)
+		);
+
+		Assert.AreEqual(
+			"the same command without --check",
+			FormatTool.BuildWriteCommand(options with { Since = "main" })
+		);
+
+		Assert.AreEqual(
+			"the same command without --check",
+
+			FormatTool.BuildWriteCommand(
+				options with
+				{
+					All = true,
+					Excludes = [],
+					Includes = [value],
+				}
+			)
+		);
+
+		Assert.AreEqual(
+			"the same command with --all in place of --check",
+			FormatTool.BuildWriteCommand(options with { Excludes = [], Path = value })
+		);
+	}
+
+	[TestMethod]
+	public void AnExcludeRejectsASolutionThroughADirectoryLinkBeforeAnyStep()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		const string source = "<root><A/><B/></root>";
+
+		_ = directory.Write("app/App.slnx", "<Solution />\n");
+		_ = directory.Write("app/.config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("app/skip.xml", source);
+		_ = directory.Write("app/other.xml", source);
+
+		TestGit.Init(directory.Root);
+
+		string link = Path.Combine(directory.Root, "alias");
+
+		if (!TempDirectory.TryCreateDirectoryLink(link, Path.Combine(directory.Root, "app")))
+		{
+			Assert.Inconclusive(
+				"This machine allows neither a symbolic link nor a junction for a directory."
+			);
+		}
+
+		try
+		{
+			foreach (
+				(string pattern, string solution) in new[]
+				{
+					("app/skip.xml", "alias"),
+					("app/**", "alias/App.slnx"),
+				}
+			)
+			{
+				(int exit, string output, string error) = Run(
+					directory.Root,
+					"--all",
+					"--exclude",
+					pattern,
+					solution
+				);
+
+				Assert.AreEqual(2, exit, error);
+				Assert.Contains("goes through the link 'alias'", error);
+				Assert.DoesNotContain("==>", output);
+				Assert.AreEqual(source, directory.Read("app/skip.xml"));
+				Assert.AreEqual(source, directory.Read("app/other.xml"));
+			}
+		}
+		finally
+		{
+			Directory.Delete(link);
+		}
+	}
+
+	[TestMethod]
+	public void AnExcludeProtectsFilesThatRestoreCreatesAfterTheScan()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", """<Solution><Project Path="A/A.csproj" /></Solution>""");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("A/Keep.cs", "namespace A;\n\npublic class Keep { }\n");
+
+		_ = directory.Write(
+			"A/A.csproj",
+
+			"""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+			  <Target Name="WriteFiles" BeforeTargets="_GenerateRestoreGraphProjectEntry">
+			    <MakeDir Directories="nested" />
+			    <WriteLinesToFile File="Generated.xml" Overwrite="true" Lines="&lt;root&gt;&lt;A/&gt;&lt;B/&gt;&lt;/root&gt;" />
+			    <WriteLinesToFile File="nested/Generated.cs" Overwrite="true" Lines="public class Generated{}" />
+			  </Target>
+			</Project>
+			"""
+		);
+
+		TestGit.Init(directory.Root);
+
+		(int exit, string output, string error) = Run(
+			directory.Root,
+			"--all",
+			"--exclude",
+			"Generated.xml",
+			"--exclude",
+			"A/nested/**"
+		);
+
+		Assert.AreEqual(0, exit, error);
+		Assert.Contains("==> CSharpier again", output);
+		Assert.Contains("Formatting finished.", output);
+		Assert.AreEqual("<root><A/><B/></root>", directory.Read("A/Generated.xml").Trim());
+		Assert.AreEqual("public class Generated{}", directory.Read("A/nested/Generated.cs").Trim());
+	}
+
+	[TestMethod]
+	public void AWholeRunAndItsCheckSkipLinkedSourcesAndLayoutFilesEvenWhereGitIgnoresThem()
+	{
+		using TempDirectory directory = new();
+		using TempDirectory sibling = new();
+
+		const string xml = "<root><A/><B/></root>";
+
+		_ = directory.Write("App.slnx", """<Solution><Project Path="App.csproj" /></Solution>""");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+
+		_ = directory.Write(
+			".editorconfig",
+			"root=true\n[*.cs]\ndotnet_diagnostic.CA1822.severity=warning\n"
+		);
+
+		_ = directory.Write(
+			"App.csproj",
+			"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"""
+		);
+
+		_ = directory.Write(
+			"Local.cs",
+			"namespace App;\npublic class Local{public int Value=>1;}\n"
+		);
+
+		_ = directory.Write("Local.xml", xml);
+
+		const string source = "namespace App.Shared;\npublic class Other{public int Value=>2;}\n";
+
+		_ = sibling.Write("Other.cs", source);
+		_ = sibling.Write("Other.xml", xml);
+
+		TestGit.Init(directory.Root);
+		_ = directory.Write(".git/info/exclude", "Shared/\n");
+
+		string link = Path.Combine(directory.Root, "Shared");
+
+		if (!TempDirectory.TryCreateDirectoryLink(link, sibling.Root))
+		{
+			Assert.Inconclusive(
+				"This machine allows neither a symbolic link nor a junction for a directory."
+			);
+		}
+
+		try
+		{
+			(int check, string details, string error) = Run(directory.Root, "--check");
+
+			Assert.AreEqual(1, check, error);
+			Assert.Contains("Local.cs", error);
+			Assert.Contains("Local.xml", details);
+			Assert.DoesNotContain("Other.cs", details + error);
+			Assert.DoesNotContain("Other.xml", details + error);
+
+			(int write, string report, string problems) = Run(directory.Root, "--all");
+
+			Assert.AreEqual(0, write, report + problems);
+			Assert.Contains("static int Value", directory.Read("Local.cs"));
+			Assert.AreNotEqual(xml, directory.Read("Local.xml"));
+			Assert.AreEqual(source, sibling.Read("Other.cs"));
+			Assert.AreEqual(xml, sibling.Read("Other.xml"));
+		}
+		finally
+		{
+			Directory.Delete(link);
+		}
+	}
+
+	[TestMethod]
+	public void AWholeRunAndItsCheckSkipASymbolicFileLink()
+	{
+		using TempDirectory directory = new();
+		using TempDirectory sibling = new();
+
+		const string xml = "<root><A/><B/></root>";
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("Local.xml", xml);
+
+		string target = sibling.Write("Other.xml", xml);
+		TestGit.Init(directory.Root);
+
+		if (
+			!TempDirectory.TryCreateLink(
+				Path.Combine(directory.Root, "Link.xml"),
+				target,
+				directory: false
+			)
+		)
+		{
+			Assert.Inconclusive(
+				"This machine does not allow a symbolic link to be created without elevation."
+			);
+		}
+
+		(int check, string details, string error) = Run(directory.Root, "--check");
+
+		Assert.AreEqual(1, check, error);
+		Assert.Contains("Local.xml", details);
+		Assert.DoesNotContain("Link.xml", details + error);
+
+		(int write, _, string problems) = Run(directory.Root, "--all");
+
+		Assert.AreEqual(0, write, problems);
+		Assert.AreNotEqual(xml, directory.Read("Local.xml"));
+		Assert.AreEqual(xml, sibling.Read("Other.xml"));
+	}
+
+	[TestMethod]
+	[DataRow("--exclude", "missing.xyz")]
+	[DataRow("--include", ".")]
+	public void AScopedRunKeepsCSharpierOverridesAndLeavesUnsupportedFilesAlone(
+		string filter,
+		string path
+	)
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		const string source = "<root><A/><B/></root>";
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+
+		_ = directory.Write(
+			".csharpierrc.json",
+			"""{"overrides":[{"files":"*.custom","formatter":"xml"}]}"""
+		);
+
+		_ = directory.Write("abc.custom", source);
+		_ = directory.Write("skip.custom", source);
+		_ = directory.Write("notes.txt", source);
+
+		TestGit.Init(directory.Root);
+
+		(int check, string details, string error) = Run(directory.Root, "--check", filter, path);
+
+		Assert.AreEqual(1, check, error);
+		Assert.Contains("    abc.custom", details);
+		Assert.Contains("    skip.custom", details);
+		Assert.DoesNotContain("unsupported file type", details + error);
+
+		(int write, string report, string problems) = Run(
+			directory.Root,
+			"--all",
+			filter,
+			path,
+			"--exclude",
+			"skip.custom"
+		);
+
+		Assert.AreEqual(0, write, problems);
+		Assert.Contains("Formatting finished.", report);
+		Assert.DoesNotContain("unsupported file type", report + problems);
+		Assert.AreNotEqual(source, directory.Read("abc.custom"));
+		Assert.AreEqual(source, directory.Read("skip.custom"));
+		Assert.AreEqual(source, directory.Read("notes.txt"));
+
+		(int again, _, string finalError) = Run(
+			directory.Root,
+			"--check",
+			"--exclude",
+			"skip.custom"
+		);
+
+		Assert.AreEqual(0, again, finalError);
+	}
+
+	[TestMethod]
+	public void AnExcludeThatMatchesNothingStillChecksASolutionWithNoSupportedExtension()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write(
+			"App.sln",
+			"Microsoft Visual Studio Solution File, Format Version 12.00\n# Visual Studio Version 17\nGlobal\nEndGlobal\n"
+		);
+
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+
+		TestGit.Init(directory.Root);
+
+		foreach (string mode in new[] { "--check", "--all" })
+		{
+			(int code, string output, string error) = Run(
+				directory.Root,
+				mode,
+				"--exclude",
+				"missing.xyz"
+			);
+
+			Assert.AreEqual(1, code, error);
+			Assert.Contains("CSharpier checked no file", output);
+			Assert.DoesNotContain("unsupported file type", output + error);
+
+			(int empty, string report, string problems) = Run(
+				directory.Root,
+				mode,
+				"--exclude",
+				"**"
+			);
+
+			Assert.AreEqual(0, empty, problems);
+			Assert.Contains("No source, project or markup file left", report);
+			Assert.DoesNotContain("Local tools", report);
+		}
+	}
+
+	[TestMethod]
+	public void AnExcludeThatMatchesNothingKeepsCSharpiersEmptyScanWarning()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write(".csharpierignore", "*.slnx\n");
+
+		TestGit.Init(directory.Root);
+
+		(int check, string output, string error) = Run(
+			directory.Root,
+			"--check",
+			"--exclude",
+			"missing.xyz"
+		);
+
+		Assert.AreEqual(1, check, error);
+		Assert.Contains("CSharpier checked no file", output);
+	}
+
+	[TestMethod]
+	public void AnExcludeKeepsFilesCSharpierScansEvenWhenGitIgnoresThemLocally()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		const string source = "<root><A/><B/></root>";
+
+		_ = directory.Write("App.slnx", "<Solution />\n");
+		_ = directory.Write(".config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("hidden.xml", source);
+		_ = directory.Write("skip.xml", source);
+
+		TestGit.Init(directory.Root);
+		_ = directory.Write(".git/info/exclude", "hidden.xml\n");
+
+		(int check, string output, string error) = Run(
+			directory.Root,
+			"--check",
+			"--exclude",
+			"missing.xyz"
+		);
+
+		Assert.AreEqual(1, check, error);
+		Assert.Contains("    hidden.xml", output);
+
+		(int write, string report, string problems) = Run(
+			directory.Root,
+			"--all",
+			"--exclude",
+			"skip.xml"
+		);
+
+		Assert.AreEqual(0, write, problems);
+		Assert.Contains("Formatting finished.", report);
+		Assert.AreNotEqual(source, directory.Read("hidden.xml"));
+		Assert.AreEqual(source, directory.Read("skip.xml"));
+	}
+
+	[TestMethod]
+	public void ExcludingAProjectAndMarkupLeavesThemOutOfBothCSharpierPasses()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		const string source = "<root><a/></root>";
+		const string project = "<Project><ItemGroup><Item Include=\"a\"/></ItemGroup></Project>";
+
+		_ = directory.Write(
+			"app/App.slnx",
+			"""<Solution><Project Path="A/A.csproj" /></Solution>"""
+		);
+
+		_ = directory.Write(
+			"app/A/A.csproj",
+			"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"""
+		);
+
+		_ = directory.Write("app/A/C.cs", "namespace A;\n\npublic class C { }\n");
+		_ = directory.Write("app/.config/dotnet-tools.json", ReadRepositoryManifest());
+		_ = directory.Write("app/@keep[1].xml", source);
+		_ = directory.Write("app/Skip.csproj", project);
+		_ = directory.Write("app/deep/Skip.xml", source);
+		_ = directory.Write("outside.xml", source);
+
+		TestGit.Init(directory.Root);
+		TestGit.CommitAll(directory.Root);
+
+		string[] arguments = ["--exclude", "app/**/skip.{csproj,xml}", "app"];
+
+		(int code, string output, string error) = Run(directory.Root, ["--all", .. arguments]);
+
+		Assert.AreEqual(0, code, error);
+		Assert.Contains("./@keep[1].xml", output);
+		Assert.Contains("==> CSharpier again", output);
+		Assert.Contains("==> Source layout (CSharpier, blank lines aside)", output);
+		Assert.DoesNotContain("Skip.csproj", output);
+		Assert.DoesNotContain("Skip.xml", output);
+		Assert.AreNotEqual(source, directory.Read("app/@keep[1].xml"));
+		Assert.AreEqual(source, directory.Read("outside.xml"));
+		Assert.AreEqual(source, directory.Read("app/deep/Skip.xml"));
+		Assert.AreEqual(project, directory.Read("app/Skip.csproj"));
+
+		(int check, _, string problems) = Run(directory.Root, ["--check", .. arguments]);
+		Assert.AreEqual(0, check, problems);
 	}
 
 	/// <summary>

@@ -59,6 +59,27 @@ describe('the syntax', () => {
 		assert.equal(rule.last.prop, 'stanza-@{interpolation}');
 	});
 
+	it('writes each identical nested template from its own root at its own offset', () => {
+		const value = 'css`color: red;`';
+		const prefix = react + 'const x = css`background: ${pick(';
+		const suffix = ')};`;\n';
+		const source = prefix + [value, value, value].join(', ') + suffix;
+		const document = syntax.parse(source, { from: 'src/example.tsx' });
+
+		const [, first, second] = document.nodes;
+
+		first.first.value = 'darkred';
+		second.first.value = 'blue';
+
+		let output = '';
+
+		syntax.stringify(document, (part) => {
+			output += part;
+		});
+
+		assert.equal(output, prefix + 'css`color: darkred;`, css`color: blue;`, css`color: red;`' + suffix);
+	});
+
 	it('leaves an interpolation inside a value or a selector as part of it', () => {
 		const source = `${react}const x = css\`\n\${selector}:hover {\n margin: \${gap}px;\n}\n\`;\n`;
 		const [template] = syntax.parse(source, { from: 'src/example.tsx' }).nodes;
@@ -67,7 +88,7 @@ describe('the syntax', () => {
 	});
 
 	it('picks a marker character the source does not hold', () => {
-		const marker = `/*${String.fromCharCode(0xe000)}*/ css`;
+		const marker = `/*${String.fromCharCode(0x4e00)}*/ css`;
 		const source = `${react}const label = "${marker}";\nconst spin = keyframes\`\nfrom {\n opacity: 0;\n}\nto {\n opacity: 1;\n}\n\`;\n`;
 
 		assert.equal(roundTrip(source), source);
@@ -121,5 +142,19 @@ describe('the syntax', () => {
 
 		assert.equal(template.nodes.length, 2);
 		assert.equal((await check(source, true)).code, source.replace('}\nto', '}\n\nto'));
+	});
+
+	it('keeps a sorting marker that occurs in a script without supported templates', async () => {
+		const marker = '${' + String.fromCharCode(0xe000) + '}';
+
+		for (const source of ['const x = "' + marker + '";', 'import { css } from "./messages";\nconst text = css`raw`;\nconst y = "' + marker + '";']) {
+			assert.equal(roundTrip(source), source);
+			assert.equal((await check(source, true)).code, source);
+		}
+	});
+
+	it('keeps the script around templates in a styled component and its attributes', () => {
+		const source = 'import styled, { css } from "styled-components";\nconst X = styled.div.attrs({ a: css`color: red;` })`color: blue;`;\n';
+		assert.equal(roundTrip(source), source);
 	});
 });

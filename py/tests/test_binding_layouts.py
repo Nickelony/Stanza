@@ -6,6 +6,7 @@ import ast
 import importlib.machinery
 import subprocess
 import sys
+
 from pathlib import Path
 from typing import Literal
 
@@ -16,6 +17,7 @@ from nickelony_stanza.analysis import module_index
 from nickelony_stanza.analysis.binding import (
     SOURCES,
     Binding,
+    FileResolver,
     ModuleContext,
     Reason,
     ResolveOptions,
@@ -27,7 +29,7 @@ from nickelony_stanza.analysis.binding import (
 )
 from nickelony_stanza.analysis.module_index import differs_only_in_call_names
 from nickelony_stanza.analysis.projects import Projects
-from tests.helpers import deny_reading
+from tests.helpers import config_for, deny_reading, run_module
 from tests.test_binding import ALL, find_call, names, reason, resolve_in, write_tree
 
 EXTENSION = importlib.machinery.EXTENSION_SUFFIXES[0]
@@ -36,6 +38,179 @@ EXTENSION = importlib.machinery.EXTENSION_SUFFIXES[0]
 def _project(tmp_path: Path, files: dict[str, str], *, installed: tuple[Path, ...] = ()) -> SourceIndex:
     write_tree(tmp_path, files)
     return SourceIndex([tmp_path], installed=installed)
+
+
+@pytest.mark.parametrize("package", [False, True])
+@pytest.mark.parametrize("module", ["util", "myspace.util", "myspace.inside.util"])
+def test_script_and_module_launches_must_agree_on_an_automatic_import(
+    tmp_path: Path, package: bool, module: str
+) -> None:
+    text = f"from {module} import draw\nprint(draw(5, True))\n"
+    filename = module.replace(".", "/") + ".py"
+
+    files = {
+        "pyproject.toml": "",
+        filename: "def draw(width, height): return 'project', width, height\n",
+        f"tools/{filename}": "def draw(x, smooth): return 'script', x, smooth\n",
+        "tools/demo.py": text,
+    }
+
+    if package:
+        files["tools/__init__.py"] = ""
+
+    write_tree(tmp_path, files)
+
+    path = tmp_path / "tools" / "demo.py"
+    config = config_for(["ZA3502"])
+    fixed = fix(text, config, path=path).text
+
+    assert fixed == text
+
+    for args, expected in [(["tools/demo.py"], "script"), (["-m", "tools.demo"], "project")]:
+        result = subprocess.run(
+            [sys.executable, "-E", "-S", "-B", *args], cwd=tmp_path, capture_output=True, text=True, check=True
+        )
+
+        assert result.stdout.strip() == f"('{expected}', 5, True)"
+
+    for roots, name in [([tmp_path, path.parent], "height"), ([path.parent, tmp_path], "smooth")]:
+        assert fix(text, config, path=path, projects=Projects(roots)).text == text.replace("True", f"{name}=True")
+
+
+def test_an_unrelated_namespace_portion_beside_a_script_keeps_package_precedence(tmp_path: Path) -> None:
+    text = "from myspace.inside.util import draw\ndraw(5, True)\n"
+
+    write_tree(
+        tmp_path,
+
+        {
+            "pyproject.toml": "",
+            "myspace/inside/util/__init__.py": "def draw(width, height): pass\n",
+            "myspace/inside/util.py": "def draw(x, smooth): pass\n",
+            "tools/__init__.py": "",
+            "tools/myspace/inside/other.py": "",
+            "tools/demo.py": text,
+        },
+    )
+
+    path = tmp_path / "tools" / "demo.py"
+
+    assert fix(text, config_for(["ZA3502"]), path=path).text == text.replace("True", "height=True")
+
+
+@pytest.mark.parametrize("warm", [False, True])
+@pytest.mark.parametrize("caller", ["main.py", "tools/main.py"])
+@pytest.mark.parametrize("operation", ["lint", "fix"])
+def test_an_edit_without_calls_updates_current_and_future_indexes(
+    tmp_path: Path, warm: bool, caller: str, operation: str
+) -> None:
+    disk = "def draw(width, height): return width, height\n"
+    edit = "def draw(x, smooth): return x, smooth\n"
+    text = "from util import draw\nresult = draw(5, True)\n"
+
+    write_tree(tmp_path, {"pyproject.toml": "", "util.py": disk, caller: text})
+
+    config = config_for(["ZA3502"])
+    projects = Projects()
+    path = tmp_path / "util.py"
+
+    def check(source: str, name: str) -> None:
+        fixed = fix(text, config, path=tmp_path / caller, projects=projects).text
+
+        assert fixed == text.replace("True", f"{name}=True")
+        assert run_module(source + fixed.split("\n", 1)[1])["result"] == (5, True)
+
+    if warm:
+        check(disk, "height")
+
+    for source, name in [(edit, "smooth"), (disk, "height")]:
+        if operation == "lint":
+            lint(source, config, path=path, projects=projects)
+        else:
+            fix(source, config, path=path, projects=projects)
+
+        check(source, name)
+
+
+def test_a_saved_input_wins_over_the_snapshot_another_index_holds(tmp_path: Path) -> None:
+    disk = "def draw(width, height): pass\n"
+    edit = "def draw(x, smooth): pass\n"
+    text = "from util import draw\ndraw(5, True)\n"
+
+    write_tree(tmp_path, {"pyproject.toml": "", "util.py": disk, "tools/demo.py": text})
+
+    projects = Projects()
+    path = tmp_path / "tools" / "demo.py"
+    config = config_for(["ZA3502"])
+
+    assert fix(text, config, path=path, projects=projects).text.endswith("draw(5, height=True)\n")
+
+    for source, name in [(edit, "smooth"), (disk, "height")]:
+        write_tree(tmp_path, {"util.py": source})
+        lint(source, config, path=tmp_path / "util.py", projects=projects)
+
+        assert fix(text, config, path=path, projects=projects).text.endswith(f"draw(5, {name}=True)\n")
+
+
+def test_a_latin_1_module_with_carriage_returns_can_replace_a_function(tmp_path: Path) -> None:
+    text = "import patch\nfrom util import draw\ndraw(5, True)\n"
+    config = config_for(["ZA3502"])
+    path = tmp_path / "main.py"
+
+    write_tree(tmp_path, {"main.py": text, "util.py": "def draw(width, height): ...\n"})
+
+    patch = tmp_path / "patch.py"
+    header = b"# coding: latin-1\r# caf\xe9\rimport util\rdef new(x, smooth): return x, smooth\r"
+
+    patch.write_bytes(header)
+    assert fix(text, config, path=path).text.endswith("draw(5, height=True)\n")
+    patch.write_bytes(header + b"util.draw = new\r")
+    assert fix(text, config, path=path).text == text
+
+
+def test_immediate_expressions_cannot_use_a_later_module_binding(tmp_path: Path) -> None:
+    imported = "def draw(width, height): return width, height\n"
+
+    text = (
+        "from util import *\n"
+        "first = draw(5, True)\n"
+        "alias = draw\n"
+        "second = max(5, True)\n"
+        "class C:\n    value = draw(5, True)\n"
+        "items = [draw(5, True) for _ in range(1)]\n"
+        "def later(value=draw(5, True)):\n    return value, draw(6, True)\n"
+        "def max(x, flag): return x, flag\n"
+        "def draw(x, smooth): return x, smooth\n"
+        "last = alias(5, True), draw(7, True), later()\n"
+    )
+
+    write_tree(tmp_path, {"main.py": text, "util.py": imported})
+
+    projects = Projects()
+    expected = text.replace("6, True", "6, smooth=True").replace("7, True", "7, smooth=True")
+
+    for padding in ("", "\n" * 20, ""):
+        fixed = fix(padding + text, config_for(["ZA3502"]), path=tmp_path / "main.py", projects=projects).text
+
+        assert fixed == padding + expected
+
+        result = run_module(fixed.replace("from util import *", imported))
+
+        assert result["second"] == 5
+        assert result["last"] == ((5, True), (7, True), ((5, True), (6, True)))
+
+
+@pytest.mark.parametrize("mutation", ["__all__[0] = 'draw'", "__all__[:] = ['draw']", "del __all__[0]"])
+def test_a_subscript_write_invalidates_literal_exports(tmp_path: Path, mutation: str) -> None:
+    text = "def draw(x, smooth): return x, smooth\nfrom util import *\ndraw(5, True)\n"
+    library = "def draw(width, height): return width, height\nother = 1\n__all__ = ['other']\n"
+    path = tmp_path / "main.py"
+    config = config_for(["ZA3502"])
+
+    write_tree(tmp_path, {"main.py": text, "util.py": library})
+    assert fix(text, config, path=path).text.endswith("draw(5, smooth=True)\n")
+    write_tree(tmp_path, {"util.py": library + mutation + "\n"})
+    assert fix(text, config, path=path).text == text
 
 
 def test_detect_roots_finds_the_project_directory_and_its_src_directory(tmp_path: Path) -> None:
@@ -53,6 +228,7 @@ def test_detect_roots_finds_the_project_directory_and_its_src_directory(tmp_path
 def test_a_directory_without_an_init_file_inside_a_package_is_no_root(tmp_path: Path) -> None:
     write_tree(
         tmp_path,
+
         {
             "pyproject.toml": "",
             "src/pkg/__init__.py": "",
@@ -74,6 +250,7 @@ def test_a_directory_without_an_init_file_inside_a_package_is_no_root(tmp_path: 
 def test_a_src_layout_resolves_a_test_that_imports_the_package(tmp_path: Path) -> None:
     write_tree(
         tmp_path,
+
         {
             "pyproject.toml": "",
             "src/pkg/__init__.py": "",
@@ -92,6 +269,7 @@ def test_a_src_layout_resolves_a_test_that_imports_the_package(tmp_path: Path) -
 
 @pytest.mark.parametrize(
     ("user", "callee"),
+
     [
         ("from .b import f\nf(1, 2)\n", "f"),
         ("from . import b\nb.f(1, 2)\n", "b.f"),
@@ -108,6 +286,7 @@ def test_an_import_resolves_through_relative_names_submodules_and_re_exports(
 ) -> None:
     index = _project(
         tmp_path,
+
         {
             "pkg/__init__.py": "from .inner import f\n",
             "pkg/top.py": "def g(a, b): ...\n",
@@ -128,6 +307,7 @@ def test_a_relative_import_beyond_the_top_package_is_unreadable(tmp_path: Path) 
 def test_a_namespace_package_joins_its_portions_across_roots(tmp_path: Path) -> None:
     write_tree(
         tmp_path,
+
         {
             "one/ns/first.py": "def f(a, b): ...\n",
             "two/ns/second.py": "from ns import first\nimport ns.first\nfirst.f(1, 2)\nns.first.f(1, 2)\n",
@@ -144,6 +324,7 @@ def test_a_namespace_package_joins_its_portions_across_roots(tmp_path: Path) -> 
 def test_a_package_directory_wins_over_a_module_file_and_a_module_file_over_a_namespace(tmp_path: Path) -> None:
     index = _project(
         tmp_path,
+
         {
             "both/__init__.py": "def f(a, b): ...\n",
             "both.py": "def f(x, y): ...\n",
@@ -159,33 +340,42 @@ def test_a_package_directory_wins_over_a_module_file_and_a_module_file_over_a_na
 
 @pytest.mark.parametrize(
     ("files", "expected"),
+
     [
         ({"mod.py": "def f(a, b): ...\n", "mod.pyi": "def f(x: int, y: int) -> None: ...\n"}, Reason.STUB_PRESENT),
         ({"mod.py": "def f(a, b): ...\n", f"mod{EXTENSION}": ""}, Reason.UNREADABLE_MODULE),
         ({"mod.py": "def f(a, b): ...\nfrom _accel import *\n", f"_accel{EXTENSION}": ""}, Reason.UNREADABLE_MODULE),
+
         (
             {
                 "mod.py": "try:\n    from fast import f\nexcept ImportError:\n    from slow import f\n",
                 "fast.py": "def f(a, b): ...\n",
                 "slow.py": "def f(a, b): ...\n",
             },
+
             Reason.CONDITIONAL_BINDING,
         ),
+
         (
             {
                 "mod.py": "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from slow import f\n",
                 "slow.py": "def f(a, b): ...\n",
             },
+
             Reason.CONDITIONAL_BINDING,
         ),
+
         (
             {
                 "mod.py": "from helpers import *\n",
                 "helpers.py": "__all__ = ['g']\ndef f(a, b): ...\ndef g(a, b): ...\n",
             },
+
             Reason.UNBOUND_NAME,
         ),
+
         ({"mod/__init__.py": "f = 1\n", "mod/f.py": "def g(a, b): ...\n"}, Reason.NAME_REBOUND),
+
         (
             {"mod/__init__.py": "__path__ = ['elsewhere']\n", "mod/sub.py": "def f(a, b): ...\n"},
             Reason.UNREADABLE_MODULE,
@@ -204,6 +394,7 @@ def test_a_module_the_import_system_may_read_otherwise_is_left_alone(
 def test_a_definition_after_an_unreadable_star_import_still_binds(tmp_path: Path) -> None:
     index = _project(
         tmp_path,
+
         {
             "mod.py": "from _accel import *\ndef f(a, b): ...\n",
             f"_accel{EXTENSION}": "",
@@ -217,6 +408,7 @@ def test_a_definition_after_an_unreadable_star_import_still_binds(tmp_path: Path
 def test_a_star_import_of_a_readable_module_binds_its_public_names(tmp_path: Path) -> None:
     index = _project(
         tmp_path,
+
         {
             "helpers.py": "def f(a, b): ...\ndef _g(a, b): ...\n",
             "main.py": "from helpers import *\nf(1, 2)\n_g(1, 2)\n",
@@ -277,6 +469,7 @@ def test_the_cache_check_tells_a_literal_from_one_of_another_type() -> None:
 
 @pytest.mark.parametrize(
     ("files", "expected"),
+
     [
         ({"lib/vendor.py": "def f(a, b): ...\n"}, "installed"),
         ({"lib/vendor.py": "def f(a, b): ...\n", "lib/vendor.pyi": "def f(x, y): ...\n"}, Reason.STUB_PRESENT),
@@ -363,13 +556,205 @@ def test_the_text_the_engine_passes_wins_over_the_disk_and_the_disk_returns_afte
 _SHAPES = "class Shape:\n    def _line(self, a, b, c, d): ...\n    def draw(self):\n        self._line(1, 2, 3, 4)\n"
 
 
+def test_indexes_that_share_a_parse_check_stores_only_in_their_own_roots(tmp_path: Path) -> None:
+    write_tree(tmp_path, {"pkg/shapes.py": _SHAPES, "other.py": "obj._line = None\n"})
+
+    path = tmp_path / "pkg" / "shapes.py"
+    parsed = module_index.ParsedFiles()
+    narrow = SourceIndex([path.parent], parsed=parsed)
+    wide = SourceIndex([tmp_path, path.parent], parsed=parsed)
+
+    assert isinstance(resolve_in(narrow, path, "self._line"), Binding)
+    assert reason(resolve_in(wide, path, "self._line")) == Reason.NAME_REBOUND
+    assert isinstance(resolve_in(narrow, path, "self._line"), Binding)
+
+
+@pytest.mark.parametrize(
+    ("callee", "edit", "expected"),
+
+    [
+        ("self._line", "obj._line = None", Reason.NAME_REBOUND),
+        ("helper", "import shapes\nshapes.helper = None", Reason.NAME_REBOUND),
+        ("helper", "def helper(): ...\nhelper.__code__ = other.__code__", Reason.NAME_REBOUND),
+
+        (
+            "self._line",
+            "from shapes import Shape\nclass Square(Shape):\n    def _line(self): ...",
+            Reason.DISPATCH_UNSAFE,
+        ),
+    ],
+)
+def test_changing_another_module_and_restoring_it_rebuilds_the_project_facts(
+    tmp_path: Path, callee: str, edit: str, expected: Reason
+) -> None:
+    text = _SHAPES + "def helper(a): ...\nhelper(1)\n"
+    index = _project(tmp_path, {"shapes.py": text, "other.py": ""})
+    path = tmp_path / "shapes.py"
+    other = tmp_path / "other.py"
+
+    assert isinstance(resolve_in(index, path, callee), Binding)
+
+    index.adopt(other, edit, ast.parse(edit))
+    assert reason(resolve_in(index, path, callee)) == expected
+
+    index.adopt(other, "", ast.parse(""))
+    assert isinstance(resolve_in(index, path, callee), Binding)
+
+
+def test_a_constructor_patch_follows_its_alias_only_while_the_patch_is_present(tmp_path: Path) -> None:
+    text = "class Entry:\n    def __init__(self, key, active): ...\nEntry(5, True)\n"
+    patch = "from models import Entry as Item\nItem.__init__ = replacement\n"
+    index = _project(tmp_path, {"models.py": text, "other.py": ""})
+    path = tmp_path / "models.py"
+    other = tmp_path / "other.py"
+
+    assert names(resolve_in(index, path, "Entry"), 2) == ("key", "active")
+
+    index.adopt(other, patch, ast.parse(patch))
+    assert reason(resolve_in(index, path, "Entry")) == Reason.NAME_REBOUND
+
+    index.adopt(other, "", ast.parse(""))
+    assert names(resolve_in(index, path, "Entry"), 2) == ("key", "active")
+
+
+def test_a_caller_outside_the_scan_adds_its_patches_only_to_its_own_checks(tmp_path: Path) -> None:
+    text = "from shapes import helper\nhelper(1)\n"
+
+    write_tree(
+        tmp_path,
+
+        {
+            "pkg/shapes.py": "def helper(a): ...\n",
+            "patched.py": text + "import shapes\nshapes.helper = None\n",
+            "clean.py": text,
+        },
+    )
+
+    index = SourceIndex([tmp_path / "pkg"])
+
+    assert reason(resolve_in(index, tmp_path / "patched.py", "helper")) == Reason.NAME_REBOUND
+    assert isinstance(resolve_in(index, tmp_path / "clean.py", "helper"), Binding)
+
+
+@pytest.mark.parametrize("next_call", ["self._line", "self.other"])
+def test_a_retained_resolver_cannot_fill_a_new_hierarchy_from_old_classes(tmp_path: Path, next_call: str) -> None:
+    text = _SHAPES + "        self.other(1)\n    def other(self, n): ...\n"
+    base = "from shapes import Shape\nclass Square(Shape):\n    pass\n"
+    override = base.replace("pass", "def _line(self, w, x, y, z): ...")
+
+    write_tree(tmp_path, {"shapes.py": text, "other.py": base})
+
+    path = tmp_path / "shapes.py"
+    other = tmp_path / "other.py"
+    projects = Projects([tmp_path])
+    index = projects.index_for(path)
+    config = Config.create("none", enable=["ZA3501"])
+    tree = ast.parse(text)
+    retained = FileResolver(ModuleContext.build(tree, path, text), index, ALL)
+    line = find_call(tree, "self._line")
+
+    assert isinstance(retained.resolve(line), Binding)
+
+    index.adopt(other, override, ast.parse(override))
+    result = retained.resolve(find_call(tree, next_call))
+
+    if next_call == "self._line":
+        assert reason(result) == Reason.DISPATCH_UNSAFE
+    else:
+        assert isinstance(result, Binding)
+
+    assert reason(resolve_in(index, path, "self._line")) == Reason.DISPATCH_UNSAFE
+    assert reason(retained.resolve(line)) == Reason.DISPATCH_UNSAFE
+    assert fix(text, config, path=path, projects=projects).text == text
+
+    index.adopt(other, base, ast.parse(base))
+
+    assert isinstance(retained.resolve(line), Binding)
+    assert isinstance(resolve_in(index, path, "self._line"), Binding)
+    assert "self._line(a=1, b=2, c=3, d=4)" in fix(text, config, path=path, projects=projects).text
+
+
+def test_a_file_outside_the_roots_affects_peers_only_while_the_index_holds_an_edit(tmp_path: Path) -> None:
+    disk = "obj._line = None"
+    edited = "obj._line = 2"
+
+    write_tree(tmp_path, {"pkg/shapes.py": _SHAPES, "outside.py": disk})
+
+    index = SourceIndex([tmp_path / "pkg"])
+    path = tmp_path / "pkg" / "shapes.py"
+    outside = tmp_path / "outside.py"
+
+    index.adopt(outside, disk, ast.parse(disk))
+    assert isinstance(resolve_in(index, path, "self._line"), Binding)
+
+    index.adopt(outside, edited, ast.parse(edited))
+    assert reason(resolve_in(index, path, "self._line")) == Reason.NAME_REBOUND
+
+    index.adopt(outside, disk, ast.parse(disk))
+    assert isinstance(resolve_in(index, path, "self._line"), Binding)
+
+
+@pytest.mark.parametrize("redirected", [False, True])
+def test_changing_a_package_path_rechecks_submodules_for_retained_and_fresh_resolvers(
+    tmp_path: Path, redirected: bool
+) -> None:
+    text = "from pkg.sub import line\nline(1, 2, 3, 4)\n"
+    redirect = "__path__ = ['elsewhere']\n"
+
+    disk, edit = (redirect, "") if redirected else ("", redirect)
+
+    write_tree(
+        tmp_path,
+
+        {
+            "main.py": text,
+            "src/__init__.py": "",
+            "src/pkg/__init__.py": disk,
+            "src/pkg/sub.py": "def line(a, b, c, d): ...\n",
+            "src/pkg/inner/__init__.py": "",
+            "src/pkg/inner/leaf.py": "",
+            "src/pkg_extra/__init__.py": "",
+            "src/pkg_extra/sub.py": "",
+        },
+    )
+
+    path = tmp_path / "main.py"
+    package = tmp_path / "src" / "pkg" / "__init__.py"
+    projects = Projects([tmp_path, tmp_path / "src"])
+    index = projects.index_for(path)
+    config = Config.create("none", enable=["ZA3501"])
+    tree = ast.parse(text)
+    retained = FileResolver(ModuleContext.build(tree, path, text), index, ALL)
+    call = find_call(tree, "line")
+    unrelated = index.locate("pkg_extra.sub")
+
+    def check(blocked: bool) -> None:
+        for result in (retained.resolve(call), resolve_in(index, path, "line")):
+            if blocked:
+                assert reason(result) == Reason.UNREADABLE_MODULE
+            else:
+                assert names(result, 4) == ("a", "b", "c", "d")
+
+        assert index.locate("src.pkg.inner.leaf").status == ("unreadable" if blocked else "source")
+        assert index.locate("pkg_extra.sub") is unrelated
+
+        fixed = fix(text, config, path=path, projects=projects).text
+        assert fixed == (text if blocked else "from pkg.sub import line\nline(a=1, b=2, c=3, d=4)\n")
+
+    check(redirected)
+    index.adopt(package, edit, ast.parse(edit))
+    check(not redirected)
+    index.adopt(package, disk, ast.parse(disk))
+    check(redirected)
+
+
 def _count_clears(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     clears: list[int] = []
     original = SourceIndex._clear_derived
 
-    def spy(self: SourceIndex) -> None:
+    def spy(self: SourceIndex, changed: Path) -> None:
         clears.append(1)
-        original(self)
+        original(self, changed)
 
     monkeypatch.setattr(SourceIndex, "_clear_derived", spy)
     return clears
@@ -382,6 +767,7 @@ def _resolve_text(index: SourceIndex, path: Path, text: str, callee: str) -> Bin
 
 @pytest.mark.parametrize(
     "edited",
+
     [
         "\n\n" + _SHAPES.replace("    def draw", "\n    def draw"),
         _SHAPES.replace("self._line(1, 2, 3, 4)", "self._line(a=1, b=2, c=3, d=4)"),
@@ -406,6 +792,7 @@ def test_a_text_that_differs_by_blank_lines_or_argument_names_keeps_the_caches(
 
 @pytest.mark.parametrize(
     ("edited", "expected"),
+
     [
         (_SHAPES.replace("def _line(self, a, b, c, d)", "def _line(self, w, x, y, z)"), ("w", "x", "y", "z")),
         (_SHAPES + "class Square(Shape):\n    def _line(self, a, b, c, d): ...\n", Reason.DISPATCH_UNSAFE),
@@ -595,6 +982,7 @@ def test_a_fix_names_no_argument_when_the_project_scan_misses_a_module(
 
     write_tree(
         tmp_path,
+
         {
             "pyproject.toml": "",
             "dep.py": "def f(old, b, c, d):\n    return 1\n",

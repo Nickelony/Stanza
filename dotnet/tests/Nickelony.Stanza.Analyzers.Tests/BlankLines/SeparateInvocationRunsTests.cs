@@ -49,7 +49,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -99,7 +100,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -147,7 +149,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -195,7 +198,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -235,7 +239,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -276,7 +281,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -301,7 +307,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -325,7 +332,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -349,7 +357,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -392,7 +401,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(3, result.Diagnostics);
@@ -447,7 +457,8 @@ public sealed class SeparateInvocationRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -480,7 +491,16 @@ public sealed class SeparateInvocationRunsTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.ReportRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [], off: DiagnosticDescriptors.SeparateInvocationRuns)
+
+			TestRuleSets.WithOneOff(
+				on:
+				[
+					DiagnosticDescriptors.SeparateDeclarationRuns,
+					DiagnosticDescriptors.SeparateAssertionRuns,
+				],
+
+				off: DiagnosticDescriptors.SeparateInvocationRuns
+			)
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -534,7 +554,11 @@ public sealed class SeparateInvocationRunsTests
 		// With the declaration rule off, the same gap goes to this rule and settles on the same text.
 		AnalyzerRunResult handedOver = await RoslynTestHarness.RunRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [], off: DiagnosticDescriptors.SeparateDeclarationRuns)
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateInvocationRuns],
+				off: DiagnosticDescriptors.SeparateDeclarationRuns
+			)
 		);
 
 		Assert.HasCount(1, handedOver.Diagnostics);
@@ -597,7 +621,11 @@ public sealed class SeparateInvocationRunsTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.ReportRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [], off: DiagnosticDescriptors.SeparateAssertionRuns)
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateInvocationRuns],
+				off: DiagnosticDescriptors.SeparateAssertionRuns
+			)
 		);
 
 		Assert.IsEmpty(result.Diagnostics, "ZA0004 does not take over a run that ZA0005 owns.");
@@ -684,7 +712,7 @@ public sealed class SeparateInvocationRunsTests
 				source,
 
 				TestRuleSets.WithOneOff(
-					on: [],
+					on: [DiagnosticDescriptors.SeparateInvocationRuns],
 					off: DiagnosticDescriptors.SeparateConditionalBlock
 				)
 			);
@@ -739,7 +767,7 @@ public sealed class SeparateInvocationRunsTests
 				source,
 
 				TestRuleSets.WithOneOff(
-					on: [],
+					on: [DiagnosticDescriptors.SeparateInvocationRuns],
 					off: DiagnosticDescriptors.SeparateRegionMarker
 				)
 			);
@@ -848,6 +876,7 @@ public sealed class SeparateInvocationRunsTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
 			source,
+			TestRuleSets.GroupingRules,
 			analyzerConfigOptions: options
 		);
 
@@ -948,6 +977,7 @@ public sealed class SeparateInvocationRunsTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateInvocationRunsAnalyzer>(
 			source,
+			TestRuleSets.GroupingRules,
 			analyzerConfigOptions: options
 		);
 

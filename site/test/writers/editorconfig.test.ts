@@ -224,25 +224,34 @@ describe('the generated .editorconfig for the real rules', () => {
 	it('writes a changed rule and a changed key to the C# section and the section of the markup files', () => {
 		const text = generateEditorConfig(
 			realCatalog,
-			config({ rules: { ZA0018: 'warning', ZA0002: 'none' }, options: { stanza_max_line_length: '120' } }),
+			config({ rules: { ZA0018: 'warning', ZA0019: 'none' }, options: { stanza_max_line_length: '120' } }),
 		);
 
 		expect(text).toBe(
 			[
 				'[*.cs]',
-				'dotnet_diagnostic.ZA0002.severity = none',
 				'dotnet_diagnostic.ZA0018.severity = warning',
+				'dotnet_diagnostic.ZA0019.severity = none',
 				'',
 				'stanza_max_line_length = 120',
 				'',
 				`[*.{${realCatalog.markupExtensions.join(',')}}]`,
 				'# The section stanza-markup reads for markup files.',
-				'dotnet_diagnostic.ZA0909.severity = suggestion',
-				'',
 				'stanza_max_line_length = 120',
 				'',
 			].join('\n'),
 		);
+	});
+
+	it('lists the report-only key on the C# page and writes it to the [*.cs] section, which stanza-format reads, and not to the markup section', () => {
+		expect(realCatalog.options.map((candidate) => candidate.key)).toContain('stanza_format_report_only');
+
+		const text = generateEditorConfig(realCatalog, config({ options: { stanza_format_report_only: 'ZA0206, CA1822' } }));
+		const markup = text.indexOf('[*.{');
+
+		expect(text.startsWith('[*.cs]\n')).toBe(true);
+		expect(text.slice(0, markup === -1 ? undefined : markup)).toContain('stanza_format_report_only = ZA0206, CA1822');
+		expect(markup === -1 ? '' : text.slice(markup)).not.toContain('stanza_format_report_only');
 	});
 
 	it('lists every rule exactly once in the [*.cs] section when it writes every setting', () => {
@@ -252,6 +261,15 @@ describe('the generated .editorconfig for the real rules', () => {
 
 		expect(ids).toHaveLength(realCatalog.rules.length);
 		expect(new Set(ids).size).toBe(realCatalog.rules.length);
+	});
+
+	it('leaves an experimental key out of the expanded file unless it is changed, so its default never outranks the global config of a survey', () => {
+		const survey = realCatalog.options.find((candidate) => candidate.key === 'stanza_survey');
+
+		expect(survey?.experimental).toBe(true);
+		expect(realCatalog.options.filter((candidate) => candidate.experimental).map((candidate) => candidate.key)).toEqual(['stanza_survey']);
+		expect(generateEditorConfig(realCatalog, config({ everySetting: true }))).not.toMatch(/^stanza_survey\b/m);
+		expect(writtenOptionLines(survey!, config({ everySetting: true, options: { stanza_survey: 'true' } }))).toEqual(['stanza_survey = true']);
 	});
 
 	it('writes no rule the level leaves off as an active line of [*.cs] while the level is the default', () => {
@@ -275,7 +293,7 @@ describe('the .editorconfig of a level', () => {
 		);
 
 	it('writes no rule line for a level the package applies, but the markup rules of the level that stanza-markup does not apply by itself', () => {
-		const text = generateEditorConfig(realCatalog, config({ level: 'strong', severity: 'warning' }));
+		const text = generateEditorConfig(realCatalog, config({ level: 'stanza', severity: 'warning' }));
 
 		const markupIds = realCatalog.rules
 			.filter((rule) => rule.csharp!.readByMarkup && rule.level !== 'opt-in' && !rule.csharp!.markupOnByDefault)
@@ -290,12 +308,12 @@ describe('the .editorconfig of a level', () => {
 
 	it('writes no severity for a rule stanza-markup applies by default, since the tool tells only on from off', () => {
 		for (const severity of ['warning', 'error'] as const) {
-			const text = generateEditorConfig(small, config({ level: 'strong', severity }));
+			const text = generateEditorConfig(small, config({ level: 'stanza', severity }));
 			expect(markupPart(text), severity).not.toContain('ZA2001');
 		}
 
 		// Raising such a rule changes the analyzer's line and leaves the tool's section alone.
-		const raised = generateEditorConfig(small, config({ level: 'strong', rules: { ZA2001: 'error' } }));
+		const raised = generateEditorConfig(small, config({ level: 'stanza', rules: { ZA2001: 'error' } }));
 
 		expect(markupPart(raised)).not.toContain('ZA2001');
 		expect(analyzerPart(raised)).toContain('dotnet_diagnostic.ZA2001.severity = error');
@@ -304,7 +322,7 @@ describe('the .editorconfig of a level', () => {
 	it('writes the changes against the level in the section of the analyzer', () => {
 		const text = generateEditorConfig(
 			realCatalog,
-			config({ level: 'strong', rules: { ZA0003: 'none', ZA0055: 'warning', ZA0001: 'suggestion' }, markupSection: false }),
+			config({ level: 'stanza', rules: { ZA0003: 'none', ZA0055: 'warning', ZA0001: 'suggestion' }, markupSection: false }),
 		);
 
 		expect(text).toBe(['[*.cs]', 'dotnet_diagnostic.ZA0003.severity = none', 'dotnet_diagnostic.ZA0055.severity = warning', ''].join('\n'));
@@ -327,8 +345,8 @@ describe('the .editorconfig of a level', () => {
 	});
 
 	it('writes every rule of the level at its severity when it writes every setting, and the others as comments', () => {
-		const text = generateEditorConfig(realCatalog, config({ level: 'strong', severity: 'error', everySetting: true, markupSection: false }));
-		const on = realCatalog.rules.filter((rule) => enabledAt(rule, 'strong', 'stanza-format')).map((rule) => rule.id);
+		const text = generateEditorConfig(realCatalog, config({ level: 'stanza', severity: 'error', everySetting: true, markupSection: false }));
+		const on = realCatalog.rules.filter((rule) => enabledAt(rule, 'stanza', 'stanza-format')).map((rule) => rule.id);
 
 		expect(ruleIds(text).sort()).toEqual(on.sort());
 		expect(text).toContain('dotnet_diagnostic.ZA0001.severity = error');
@@ -361,15 +379,15 @@ describe('the .editorconfig of a level', () => {
 	it('writes a setting of the visitor as none even where the rule is off, so it wins over a package level', () => {
 		const text = generateEditorConfig(
 			realCatalog,
-			config({ level: 'strong', everySetting: true, markupSection: false, rules: { ZA0055: 'none', ZA0003: 'none' } }),
+			config({ level: 'stanza', everySetting: true, markupSection: false, rules: { ZA0055: 'none', ZA0003: 'none' } }),
 		);
 
 		expect(text).toContain('dotnet_diagnostic.ZA0055.severity = none');
 		expect(text).toContain('dotnet_diagnostic.ZA0003.severity = none');
 	});
 
-	it('writes the csharpier formatter as the overlay does at the strong level', () => {
-		const text = generateEditorConfig(realCatalog, config({ level: 'strong', formatter: 'csharpier', everySetting: true, markupSection: false }));
+	it('writes the csharpier formatter as the overlay does at the Stanza level', () => {
+		const text = generateEditorConfig(realCatalog, config({ level: 'stanza', formatter: 'csharpier', everySetting: true, markupSection: false }));
 
 		expect(text).toContain('# dotnet_diagnostic.ZA0016.severity = suggestion');
 		expect(text).toContain('dotnet_diagnostic.ZA0142.severity = suggestion');
@@ -378,8 +396,8 @@ describe('the .editorconfig of a level', () => {
 	});
 
 	it('writes the section of stanza-markup from the level whether or not the rest is expanded', () => {
-		const expanded = generateEditorConfig(realCatalog, config({ level: 'strong', everySetting: true }));
-		const delta = generateEditorConfig(realCatalog, config({ level: 'strong' }));
+		const expanded = generateEditorConfig(realCatalog, config({ level: 'stanza', everySetting: true }));
+		const delta = generateEditorConfig(realCatalog, config({ level: 'stanza' }));
 
 		for (const rule of realCatalog.rules.filter((candidate) => candidate.csharp!.readByMarkup && candidate.level !== 'opt-in')) {
 			const line = `dotnet_diagnostic.${rule.id}.severity = suggestion`;
@@ -396,7 +414,7 @@ describe('the .editorconfig of a level', () => {
 	it('gives an expanded file that imports as no change, for each level', () => {
 		for (const level of levels) {
 			for (const every of [false, true]) {
-				const picks = config({ level, severity: 'warning', formatter: level === 'strong' ? 'csharpier' : 'stanza-format', everySetting: every });
+				const picks = config({ level, severity: 'warning', formatter: level === 'stanza' ? 'csharpier' : 'stanza-format', everySetting: every });
 				const result = importEditorConfig(realCatalog, generateEditorConfig(realCatalog, picks), picks);
 
 				expect(result.refused, `${level} ${every}`).toBeNull();
@@ -409,14 +427,14 @@ describe('the .editorconfig of a level', () => {
 
 	it('gives the same delta back from the file it writes', () => {
 		const picks = config({
-			level: 'strong',
+			level: 'stanza',
 			rules: { ZA0003: 'none', ZA0055: 'warning', ZA0909: 'none', ZA0903: 'error' },
 			options: { stanza_max_line_length: '120' },
 		});
 
 		for (const every of [false, true]) {
 			const written = { ...picks, everySetting: every };
-			const result = importEditorConfig(realCatalog, generateEditorConfig(realCatalog, written), { ...emptyConfig(), level: 'strong' });
+			const result = importEditorConfig(realCatalog, generateEditorConfig(realCatalog, written), { ...emptyConfig(), level: 'stanza' });
 
 			expect(result.config.rules, String(every)).toEqual(picks.rules);
 			expect(result.config.options.stanza_max_line_length, String(every)).toBe('120');

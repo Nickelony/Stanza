@@ -12,7 +12,7 @@ license = "MIT"
 keywords = ["formatting", "blank lines", "named arguments", "linter", "flake8"]
 classifiers = [
     "Private :: Do Not Upload",
-    "Development Status :: 1 - Planning",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
@@ -73,11 +73,17 @@ extend-exclude = ["tests/corpus", "docs"]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "C4", "PIE", "PT"]
 
 [tool.stanza]
-level = "strong"
+level = "stanza"
+# The repository shows what Stanza code looks like, so Stanza keeps the last word over the formatter.
+last-word = "stanza"
 enable = ["ZA3055", "ZA3056"]
 exclude = ["tests/corpus/**"]
 # The code here passes its arguments by position, so the rules that name them stay off until it names them itself.
 disable = ["ZA3501", "ZA3502"]
+
+[tool.ruff.lint.isort]
+# `I001` then asks for the blank line between `import x` and `from x import y` that `ZA3020` writes.
+lines-between-types = 1
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["E501"]

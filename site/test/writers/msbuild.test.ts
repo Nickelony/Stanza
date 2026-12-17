@@ -10,7 +10,7 @@ describe('the MSBuild properties', () => {
 	});
 
 	it('leave out each property at its default and write the others', () => {
-		expect(generatePropertyGroup(config({ level: 'strong' }))).toBe('<PropertyGroup>\n\t<StanzaLevel>strong</StanzaLevel>\n</PropertyGroup>');
+		expect(generatePropertyGroup(config({ level: 'stanza' }))).toBe('<PropertyGroup>\n\t<StanzaLevel>stanza</StanzaLevel>\n</PropertyGroup>');
 
 		expect(generatePropertyGroup(config({ severity: 'warning' }))).toBe(
 			'<PropertyGroup>\n\t<StanzaSeverity>warning</StanzaSeverity>\n</PropertyGroup>',
@@ -20,10 +20,10 @@ describe('the MSBuild properties', () => {
 			'<PropertyGroup>\n\t<StanzaFormatter>csharpier</StanzaFormatter>\n</PropertyGroup>',
 		);
 
-		expect(generatePropertyGroup(config({ level: 'strong', severity: 'error', formatter: 'csharpier' }))).toBe(
+		expect(generatePropertyGroup(config({ level: 'stanza', severity: 'error', formatter: 'csharpier' }))).toBe(
 			[
 				'<PropertyGroup>',
-				'\t<StanzaLevel>strong</StanzaLevel>',
+				'\t<StanzaLevel>stanza</StanzaLevel>',
 				'\t<StanzaSeverity>error</StanzaSeverity>',
 				'\t<StanzaFormatter>csharpier</StanzaFormatter>',
 				'</PropertyGroup>',

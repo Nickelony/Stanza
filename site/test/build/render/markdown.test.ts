@@ -51,6 +51,50 @@ describe('the Markdown the pages use', () => {
 		expect(() => parseBlocks(['| A | B |', '| --- | --- |', '| 1 |'].join('\n'))).toThrowError(MarkdownError);
 	});
 
+	it.each(['| --- |', '---', '| --- | --- | ---', '--- | --- | --- |'])('rejects the wrong separator width in %s', (separator) => {
+		expect(() => findTables(['| A | B |', separator])).toThrowError(/separator/);
+	});
+
+	it.each(['| --- | --- |', '--- | ---', '| :--- | ---:', '--- | --- |'])('counts cells around escaped and code pipes with %s', (separator) => {
+		expect(findTables(['A\\|B | `C|D`', separator, 'one | two'])).toEqual([{ head: ['A|B', '`C|D`'], rows: [['one', 'two']], at: 0 }]);
+	});
+
+	it.each([
+		['| A | B |', '| x | y |'],
+		['A | B', 'x | y'],
+	])('ends the table headed %s before a new block with a pipe', (head, row) => {
+		const table = [head, '| --- | --- |', row];
+		const body = { kind: 'table', head: ['A', 'B'], rows: [['x', 'y']] };
+
+		expect(parseBlocks([...table, '- Use `x | y` here.', '- Pick A | B'].join('\n'))).toEqual([
+			body,
+			{ kind: 'ul', items: ['Use `x | y` here.', 'Pick A | B'] },
+		]);
+
+		for (const text of ['Use `x | y` here.', 'A \\| B']) {
+			expect(parseBlocks([...table, text].join('\n'))).toEqual([body, { kind: 'p', text }]);
+		}
+
+		expect(() => parseBlocks([...table, '# A | B'].join('\n'))).toThrowError(/does not support/);
+	});
+
+	it('checks an unframed row against a header with outer pipes', () => {
+		const start = ['| A | B |', '--- | ---'];
+
+		expect(findTables([...start, 'x | y'])).toEqual([{ head: ['A', 'B'], rows: [['x', 'y']], at: 0 }]);
+		expect(() => findTables([...start, 'x | y | z'])).toThrowError(/row with another number/);
+	});
+
+	it('reads one column with a trailing delimiter and stops at a literal pipe', () => {
+		const lines = ['A |', '--- |', 'x |'];
+
+		for (const text of ['end \\|', '`end |`']) {
+			expect(findTables([...lines, text])).toEqual([{ head: ['A'], rows: [['x']], at: 0 }]);
+		}
+
+		expect(() => findTables(['A |', '--- | --- |', 'x |'])).toThrowError(/separator/);
+	});
+
 	it('finds the tables among other lines, each with the index of its header', () => {
 		const lines = ['Text', '| A |', '| --- |', '| 1 |', '', '- item', '| B | C |', '| --- | --- |', '| 2 | 3 |', '| 4 | 5 |'];
 

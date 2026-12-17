@@ -2,15 +2,10 @@ import { hasLevels, type Language } from '../languages/language.ts';
 import { counted } from '../util/counted.ts';
 
 import { levelState, replacedBy, type Config } from './config.ts';
-import type { Formatter, Level } from './levels.ts';
+import { levelLabels, type Formatter, type Level } from './levels.ts';
 import { isStylelintRule, type Option, type Rule } from './model.ts';
 
-export const levelLabels: Record<Level, string> = {
-	minimal: 'Minimal',
-	moderate: 'Moderate',
-	strong: 'Strong',
-	none: 'None',
-};
+export { levelLabels };
 
 export const formatterLabels: Record<Formatter, string> = {
 	'stanza-format': 'Stanza wins',
@@ -26,7 +21,7 @@ export const formatterHints: Record<Formatter, string> = {
 /** Shown under the severity picker while the none level leaves it nothing to set. */
 export const severityNoneHint = 'No rule is on, so there is no severity to set.';
 
-/** How the page names the level and what the visitor changed in it, such as `Moderate plus 2 changes`; a page with no levels counts the changes alone. */
+/** How the page names the level and what the visitor changed in it, such as `Recommended plus 2 changes`; a page with no levels counts the changes alone. */
 export function summaryText(level: Level | null, changes: number): string {
 	if (level === null) {
 		return changes === 0 ? 'No changes' : counted(changes, 'change');

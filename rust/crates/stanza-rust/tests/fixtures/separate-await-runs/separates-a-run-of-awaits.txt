@@ -1,0 +1,18 @@
+=== before ===
+async fn sync(store: &Store) {
+    let started = now();
+    store.save().await;
+    store.flush().await;
+    log(started);
+    let _ = store.close().await;
+}
+=== after ===
+async fn sync(store: &Store) {
+    let started = now();
+
+    store.save().await;
+    store.flush().await;
+
+    log(started);
+    let _ = store.close().await;
+}

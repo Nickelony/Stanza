@@ -27,10 +27,11 @@ so every gap in what it can see leaves the call unresolved.
 from __future__ import annotations
 
 import ast
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nickelony_stanza.analysis.module_index import ModuleInfo, SourceIndex, detect_roots, digest_of
+from nickelony_stanza.analysis.module_index import SourceIndex, detect_roots, digest_of
 from nickelony_stanza.analysis.resolver import Resolver
 from nickelony_stanza.analysis.scopes import ScopeTable, build_scope_table
 from nickelony_stanza.analysis.shapes import (
@@ -110,7 +111,7 @@ class ModuleContext:
 
 class FileResolver:
     """
-    Resolves the calls of one file against an index, which adopts the file and gives the resolver its module once.
+    Resolves the calls of one file against an index, which adopts the file once per generation.
 
     A file whose tree the index holds already, as the engine's does, shares the one scope table of that module,
     and a project that refuses every call builds no scope table for the file.
@@ -120,8 +121,9 @@ class FileResolver:
         self._context = context
         self._index = index
         self._options = options
-        self._module: ModuleInfo | None = None
+        self._module = index.adopt(context.path, context.text, context.tree, context.digest)
         self._resolver: Resolver | None = None
+        self._generation = index.generation
 
     def refusal(self) -> Skipped | None:
         """Gives the reason the project refuses every call, which no call of the file escapes, or None."""
@@ -141,44 +143,43 @@ class FileResolver:
 
         resolver = self._prepare()
         refusal = resolver.refusal()
-
         if refusal is not None:
             return refusal
 
         scope = resolver.scopes.scope_of_call(call)
-
         if scope is None:
             raise ValueError("the call is not part of the context's tree")
 
         callee = resolver.resolve(call, scope)
-
         if isinstance(callee, Skipped):
             return callee
 
         positional = [parameter for parameter in callee.parameters if parameter.kind in POSITIONAL_KINDS]
-
         if len(call.args) > len(positional):
             return Skipped(Reason.CALL_SHAPE)
 
         keywords = {keyword.arg for keyword in call.keywords}
-
         if any(parameter.name in keywords for parameter in positional[: len(call.args)]):
             return Skipped(Reason.CALL_SHAPE)
 
         return Binding(callee.name, callee.source, callee.parameters, callee.receiver)
 
     def _prepare(self) -> Resolver:
-        if self._resolver is None:
+        if self._generation != self._index.generation:
             context = self._context
-            module = self._index.adopt(context.path, context.text, context.tree, context.digest)
 
-            self._module = module
-            self._resolver = Resolver(self._index, self._options, module, self._scopes)
+            self._module = self._index.adopt(context.path, context.text, context.tree, context.digest)
+
+            # Adopting the context can itself change the generation.
+            self._generation = self._index.generation
+            self._resolver = None
+
+        if self._resolver is None:
+            self._resolver = Resolver(self._index, self._options, self._module, self._scopes)
 
         return self._resolver
 
     def _scopes(self) -> ScopeTable:
-        assert self._module is not None
         return self._module.scopes if self._module.tree is self._context.tree else self._context.scopes
 
 
@@ -190,6 +191,6 @@ def resolve_call(
 
     A call node from another tree raises `ValueError`, because its scope is unknown,
     unless the project refuses every call, which settles the call before its scope is read.
-    A caller that resolves several calls of one file uses a `FileResolver`, which adopts the file once.
+    A caller that resolves several calls of one file uses a `FileResolver`, which adopts the file once per generation.
     """
     return FileResolver(context, index, options).resolve(call)

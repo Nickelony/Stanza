@@ -1,0 +1,9 @@
+=== receiver-roots ===
+db
+=== before ===
+fn save(db: &mut Db) {
+    check();
+    db.query().run();
+
+    db.flush();
+}

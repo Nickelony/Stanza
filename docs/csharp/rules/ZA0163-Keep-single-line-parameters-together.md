@@ -1,6 +1,6 @@
 # ZA0163 - Keep single-line parameters together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line when both parameters span one line.
 
 ```csharp

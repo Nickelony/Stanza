@@ -1,0 +1,17 @@
+=== receiver-roots ===
+item, other
+=== before ===
+local function run(item, other)
+  item:call1()
+  item:call2()
+  other:call1()
+  other:call2()
+end
+=== after ===
+local function run(item, other)
+  item:call1()
+  item:call2()
+
+  other:call1()
+  other:call2()
+end

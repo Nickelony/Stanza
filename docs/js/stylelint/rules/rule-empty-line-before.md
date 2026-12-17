@@ -1,6 +1,6 @@
 # rule-empty-line-before
 
-Asks for a blank line above a rule that spans several lines, and for none above the first rule of a block.
+Asks for a blank line above a rule that spans several lines, and for none above it when it opens a block.
 
 ```js
 'rule-empty-line-before': ['always-multi-line', { except: ['first-nested'], ignore: ['after-comment'] }]

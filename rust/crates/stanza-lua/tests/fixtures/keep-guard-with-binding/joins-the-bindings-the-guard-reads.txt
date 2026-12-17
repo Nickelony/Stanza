@@ -1,0 +1,22 @@
+=== before ===
+local function show(id)
+  audit(id)
+  local customer = find(id)
+
+  local order = latest(id)
+
+  if not customer or not order then
+    return nil
+  end
+  return customer.name
+end
+=== after ===
+local function show(id)
+  audit(id)
+  local customer = find(id)
+  local order = latest(id)
+  if not customer or not order then
+    return nil
+  end
+  return customer.name
+end

@@ -1,0 +1,11 @@
+=== before ===
+--- Tools for strings.
+
+-- License.
+local a = require("a")
+=== after ===
+--- Tools for strings.
+
+-- License.
+
+local a = require("a")

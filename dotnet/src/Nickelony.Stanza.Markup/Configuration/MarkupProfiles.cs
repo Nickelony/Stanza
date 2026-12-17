@@ -9,15 +9,10 @@ namespace Nickelony.Stanza.Markup.Configuration;
 
 internal static class MarkupProfiles
 {
-	public static readonly MarkupProfile Xml = new("xml", MarkupFileExtensions.Xml, new MarkupPolicy(ContainersOnly: false, KeepsHtmlEndTags: true));
-	public static readonly MarkupProfile MsBuild = new("msbuild", MarkupFileExtensions.MsBuild, new MarkupPolicy(ContainersOnly: true));
-	public static readonly MarkupProfile Slnx = new("slnx", MarkupFileExtensions.Slnx, new MarkupPolicy(ContainersOnly: true));
-
-	public static readonly MarkupProfile Xaml = new(
-		"xaml",
-		MarkupFileExtensions.Xaml,
-		new MarkupPolicy(ContainersOnly: true, SkipsPropertyElements: true)
-	);
+	public static readonly MarkupProfile Xml = new(OptionValues.XmlProfile, MarkupFileExtensions.Xml);
+	public static readonly MarkupProfile MsBuild = new(OptionValues.MsBuildProfile, MarkupFileExtensions.MsBuild);
+	public static readonly MarkupProfile Slnx = new(OptionValues.SlnxProfile, MarkupFileExtensions.Slnx);
+	public static readonly MarkupProfile Xaml = new(OptionValues.XamlProfile, MarkupFileExtensions.Xaml);
 
 	public static readonly IReadOnlyList<MarkupProfile> All = [Xml, MsBuild, Slnx, Xaml];
 

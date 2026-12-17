@@ -1,0 +1,4 @@
+=== before ===
+local function first() end
+local function second() end
+finish()

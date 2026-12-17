@@ -1,0 +1,23 @@
+=== before ===
+local t = {
+  a = 1,
+
+  [key] = 2,
+
+  "three",
+}
+call(
+  first,
+
+  second
+)
+=== after ===
+local t = {
+  a = 1,
+  [key] = 2,
+  "three",
+}
+call(
+  first,
+  second
+)

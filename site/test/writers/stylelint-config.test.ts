@@ -70,6 +70,6 @@ describe('a level the visitor picks on the JS page', () => {
 		const config = configFor({ rules: { 'rule-empty-line-before': 'none', 'separate-await-runs': 'error' }, stylelintConfig: true });
 
 		expect(rulesSetAgainstLevel(realJavascript, config).map((entry) => entry.id)).toEqual(['separate-await-runs']);
-		expect(withLevel(config, 'strong', realJavascript)).toEqual({ ...config, level: 'strong', rules: { 'rule-empty-line-before': 'none' } });
+		expect(withLevel(config, 'stanza', realJavascript)).toEqual({ ...config, level: 'stanza', rules: { 'rule-empty-line-before': 'none' } });
 	});
 });

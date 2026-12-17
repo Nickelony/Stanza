@@ -1,0 +1,13 @@
+=== before ===
+audit(id)
+local customer = find(id)
+
+if not customer then
+  return nil
+end
+=== after ===
+audit(id)
+local customer = find(id)
+if not customer then
+  return nil
+end

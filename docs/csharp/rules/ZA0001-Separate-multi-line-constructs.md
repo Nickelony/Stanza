@@ -1,6 +1,6 @@
 # ZA0001 - Separate multi-line constructs
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Adds a blank line at a [gap](../../Terms.md) when either neighbor spans more than one line.
 
 ```csharp

@@ -48,4 +48,5 @@ Show(client);
 - The rule owns the gap it keeps tight, so the separating rules ask for no blank line there, as [A keep rule and the other owners of its gap](../Which-rule-owns-which-gap.md#a-keep-rule-and-the-other-owners-of-its-gap) says.
 - The rule judges the statements of a block, of a switch section and at the top level of a file,
   and leaves the gap below the loop to the other rules.
-- A boundary that a separating rule asks for inside the group moves above it, as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.
+- A boundary that a separating rule asks for inside the group is displaced above it,
+  as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.

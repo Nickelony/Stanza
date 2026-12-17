@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyConfig } from '../../src/state/config.ts';
 import { generateEditorConfig } from '../../src/writers/editorconfig.ts';
 import { generateEslintConfig } from '../../src/writers/eslint-config.ts';
-import { generatePyproject } from '../../src/writers/pyproject.ts';
+import { generatePyproject } from '../../src/writers/toml.ts';
 import { realCatalog, realJavascript, realPython } from '../fixtures.ts';
 
 describe('dependent binding configuration', () => {

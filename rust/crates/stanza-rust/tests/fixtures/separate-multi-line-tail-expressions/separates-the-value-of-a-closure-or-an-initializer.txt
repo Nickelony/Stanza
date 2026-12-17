@@ -1,0 +1,38 @@
+=== before ===
+fn labels(codes: &[u32]) -> Vec<String> {
+    let first = {
+        let name = lookup(codes[0]);
+        match name {
+            Some(name) => name,
+            None => String::new(),
+        }
+    };
+
+    codes.iter().map(|code| {
+        let name = lookup(*code);
+        match name {
+            Some(name) => name,
+            None => String::new(),
+        }
+    })
+}
+=== after ===
+fn labels(codes: &[u32]) -> Vec<String> {
+    let first = {
+        let name = lookup(codes[0]);
+
+        match name {
+            Some(name) => name,
+            None => String::new(),
+        }
+    };
+
+    codes.iter().map(|code| {
+        let name = lookup(*code);
+
+        match name {
+            Some(name) => name,
+            None => String::new(),
+        }
+    })
+}

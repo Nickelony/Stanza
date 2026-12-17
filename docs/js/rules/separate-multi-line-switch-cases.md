@@ -1,6 +1,6 @@
 # separate-multi-line-switch-cases
 
-**Level: moderate.**
+**Level: stanza.**
 Adds a blank line between two cases of a `switch` statement when either spans more than one line.
 
 ```ts

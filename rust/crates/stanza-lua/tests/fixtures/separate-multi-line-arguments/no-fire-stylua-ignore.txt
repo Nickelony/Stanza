@@ -1,0 +1,8 @@
+=== before ===
+-- stylua: ignore
+call(
+  first,
+  function()
+    return first
+  end
+)

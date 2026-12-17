@@ -32,3 +32,11 @@ The [invocation settings](separate-invocation-runs.md#settings) define selection
 ## C# counterpart
 
 [ZA0064 - Keep a receiver group together](../../csharp/rules/ZA0064-Keep-a-receiver-group-together.md).
+
+## Rust counterpart
+
+[`keep-receiver-groups-together`](../../rust/rules/keep-receiver-groups-together.md).
+
+## Lua counterpart
+
+[`keep-receiver-groups-together`](../../lua/rules/keep-receiver-groups-together.md).

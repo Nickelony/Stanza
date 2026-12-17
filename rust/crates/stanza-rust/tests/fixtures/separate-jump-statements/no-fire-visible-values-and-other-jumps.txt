@@ -1,0 +1,100 @@
+=== return-gaps ===
+unrelated
+=== before ===
+fn use_values() {
+    result.normalize();
+    return result;
+
+    validate(result);
+    return wrap(result);
+
+    let Some(result) = value else { return None; };
+    return result;
+
+    check(RESULT);
+    return RESULT;
+
+    let (result, _) = pair();
+    return result;
+
+    result = new();
+    return result;
+
+    visit(|| result.save());
+    return result;
+
+    use_value(result); audit();
+    return result;
+
+    audit();
+    // stanza: ignore separate-jump-statements
+    return result;
+
+    audit();
+    return;
+}
+
+fn leave() {
+    'outer: loop {
+        audit();
+        break value;
+
+        a();
+        b();
+        break 'outer result;
+    }
+}
+
+fn tail() -> Item {
+    audit();
+    result
+}
+
+fn constant() -> i32 {
+    const ANSWER: i32 = 42;
+    return ANSWER;
+}
+
+fn global() -> i32 {
+    static ANSWER: i32 = 42;
+    return ANSWER;
+}
+
+fn related_constant() -> i32 {
+    const RELATED: i32 = ANSWER;
+    return ANSWER;
+}
+
+fn related_static() -> i32 {
+    static RELATED: i32 = ANSWER + 1;
+    return ANSWER;
+}
+
+fn nested() -> i32 {
+    fn answer() -> i32 { 42 }
+    return answer();
+}
+
+fn raw_name() {
+    let r#answer = build();
+    return answer;
+
+    answer.refresh();
+    r#answer.normalize();
+    return r#answer;
+
+    answer.refresh();
+    answer.normalize();
+
+    return answer;
+}
+
+impl Item {
+    fn inspect(self) -> Self {
+        dbg!(&self);
+        return self;
+
+        println!("{:?}", &self);
+        return self;
+    }
+}

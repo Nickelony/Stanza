@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: separate-visibility-groups (InsertBlankLine { before: 3 })
+line 6: separate-visibility-groups (InsertBlankLine { before: 5 })

@@ -1,0 +1,11 @@
+=== before ===
+/*!
+ * Crate doc.
+ */
+struct S;
+=== after ===
+/*!
+ * Crate doc.
+ */
+
+struct S;

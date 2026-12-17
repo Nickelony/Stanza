@@ -49,10 +49,10 @@ describe('separate-import-groups', () => {
 		assert.equal(fix(multi, rules), lines('import {', '  a,', '  b,', "} from 'a';", "import { c } from 'c';", '', "import 'd';", '', 'run();'));
 	});
 
-	it('is enabled at the strong level and not below it, and the option stays off in the preset', () => {
+	it('is enabled at the Stanza level and not below it, and the option stays off in the preset', () => {
 		const types = lines("import type { A } from 'a';", "import { b } from 'b';", "import 'c';", 'run();');
 
-		assert.equal(fixWithPreset(types, 'moderate'), lines("import type { A } from 'a';", "import { b } from 'b';", "import 'c';", '', 'run();'));
-		assert.equal(fixWithPreset(types, 'strong'), lines("import type { A } from 'a';", "import { b } from 'b';", '', "import 'c';", '', 'run();'));
+		assert.equal(fixWithPreset(types, 'recommended'), lines("import type { A } from 'a';", "import { b } from 'b';", "import 'c';", '', 'run();'));
+		assert.equal(fixWithPreset(types, 'stanza'), lines("import type { A } from 'a';", "import { b } from 'b';", '', "import 'c';", '', 'run();'));
 	});
 });

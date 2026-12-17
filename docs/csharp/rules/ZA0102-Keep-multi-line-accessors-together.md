@@ -1,6 +1,6 @@
 # ZA0102 - Keep multi-line accessors together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line between two accessors when either of them spans more than one line.
 
 ```csharp

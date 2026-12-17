@@ -1,10 +1,10 @@
 import type { RulePair, SourceCatalog } from '../../src/state/model.ts';
 
 import { assembleGuideCatalog, checkDefaultHalf, joinRules, parseGuideReadme, parseGuideRule, type GuideFlavor } from './guides.ts';
-import { readConfigurationOptions } from './python-config.ts';
-import { parsePythonMetadata, type Registered } from './python-metadata.ts';
 import { markOpposites, parsePairs } from './references.ts';
 import { ExtractionError, pythonSourcePaths, readFiles, readOne, type SourceFile } from './source.ts';
+import { readConfigurationOptions } from './toml-config.ts';
+import { parseMetadata, type Registered } from './toml-metadata.ts';
 
 export interface PythonSources {
 	rules: SourceFile[];
@@ -19,8 +19,8 @@ const flavor: GuideFlavor = {
 	comment: '#',
 	heading: /^# (?<id>ZA3\d{3}) - (?<title>[a-z]+(?:-[a-z]+)*)$/,
 
-	// The tool applies the moderate level when a project sets none, and an opt-in rule is in no level.
-	shipsOn: (level) => level !== 'strong' && level !== 'opt-in',
+	// The tool applies the Recommended level when a project sets none, and an opt-in rule is in no level.
+	shipsOn: (level) => level !== 'stanza' && level !== 'opt-in',
 };
 
 /** Fails when the pair table of the rule map and the `opposite` that `metadata.json` names for each rule do not describe the same pairs. */
@@ -72,9 +72,10 @@ function checkPairs(file: string, pairs: RulePair[], registered: Registered[]): 
 
 /** Reads the rule pages, the readme and the code of Python Stanza into the catalog the page shows. */
 export function extractPython(sources: PythonSources): SourceCatalog {
-	const metadata = parsePythonMetadata(sources.metadata);
+	const metadata = parseMetadata(sources.metadata, 'python');
 	const pages = sources.rules.map((source) => parseGuideRule(source.file, source.text, flavor));
 	const rules = joinRules(sources.readme.file, parseGuideReadme(sources.readme.file, sources.readme.text, flavor.rules), pages, flavor);
+
 	const { rules: registered } = metadata;
 	const pageOf = new Map(pages.map((page) => [page.id, page]));
 
@@ -113,7 +114,28 @@ export function extractPython(sources: PythonSources): SourceCatalog {
 	// The check above holds each rule's opposite equal to its half of the table.
 	markOpposites(rules, pairs);
 
-	return { ...assembleGuideCatalog(rules, readConfigurationOptions({ configuration: sources.configuration, metadata }, pages), pages), pairs };
+	const byCode = new Map(rules.map((rule) => [rule.id, rule]));
+
+	for (const entry of registered) {
+		if (entry.formatterUndoes) {
+			const rule = byCode.get(entry.code)!;
+			rule.formatterLevel = 'opt-in';
+
+			if (entry.opposite !== null) {
+				byCode.get(entry.opposite)!.formatterLevel = rule.level;
+			}
+		}
+	}
+
+	const options = readConfigurationOptions({ configuration: sources.configuration, metadata }, pages);
+
+	for (const option of options) {
+		if (option.key === 'report-only') {
+			option.choices = rules.flatMap((rule) => [rule.id.toLowerCase(), rule.title]);
+		}
+	}
+
+	return { ...assembleGuideCatalog(rules, options, pages), pairs };
 }
 
 /** Reads the files of Python Stanza under a repository root. */

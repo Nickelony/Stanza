@@ -1,0 +1,17 @@
+=== before ===
+local function f(x, y)
+  print(1)
+  if not x then return end
+  -- why
+  if not y then return end
+  print(x)
+end
+=== after ===
+local function f(x, y)
+  print(1)
+  if not x then return end
+
+  -- why
+  if not y then return end
+  print(x)
+end

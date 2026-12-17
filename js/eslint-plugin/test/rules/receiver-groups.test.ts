@@ -62,6 +62,16 @@ describe('receiver groups', () => {
 		});
 	}
 
+	for (const depth of [1, 2, 4]) {
+		it('separates and keeps direct calls at await depth ' + depth, () => {
+			const prefix = 'await '.repeat(depth);
+			const calls = [prefix + 'db.foo();', prefix + 'db.bar();'];
+
+			assert.equal(stable(lines(...calls, 'done();'), separator, settings()), lines(...calls, '', 'done();'));
+			assert.equal(stable(lines('db.foo();', '', prefix + 'db.bar();'), keeper, settings()), lines('db.foo();', prefix + 'db.bar();'));
+		});
+	}
+
 	it('compares assignment owners rather than assigned members or RHS values', () => {
 		const source = lines('object.child = createChild();', 'object.child.configure();', 'object.child.save();');
 
@@ -93,7 +103,7 @@ describe('receiver groups', () => {
 		assert.equal(stable(source, keeper, settings()), source);
 	});
 
-	for (const receiver of ['db[0]', 'getDb()', 'db?.child', 'db.child?.nested']) {
+	for (const receiver of ['(await db)', '(await await db.open())', 'db[0]', 'getDb()', 'db?.child', 'db.child?.nested']) {
 		it('excludes unsupported receiver ' + receiver, () => {
 			const source = lines('prepare();', receiver + '.a();', '', receiver + '.b();', 'done();');
 			assert.equal(stable(source, both, settings()), source);
@@ -209,7 +219,7 @@ describe('receiver groups', () => {
 		}
 	});
 
-	it('settles strong presets with opt-in receiver behavior', () => {
+	it('settles Stanza presets with opt-in receiver behavior', () => {
 		const source = lines(
 			'async function f() {',
 			' db.a();',
@@ -222,7 +232,7 @@ describe('receiver groups', () => {
 			'}',
 		);
 
-		stable(source, readPresetRules('strong', true), settings());
+		stable(source, readPresetRules('stanza', true), settings());
 	});
 });
 
@@ -335,6 +345,23 @@ for (const name of ['separate-invocation-runs', 'separate-receiver-groups']) {
 	it('ends receiver groups at same-line barriers for ' + name, () => {
 		const source = lines('prepare();', 'db.a(); db.b();', 'done();');
 		assert.equal(stable(source, { [name]: 'error' }, settings('root', ['db'])), source);
+	});
+}
+
+for (const comparison of ['root', 'path'] as const) {
+	it('excludes calls sharing a line with either neighbor when comparing by ' + comparison, () => {
+		const options = settings(comparison, ['item']);
+
+		for (const source of [
+			lines('start(); item.id.load();', 'item.id.save();', 'finish();'),
+			lines('start();', 'item.id.load();', 'item.id.save(); finish();'),
+		]) {
+			const spaced = source.replace('\nitem.id.save();', '\n\nitem.id.save();');
+
+			assert.equal(stable(source, { 'separate-invocation-runs': 'error' }, options), source);
+			assert.equal(stable(source, separator, options), source);
+			assert.equal(stable(spaced, keeper, options), spaced);
+		}
 	});
 }
 
@@ -540,6 +567,7 @@ describe('receiver rules under a directive', () => {
 		const expected = lines('app.use(a);', '', 'app.use(b /* eslint-disable-line stanza/keep-receiver-groups-together */);', 'app.use(c);');
 
 		const linter = new Linter();
+
 		const [report, ...others] = linter.verify(source, createConfig(keeper, appRoots), { filename: 'file.ts' });
 
 		assert.deepEqual(others, []);

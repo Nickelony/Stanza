@@ -1,0 +1,8 @@
+=== before ===
+// #region
+static A: u32 = 0;
+// #endregion
+
+// #region Names
+static B: u32 = 0;
+// #endregion Names

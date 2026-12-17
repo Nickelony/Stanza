@@ -1,0 +1,22 @@
+=== before ===
+function run()
+
+  local a = 1
+  if a then
+
+    print(a)
+
+  end
+
+  return a
+
+end
+=== after ===
+function run()
+  local a = 1
+  if a then
+    print(a)
+  end
+
+  return a
+end

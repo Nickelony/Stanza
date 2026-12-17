@@ -1,0 +1,8 @@
+=== before ===
+macro_rules! padded {
+    () => {
+
+        work();
+
+    };
+}

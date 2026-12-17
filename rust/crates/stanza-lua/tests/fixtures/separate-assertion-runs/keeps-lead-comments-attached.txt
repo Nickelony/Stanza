@@ -1,0 +1,11 @@
+=== before ===
+local value = compute()
+-- Checks the value.
+assert(value)
+assert(value > 0)
+=== after ===
+local value = compute()
+
+-- Checks the value.
+assert(value)
+assert(value > 0)

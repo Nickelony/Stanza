@@ -15,7 +15,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 RULE = Rule(
     code="ZA3003",
     name="separate-same-type-declaration-runs",
-    level="strong",
+    level="stanza",
     message="Add a blank line between this run of declarations of one type and its neighbor.",
     description="Separate a run of two or more declarations of one type from the statements beside it.",
     claim=_claim,

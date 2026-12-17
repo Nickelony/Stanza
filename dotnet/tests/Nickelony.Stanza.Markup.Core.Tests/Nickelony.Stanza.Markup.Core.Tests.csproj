@@ -13,7 +13,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Compile Include="..\Shared\MarkupFormatFixtures.cs" Link="MarkupFormatFixtures.cs" />
-		<Compile Include="..\Shared\RowNames.cs" Link="RowNames.cs" />
+		<Compile Include="..\Shared\DocLayoutFixtures.cs" Link="DocLayoutFixtures.cs" />
 	</ItemGroup>
 </Project>

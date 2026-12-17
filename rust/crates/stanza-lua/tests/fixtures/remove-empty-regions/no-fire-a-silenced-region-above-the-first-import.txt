@@ -1,0 +1,6 @@
+=== before ===
+-- stanza: ignore remove-empty-regions
+--#region E
+--#endregion
+local m = require("m")
+return m

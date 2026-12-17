@@ -15,4 +15,6 @@ export const pages: readonly PageEntry[] = [
 	{ id: 'markup', name: 'Markup', path: 'markup/' },
 	{ id: 'js', name: 'JS/TS', path: 'js/' },
 	{ id: 'python', name: 'Python', path: 'py/' },
+	{ id: 'rust', name: 'Rust', path: 'rust/' },
+	{ id: 'lua', name: 'Lua', path: 'lua/' },
 ];

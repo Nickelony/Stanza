@@ -69,6 +69,62 @@ public sealed class MarkupLiteralMarkingTests
 
 	[TestMethod]
 	[CrossCutting]
+	[DataRow("// language=xml\n#if false\nconst string Project = \"<r />\";\n#endif", "", 0)]
+	[DataRow(
+		"// language=xml\n#if false\nconst string Project = \"<r />\";\n#endif\n// lang=xml",
+		"",
+		1
+	)]
+	[DataRow("// language=xml\n#if false\nconst string Project = \"<r />\";\n#else", "#endif", 1)]
+	[DataRow("// language=xml\n#if true", "#endif", 1)]
+	public async Task ACommentMarksTheActiveBranchOnlyUntilEndIf(
+		string prefix,
+		string suffix,
+		int expected
+	)
+	{
+		string source = $$""""
+			class C
+			{
+				{{prefix}}
+				const string Fixture = """
+					<r><i>A</i>
+
+
+					<b>B</b></r>
+					""";
+				{{suffix}}
+			}
+			"""";
+
+		Assert.HasCount(expected, (await ReportCapAsync(source, "marked")).Diagnostics);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	public async Task EndIfStopsACommentOnThePreviousTokenFromMarkingTheNextLiteral()
+	{
+		const string source = """"
+			class C
+			{
+				const string Project = // lang=xml
+				#if false
+					"<r />" +
+				#endif
+					"""
+					<r><i>A</i>
+
+
+					<b>B</b></r>
+					""";
+			}
+			"""";
+
+		Assert.IsEmpty((await ReportCapAsync(source, "marked")).Diagnostics);
+	}
+
+	[TestMethod]
+	[CrossCutting]
 	public async Task EachFormOfTheLanguageCommentMarksTheLiteral()
 	{
 		string[] comments =
@@ -534,8 +590,25 @@ public sealed class MarkupLiteralMarkingTests
 			}
 			"""";
 
-		Assert.HasCount(1, (await ReportCapAsync(template.Replace("FIELD", "_marked", StringComparison.Ordinal), "marked")).Diagnostics);
-		Assert.IsEmpty((await ReportCapAsync(template.Replace("FIELD", "_plain", StringComparison.Ordinal), "marked")).Diagnostics);
+		Assert.HasCount(
+			1,
+
+			(
+				await ReportCapAsync(
+					template.Replace("FIELD", "_marked", StringComparison.Ordinal),
+					"marked"
+				)
+			).Diagnostics
+		);
+
+		Assert.IsEmpty(
+			(
+				await ReportCapAsync(
+					template.Replace("FIELD", "_plain", StringComparison.Ordinal),
+					"marked"
+				)
+			).Diagnostics
+		);
 	}
 
 	[TestMethod]

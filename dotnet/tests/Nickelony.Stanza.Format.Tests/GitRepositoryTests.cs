@@ -458,7 +458,6 @@ public sealed class GitRepositoryTests
 	}
 
 	[TestMethod]
-	[DoNotParallelize]
 	[DataRow("color.ui")]
 	[DataRow("color.grep")]
 	public void AMergeMarkerStaysInScopeWhenTheUsersGitConfigAsksForColorAlways(string colorKey)
@@ -471,34 +470,19 @@ public sealed class GitRepositoryTests
 
 		_ = directory.Write("Conflict.txt", "<<<<<<< ours\n");
 
-		string? count = Environment.GetEnvironmentVariable("GIT_CONFIG_COUNT");
-		string? key = Environment.GetEnvironmentVariable("GIT_CONFIG_KEY_0");
-		string? value = Environment.GetEnvironmentVariable("GIT_CONFIG_VALUE_0");
+		// With color always on, git wraps each path of a pipe in escape codes, and a path with them is in no scope.
+		TestGit.Run(directory.Root, "config", "--local", colorKey, "always");
 
-		try
-		{
-			// With color always on, git wraps each path of a pipe in escape codes, and a path with them is in no scope.
-			Environment.SetEnvironmentVariable("GIT_CONFIG_COUNT", "1");
-			Environment.SetEnvironmentVariable("GIT_CONFIG_KEY_0", colorKey);
-			Environment.SetEnvironmentVariable("GIT_CONFIG_VALUE_0", "always");
+		string output = GitRepository.ReadMarkedFiles(
+			directory.Root,
+			scope: default,
+			CancellationToken.None
+		);
 
-			string output = GitRepository.ReadMarkedFiles(
-				directory.Root,
-				scope: default,
-				CancellationToken.None
-			);
-
-			Assert.AreSequenceEqual(
-				["Conflict.txt"],
-				FormatChecks.CollectMarkedFiles(output, ["Conflict.txt"])
-			);
-		}
-		finally
-		{
-			Environment.SetEnvironmentVariable("GIT_CONFIG_COUNT", count);
-			Environment.SetEnvironmentVariable("GIT_CONFIG_KEY_0", key);
-			Environment.SetEnvironmentVariable("GIT_CONFIG_VALUE_0", value);
-		}
+		Assert.AreSequenceEqual(
+			["Conflict.txt"],
+			FormatChecks.CollectMarkedFiles(output, ["Conflict.txt"])
+		);
 	}
 
 	[TestMethod]

@@ -1168,7 +1168,7 @@ public sealed class SeparateJumpStatementTests
 
 		Assert.IsEmpty(
 			withGuards.Diagnostics,
-			"ZA0011 writes a blank line below the guard, which ends the stanza."
+			"ZA0012 writes a blank line below the guard, which ends the stanza."
 		);
 	}
 
@@ -1343,6 +1343,413 @@ public sealed class SeparateJumpStatementTests
 		Assert.IsEmpty(result.Diagnostics);
 	}
 
+	private static Dictionary<string, string> ReturnOptions(string gaps) =>
+		new() { ["stanza_return_gaps"] = gaps };
+
+	[TestMethod]
+	[DataRow("multiline", false, true)]
+	[DataRow("invalid", false, true)]
+	[DataRow("MULTILINE_OR_UNRELATED", true, true)]
+	[DataRow("unrelated", true, false)]
+	public async Task TheSettingChoosesTheShortStanzaAndTheCallsOnTheReturnedValue(
+		string gaps,
+		bool shortGap,
+		bool longGap
+	)
+	{
+		string source = Method("Do();\nreturn x;", "int M(int x)");
+		string fixedSource = shortGap ? Method("Do();\n\nreturn x;", "int M(int x)") : source;
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions(gaps)
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+
+		source = Method(
+			"result.Refresh();\nresult.Normalize();\nreturn result;",
+			"dynamic M(dynamic result)"
+		);
+
+		fixedSource = longGap
+			? Method(
+				"result.Refresh();\nresult.Normalize();\n\nreturn result;",
+				"dynamic M(dynamic result)"
+			)
+			: source;
+
+		result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions(gaps)
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("x.ToString();", "x")]
+	[DataRow("System.Console.WriteLine(x);", "x")]
+	[DataRow("var result = x;", "result")]
+	[DataRow("x = 1;", "x")]
+	[DataRow("int.TryParse(string.Empty, out var result);", "result")]
+	[DataRow("int.TryParse(string.Empty, out x);", "x")]
+	[DataRow("var (result, _) = (x, 1);", "result")]
+	[DataRow("a = 1;", "this.a")]
+	[DataRow("(this).a++;", "a")]
+	[DataRow("this!.a++;", "this.a")]
+	[DataRow("this.a = x;", "a")]
+	[DataRow("Do(); x++; Do();", "x")]
+	[DataRow("if (x > 0) Do();", "a > 0 ? x : b")]
+	[DataRow("x++;", "new System.Func<int>(() => x)()")]
+	[DataRow("x++;", "x.ToString().Length")]
+	public async Task AnyStatementOnTheLineCanSupplyOrUseAReturnedValue(string above, string value)
+	{
+		string source = Method($"{above}\nreturn {value};", "int M(int x)");
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions("multiline_or_unrelated")
+		);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task AnOutAssignmentSharesNoValueWithABooleanLiteral()
+	{
+		const string signature = "bool TryLoad(out string? error)";
+
+		string source = Method("error = null;\nreturn true;", signature);
+		string fixedSource = Method("error = null;\n\nreturn true;", signature);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions("multiline_or_unrelated")
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("multiline_or_unrelated")]
+	[DataRow("unrelated")]
+	public async Task AQualifiedStaticValueConnectsTheReturnToTheLineAbove(string gaps)
+	{
+		const string source = """
+			using System;
+
+			class C
+			{
+				static int Stamp;
+				static event Action Changed;
+
+				string SetDirectory(string text)
+				{
+					Console.WriteLine();
+
+					Environment.CurrentDirectory = text;
+					return Environment.CurrentDirectory;
+				}
+
+				int Next()
+				{
+					C.Stamp++;
+					return Stamp;
+				}
+
+				Action Register(Action handler)
+				{
+					Changed += handler;
+					return C.Changed;
+				}
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions(gaps)
+		);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("Do();", "1")]
+	[DataRow("Do();", "x")]
+	[DataRow("System.Math.Abs(a);", "System.Math.Abs(x)")]
+	[DataRow("System.Environment.ExitCode++;", "System.Environment.CurrentManagedThreadId")]
+	[DataRow("System.Environment.ExitCode++;", "System.Environment.ExitCode = 1")]
+	[DataRow("a.ToString();", "x.ToString().Length")]
+	[DataRow("x++;", "nameof(x).Length")]
+	[DataRow("x++;", "x = 1")]
+	[DataRow("x++;", "int.TryParse(string.Empty, out x) ? 1 : 2")]
+	[DataRow("var a = 1;", "this.a")]
+	[DataRow("var other = new C { a = 1 };", "a")]
+	[DataRow("new C().a++;", "a")]
+	[DataRow("System.Array.ForEach(new int[0], a => a++);", "a")]
+	[DataRow("a++;", "new System.Func<int, int>(a => a)(1)")]
+	public async Task AnUnrelatedLineIsSeparatedEvenWhenNamesCoincide(string above, string value)
+	{
+		string source = Method($"{above}\nreturn {value};", "int M(int x)");
+		string fixedSource = Method($"{above}\n\nreturn {value};", "int M(int x)");
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions("unrelated")
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("Check(order.Id);", "order.Total", true)]
+	[DataRow("Check(order.Id);", "order.IdCode", true)]
+	[DataRow("Check(order.Id);", "other.Id", true)]
+	[DataRow("Check(order);", "order.Total", false)]
+	[DataRow("Check(order.Total);", "order", false)]
+	[DataRow("Check(order.Total);", "order.Total", false)]
+	[DataRow("order.Refresh();", "order.Total", true)]
+	[DataRow("order.Normalize();", "order", false)]
+	[DataRow("order.Refresh(order.Total);", "order.Total", false)]
+	[DataRow("order.Read<int>();", "order.Total", true)]
+	[DataRow("Check(order.Get().Id);", "order.Id", true)]
+	[DataRow("Check(order.Get().Id);", "order.Get().Total", false)]
+	[DataRow("Check(order?.Item?.Id);", "order.Item.Total", true)]
+	[DataRow("Check((order!.Item)!.Id);", "order.Item", false)]
+	[DataRow("Check(order.Items[other.Id].Name);", "order.Items", false)]
+	[DataRow("Check(order.Items[other.Id].Name);", "order.Name", true)]
+	[DataRow("Check(order.Items[other.Id].Name);", "other.Id", false)]
+	[DataRow("Check(order.Items[other.Id].Name);", "other.Name", true)]
+	[DataRow("Check(order.Total); Check(order.Id);", "order.Total", false)]
+	[DataRow("Check(value: other);", "value", true)]
+	[DataRow("Check(value: order.Total);", "order.Total", false)]
+	[DataRow("order.Id = 1;", "order.Total", true)]
+	[DataRow("order.Id = 1;", "order.Id", false)]
+	[DataRow("Check(order.Item.Id);", "order.Other.Id = 1", true)]
+	[DataRow("Check(order.Item.Id);", "order.Item.Id += 1", false)]
+	[DataRow("Check(order.Item);", "order.Item.Id = 1", false)]
+	[DataRow("Check(nameof(order.Id));", "order.Id", true)]
+	[DataRow("Check(this);", "a", false)]
+	[DataRow("this.Do();", "this", false)]
+	[DataRow("this.Do();", "a", true)]
+	[DataRow("Do();", "this", true)]
+	[DataRow(
+		"Check(System.Environment.CurrentDirectory.Length);",
+		"System.Environment.CurrentDirectory",
+		false
+	)]
+	[DataRow(
+		"Check(System.Environment.CurrentDirectory.Length);",
+		"System.Environment.CurrentDirectory.Trim()",
+		true
+	)]
+	public async Task SingleLineReturnsShareAPathOnlyThroughAnEqualValueOrItsOwner(
+		string above,
+		string value,
+		bool split
+	)
+	{
+		const string signature = "dynamic M(dynamic order, dynamic other, dynamic value)";
+
+		string source = Method(
+			$"void Check(dynamic value) {{ }}\n\n{above}\nreturn {value};",
+			signature
+		);
+
+		string fixedSource = split
+			? Method($"void Check(dynamic value) {{ }}\n\n{above}\n\nreturn {value};", signature)
+			: source;
+
+		foreach (string gaps in new[] { "multiline_or_unrelated", "unrelated" })
+		{
+			AnalyzerRunResult result =
+				await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+					source,
+					Alone(),
+					ReturnOptions(gaps)
+				);
+
+			RoslynTestHarness.AssertFixedText(fixedSource, result);
+		}
+	}
+
+	[TestMethod]
+	[DataRow("this", "this.F = 1", false)]
+	[DataRow("this", "base.F = 1", false)]
+	[DataRow("this.F", "this.F = 1", false)]
+	[DataRow("this.F", "F = 1", true)]
+	[DataRow("other.F", "this.F = 1", true)]
+	[DataRow("this.F", "base.F", true)]
+	[DataRow("this.Read<int>()", "this.Read<string>()", false)]
+	[DataRow("other.Read<int>()", "other.Read<string>()", false)]
+	[DataRow("this.Read<int>()", "other.Read<string>()", true)]
+	[DataRow("this.Read<int>()", "this.Load<int>()", true)]
+	public async Task AnExplicitInstanceKeepsItsReceiverOnWritesAndItsMethodNameAcrossTypeArguments(
+		string argument,
+		string value,
+		bool split
+	)
+	{
+		string Wrap(string gap)
+		{
+			return $$"""
+				class Parent
+				{
+					protected int F;
+				}
+
+				class C : Parent
+				{
+					new int F;
+
+					int Read<T>() => 1;
+					int Load<T>() => 2;
+					void Check(object x) { }
+
+					object M(C other)
+					{
+						Check({{argument}});{{gap}}
+						return {{value}};
+					}
+				}
+				""".ReplaceLineEndings("\n");
+		}
+
+		string source = Wrap(string.Empty);
+		string fixedSource = split ? Wrap("\n") : source;
+
+		foreach (string gaps in new[] { "multiline_or_unrelated", "unrelated" })
+		{
+			AnalyzerRunResult result =
+				await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+					source,
+					Alone(),
+					ReturnOptions(gaps)
+				);
+
+			RoslynTestHarness.AssertFixedText(fixedSource, result);
+		}
+	}
+
+	[TestMethod]
+	[DataRow("result.Refresh();\nresult.Normalize();", "(result!)", false)]
+	[DataRow("result.Refresh();\nother.Normalize();", "result", true)]
+	[DataRow("result.Refresh();\nother.Log(result);", "result", true)]
+	[DataRow("result.Refresh();\nresult.Get().Normalize();", "result", true)]
+	[DataRow("result.Refresh();\nresult?.Normalize();", "result", true)]
+	[DataRow("result.Refresh();\nresult.Inner.Normalize();", "result", true)]
+	[DataRow("result.Refresh();\nresult.Normalize();", "result.Value", true)]
+	[DataRow("result.Refresh();\nresult.Normalize();", "result.Get()", true)]
+	[DataRow("result.Refresh(\n\t1);", "result", true)]
+	[DataRow("result.Refresh();\nresult.Normalize();\n", "result", false)]
+	public async Task OnlyDirectCallsOnTheReturnedNameCanKeepALongerStanzaTight(
+		string above,
+		string value,
+		bool split
+	)
+	{
+		const string signature = "dynamic M(dynamic result, dynamic other)";
+
+		string source = Method($"{above}\nreturn {value};", signature);
+		string fixedSource = split ? Method($"{above}\n\nreturn {value};", signature) : source;
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions("unrelated")
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("await await result.Normalize();", false)]
+	[DataRow("(await result.Get()).Normalize();", true)]
+	public async Task OnlyAwaitsAroundTheCallKeepTheReturnedReceiverTight(string call, bool split)
+	{
+		const string signature = "async System.Threading.Tasks.Task<dynamic> M(dynamic result)";
+		string source = Method($"result.Refresh();\n{call}\nreturn result;", signature);
+
+		string fixedSource = split
+			? Method($"result.Refresh();\n{call}\n\nreturn result;", signature)
+			: source;
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions("unrelated")
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("Do();\nreturn;")]
+	[DataRow("Do();\nthrow new System.Exception();")]
+	[DataRow("Do();\nlabel: return;")]
+	[DataRow("while (true) { Do(); break; }")]
+	[DataRow("while (true) { Do(); continue; }")]
+	public async Task TheReturnSettingLeavesOtherJumpsAlone(string body)
+	{
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			Method(body),
+			Alone(),
+			ReturnOptions("unrelated")
+		);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("System.Console.WriteLine(); return 1;", "System.Console.WriteLine();\n\nreturn 1;")]
+	[DataRow(
+		"System.Console.WriteLine();\n// Done.\nreturn 1;",
+		"System.Console.WriteLine();\n\n// Done.\nreturn 1;"
+	)]
+	[DataRow(
+		"System.Console.WriteLine();\n#pragma warning disable ZA0013\nreturn 1;",
+		"System.Console.WriteLine();\n#pragma warning disable ZA0013\nreturn 1;"
+	)]
+	[DataRow("using System;\nreturn 1;", "using System;\nreturn 1;")]
+	public async Task ATopLevelReturnRespectsCommentsDirectivesAndImports(
+		string source,
+		string fixedSource
+	)
+	{
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(),
+			ReturnOptions("multiline_or_unrelated")
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task APragmaCanGiveTheTwoUnitGapBackToTheReturn()
+	{
+		string source =
+			"#pragma warning disable ZA0054\n" + Method("Do();\nreturn x;", "int M(int x)");
+
+		string fixedSource =
+			"#pragma warning disable ZA0054\n" + Method("Do();\n\nreturn x;", "int M(int x)");
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateJumpStatementAnalyzer>(
+			source,
+			Alone(DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether),
+			ReturnOptions("unrelated")
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
 	// ZA0013 alone: the rules that share its gaps are off unless a test names them.
 	private static Dictionary<string, ReportDiagnostic> Alone(params DiagnosticDescriptor[] alsoOn)
 	{
@@ -1374,6 +1781,7 @@ public sealed class SeparateJumpStatementTests
 					jumps: BlankLineJumps.FindJumps(siblings),
 					gapOwners: default,
 					standing: [],
+					returns: null,
 					cancellationToken: default
 				);
 			}
@@ -1400,6 +1808,7 @@ public sealed class SeparateJumpStatementTests
 			jumps,
 			gapOwners: default,
 			standing: [],
+			returns: null,
 			cancellationToken: default
 		);
 
@@ -1415,6 +1824,7 @@ public sealed class SeparateJumpStatementTests
 				End: siblings.Length
 			),
 
+			returns: null,
 			cancellationToken: default
 		);
 	}

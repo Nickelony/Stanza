@@ -1,0 +1,5 @@
+=== before ===
+fn ship(id: u32) {
+    let order = find(id);
+    if order.is_none() { return; }
+}

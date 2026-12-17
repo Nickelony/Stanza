@@ -28,5 +28,6 @@ internal int Bind(int value)
 - A comment that trails code on its line is left alone.
 - A comment gets one report, at its first element out of place,
   and the fix orders every run of the comment.
-- A `<member>` that [`stanza_markup_doc_reprint`](../options/stanza_markup_doc_reprint.md) rewrites is ordered only when the file [enables](../../Terms.md) this rule.
+- A `<member>` that [`stanza_markup_doc_reprint`](../options/stanza_markup_doc_reprint.md) rewrites is ordered when the file [enables](../../Terms.md) this rule,
+  and under `cleanup` unless the file sets it to `none` or `default`.
   The tool reads no signature, so its `<param>` elements keep their source order among themselves.

@@ -221,6 +221,7 @@ public sealed class CollapseEmptyBlocksTests
 		AnalyzerRunResult expandsSingleLineBlocks =
 			await RoslynTestHarness.ReportAsync<CollapseEmptyBlocksAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.CollapseEmptyBlocks),
 
 				analyzerConfigOptions: new Dictionary<string, string>
 				{

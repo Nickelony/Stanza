@@ -60,9 +60,9 @@ describe('the keep rules under a directive', () => {
 		for (const [form, body] of directives) {
 			it(rule + label + ' silenced by ' + form + ' writes the text it writes when off, and the directive stays', () => {
 				const source = lines('function f(id, items, a, b) {', ...body, '}');
-				const strong = readPresetRules('strong');
+				const stanza = readPresetRules('stanza');
 
-				assert.equal(settleUnderDefaults(source, { ...strong, [rule]: 'error' }, settings), fix(source, strong, settings));
+				assert.equal(settleUnderDefaults(source, { ...stanza, [rule]: 'error' }, settings), fix(source, stanza, settings));
 			});
 		}
 	}
@@ -89,43 +89,50 @@ describe('the keep rules under a directive', () => {
 			const source = lines('function f(a) {', apart, '', open[0], '', open[1], '', directive, close[0], '', close[1], 'done();', '}');
 			const expected = lines('function f(a) {', apart, '', open[0], open[1], '', directive, close[0], close[1], '', 'done();', '}');
 
-			assert.equal(settleUnderDefaults(source, { ...readPresetRules('strong'), [rule]: 'error' }, settings), expected);
+			assert.equal(settleUnderDefaults(source, { ...readPresetRules('stanza'), [rule]: 'error' }, settings), expected);
 		});
 	}
 
-	it('keep-statement-runs-together silenced beside gather-loose-statements keeps the blank line and the directive in every fix order', () => {
-		const rules = { 'keep-statement-runs-together': 'error', 'gather-loose-statements': 'error', 'separate-declaration-runs': 'error' } as const;
+	for (const id of ['stanza/keep-statement-runs-together', "'stanza/keep-statement-runs-together'", '"stanza/keep-statement-runs-together"']) {
+		for (const [directive, enable] of [
+			['  // eslint-disable-next-line ' + id, ''],
+			['  /* eslint-disable ' + id + ' */', ' /* eslint-enable ' + id + ' */'],
+		] as const) {
+			it(directive + ' keeps the blank line and the directive in every fix order', () => {
+				const rules = { 'keep-statement-runs-together': 'error', 'gather-loose-statements': 'error', 'separate-declaration-runs': 'error' } as const;
 
-		const source = lines(
-			'function f() {',
-			'  const a = 1;',
-			'',
-			'  const b = 2;',
-			'',
-			'  // eslint-disable-next-line stanza/keep-statement-runs-together',
-			'  const c = 3;',
-			'',
-			'  const d = 4;',
-			'',
-			'  const e = 5;',
-			'}',
-		);
+				const source = lines(
+					'function f() {',
+					'  const a = 1;',
+					'',
+					'  const b = 2;',
+					'',
+					directive,
+					'  const c = 3;' + enable,
+					'',
+					'  const d = 4;',
+					'',
+					'  const e = 5;',
+					'}',
+				);
 
-		const expected = lines(
-			'function f() {',
-			'  const a = 1;',
-			'  const b = 2;',
-			'',
-			'  // eslint-disable-next-line stanza/keep-statement-runs-together',
-			'  const c = 3;',
-			'  const d = 4;',
-			'  const e = 5;',
-			'}',
-		);
+				const expected = lines(
+					'function f() {',
+					'  const a = 1;',
+					'  const b = 2;',
+					'',
+					directive,
+					'  const c = 3;' + enable,
+					'  const d = 4;',
+					'  const e = 5;',
+					'}',
+				);
 
-		assert.equal(settleUnderDefaults(source, rules, {}), expected);
-		assert.equal(fixRule(source, rules, 'gather-loose-statements'), source);
-	});
+				assert.equal(settleUnderDefaults(source, rules, {}), expected);
+				assert.equal(fixRule(source, rules, 'gather-loose-statements'), source);
+			});
+		}
+	}
 
 	it('keep-statement-runs-together silenced over a region hands the gaps to gather-loose-statements, which joins the run and leaves the directives unused', () => {
 		const rules = { 'keep-statement-runs-together': 'error', 'gather-loose-statements': 'error', 'separate-declaration-runs': 'error' } as const;

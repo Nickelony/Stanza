@@ -32,6 +32,7 @@ def test_the_formatter_defaults_to_auto() -> None:
 
 @pytest.mark.parametrize(
     ("files", "expected"),
+
     [
         ({"pyproject.toml": "[tool.ruff]\nline-length = 100\n"}, "ruff"),
         ({"pyproject.toml": "[tool.ruff.lint]\nselect = ['E']\n"}, "ruff"),
@@ -40,7 +41,7 @@ def test_the_formatter_defaults_to_auto() -> None:
         ({"pyproject.toml": "[tool.black]\nline-length = 100\n"}, "black"),
         ({"pyproject.toml": "[tool.black]\n\n[tool.ruff]\n"}, "ruff"),
         ({"pyproject.toml": "[tool.black]\n", "ruff.toml": ""}, "ruff"),
-        ({"pyproject.toml": "[tool.stanza]\nlevel = 'strong'\n"}, None),
+        ({"pyproject.toml": "[tool.stanza]\nlevel = 'stanza'\n"}, None),
         ({"pyproject.toml": "[tool.ruff\n"}, None),
         ({}, None),
     ],
@@ -188,3 +189,12 @@ def test_the_formatter_key_and_the_flag_override_the_detection(
     assert run(["format", str(path)]) == 0
     assert run(["format", "--formatter", "auto", str(path)]) == 2
     assert "ruff is not installed" in capsys.readouterr().err
+
+
+def test_detection_skips_invalid_utf8_as_it_skips_malformed_toml(tmp_path: Path) -> None:
+    write_file(tmp_path, "pyproject.toml", "[tool.black]\n")
+    nested = tmp_path / "src"
+    nested.mkdir()
+    write_file(nested, "pyproject.toml", b"[tool.ruff]\n# \xff\n")
+
+    assert detect_formatter(nested) == "black"

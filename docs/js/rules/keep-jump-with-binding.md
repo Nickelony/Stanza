@@ -35,7 +35,7 @@ function total(order) {
 - A binding that only names the value a jump returns or throws is one step with the jump.
 - The binding stands alone: it opens its block, or a blank line stands above it.
 - A binding at the end of a longer stanza stays apart from the jump, so the rule never moves a blank line from one gap to another.
-  It agrees with [`separate-jump-statements`](separate-jump-statements.md), which sets a jump apart from a stanza of two or more lines.
+  It agrees with [`separate-jump-statements`](separate-jump-statements.md), which separates a jump from a longer stanza that ends in a binding.
 - The binding is read as [`keep-guard-with-binding`](keep-guard-with-binding.md) reads one, and both statements span a single line.
 - The jump is a `return` or a `throw` whose value reads a bound name. A bare `return;`, a `break` and a `continue` use no name.
   A shadowing parameter or local and a write-only target do not read the preceding binding.
@@ -56,3 +56,11 @@ function total(order) {
 ## Python counterpart
 
 [ZA3059 - keep-jump-with-binding](../../python/rules/ZA3059-keep-jump-with-binding.md).
+
+## Rust counterpart
+
+[`keep-jump-with-binding`](../../rust/rules/keep-jump-with-binding.md).
+
+## Lua counterpart
+
+[`keep-jump-with-binding`](../../lua/rules/keep-jump-with-binding.md).

@@ -16,19 +16,55 @@ internal static class BraceEdits
 	private const int MaxJoinedUnits = 30;
 
 	/// <summary>Adds the braces around a body on their own lines, leaving every existing token unchanged.</summary>
-	public static ImmutableArray<TextChange> CreateBraceInsertions(SourceText sourceText, TextSpan headerSpan, StatementSyntax body)
+	/// <remarks>
+	/// A body no deeper than its header moves in by one step, as CSharpier stacks nested loops at one indentation.
+	/// </remarks>
+	public static ImmutableArray<TextChange> CreateBraceInsertions(
+		SourceText sourceText,
+		TextSpan headerSpan,
+		StatementSyntax body,
+		int tabColumns = StanzaText.DefaultTabColumns,
+		int indentStepColumns = StanzaText.DefaultIndentStepColumns
+	)
+	{
+		if (FindInsertion(sourceText, headerSpan, body, tabColumns) is not { } insertion)
+			return [];
+
+		string lineEnding = StanzaText.ReadPreferredLineEnding(sourceText, sourceText.Lines.GetLineFromPosition(body.SpanStart).LineNumber);
+
+		if (!insertion.StandsDeeper)
+		{
+			string step = StanzaText.WithOneIndentStep(sourceText, position: headerSpan.Start, memberIndentation: string.Empty, indentStepColumns);
+			string nest = FlatNest.Write(sourceText, outermost: insertion, body, step, lineEnding, tabColumns);
+
+			return [new TextChange(TextSpan.FromBounds(insertion.OpenPosition, insertion.ClosePosition), nest)];
+		}
+
+		return
+		[
+			new TextChange(
+				TextSpan.FromBounds(insertion.OpenPosition, insertion.BodyPosition),
+				lineEnding + insertion.Indentation + "{" + lineEnding
+			),
+
+			new TextChange(new TextSpan(insertion.ClosePosition, 0), lineEnding + insertion.Indentation + "}"),
+		];
+	}
+
+	/// <summary>Finds where the braces of a body go, or <see langword="null"/> when it cannot take them.</summary>
+	public static BraceInsertion? FindInsertion(SourceText sourceText, TextSpan headerSpan, StatementSyntax body, int tabColumns)
 	{
 		TextLine bodyLine = sourceText.Lines.GetLineFromPosition(body.SpanStart);
 
 		if (!StanzaText.StartsItsLine(sourceText, body.SpanStart))
-			return [];
+			return null;
 
 		if (body.ContainsDirectives)
-			return [];
+			return null;
 
 		// Braces close an if at the end of the body, so an else that another view joins to it would be left without one.
 		if (BraceTargets.CanSwallowElse(body) && BraceTargets.IsFollowedByElseOfAnotherView(body))
-			return [];
+			return null;
 
 		// The closing brace opens a line of its own,
 		// so a body is not wrapped when a following statement shares its last line:
@@ -36,38 +72,44 @@ internal static class BraceEdits
 		SyntaxToken bodyEnd = body.GetLastToken();
 
 		if (HasATokenAfterItOnItsLine(sourceText, bodyEnd))
-			return [];
+			return null;
 
 		int headerLastLineIndex = sourceText.Lines.GetLineFromPosition(headerSpan.End).LineNumber;
+		int openPosition = sourceText.Lines[headerLastLineIndex].End;
 
 		// A comment above the body travels in with the unit it belongs to.
 		StanzaSyntax.LeadingUnit leadingUnit = StanzaSyntax.GetLeadingUnit(body);
 
-		int insertPosition =
+		int bodyPosition =
 			leadingUnit.StartLineIndex < bodyLine.LineNumber && leadingUnit.StartLineIndex > headerLastLineIndex
 				? sourceText.Lines[leadingUnit.StartLineIndex].Start
 				: bodyLine.Start;
 
-		// The opening brace takes the line breaks between the header and the insert position away,
+		// The opening brace takes the line breaks between the header and the body away,
 		// so the gap may hold only whitespace:
 		// a comment there that the leading unit does not carry would be deleted.
-		if (!StanzaText.IsWhitespaceOnly(sourceText, TextSpan.FromBounds(sourceText.Lines[headerLastLineIndex].End, insertPosition)))
-			return [];
+		if (!StanzaText.IsWhitespaceOnly(sourceText, TextSpan.FromBounds(openPosition, bodyPosition)))
+			return null;
 
-		string lineEnding = StanzaText.ReadPreferredLineEnding(sourceText, bodyLine.LineNumber);
-		string indentation = StanzaText.GetIndentation(sourceText, headerSpan.Start);
-		string openBraceText = indentation + "{" + lineEnding;
-		string closeBraceText = lineEnding + indentation + "}";
+		bool standsDeeper =
+			StanzaText.GetIndentationColumns(sourceText, body.SpanStart, tabColumns)
+			> StanzaText.GetIndentationColumns(sourceText, headerSpan.Start, tabColumns);
 
-		return
-		[
-			new TextChange(TextSpan.FromBounds(sourceText.Lines[headerLastLineIndex].End, insertPosition), lineEnding + openBraceText),
-			new TextChange(new TextSpan(StanzaBraces.GetClosingBracePosition(bodyEnd), 0), closeBraceText),
-		];
+		return new BraceInsertion(
+			indentation: StanzaText.GetIndentation(sourceText, headerSpan.Start),
+			openPosition,
+			bodyPosition,
+			closePosition: StanzaBraces.GetClosingBracePosition(bodyEnd),
+			standsDeeper
+		);
 	}
 
 	/// <summary>Finds the bodies of a chain that the braces rule would wrap, which needs a multi-line branch.</summary>
-	public static ImmutableArray<BraceTarget> FindBodiesToWrap(SourceText sourceText, ImmutableArray<BraceTarget> targets)
+	public static ImmutableArray<BraceTarget> FindBodiesToWrap(
+		SourceText sourceText,
+		ImmutableArray<BraceTarget> targets,
+		int tabColumns = StanzaText.DefaultTabColumns
+	)
 	{
 		if (!BraceTargets.HasMultiLineTarget(targets))
 			return [];
@@ -76,8 +118,14 @@ internal static class BraceEdits
 
 		foreach (BraceTarget target in targets)
 		{
-			if (target.Block is null && !IsStacked(target.Body) && !CreateBraceInsertions(sourceText, target.HeaderSpan, target.Body).IsEmpty)
+			if (
+				target.Block is null
+				&& !IsStacked(target.Body)
+				&& FindInsertion(sourceText, headerSpan: target.HeaderSpan, body: target.Body, tabColumns) is not null
+			)
+			{
 				bodies.Add(target);
+			}
 		}
 
 		return bodies.ToImmutable();
@@ -124,8 +172,13 @@ internal static class BraceEdits
 	{
 		SyntaxNode statement = context.Node;
 
-		if (StanzaEmptyBlocks.ReadCollapsedText(context, rule, options, sourceText, root: statement, nodes: statement.DescendantNodes()) is not { } text)
+		if (
+			StanzaEmptyBlocks.ReadCollapsedText(context, rule, options, sourceText, root: statement, nodes: statement.DescendantNodes())
+			is not { } text
+		)
+		{
 			return false;
+		}
 
 		// The statement is read again as the collapses leave it, and its chain judged as this rule would judge it then.
 		StatementSyntax reparsed = SyntaxFactory.ParseStatement(text, options: statement.SyntaxTree.Options);

@@ -115,7 +115,11 @@ internal static class StanzaSyntax
 		int startPosition = unit.SpanStart;
 
 		SyntaxTriviaList leadingTrivia = unit.GetLeadingTrivia();
+
 		bool hasDirective = HasDirective(leadingTrivia);
+		bool hasDocumentationComment = false;
+
+		bool? documents = null;
 
 		// The comment run directly above the unit travels with it;
 		// a comment more than one line above stops the run.
@@ -128,12 +132,17 @@ internal static class StanzaSyntax
 			if (!StanzaTrivia.IsComment(trivia))
 				continue;
 
+			bool isDocumentation = StanzaTrivia.IsDocumentationComment(trivia) && (documents ??= IsDocumentable(unit));
 			FileLinePositionSpan commentLineSpan = GetLineSpan(unit, trivia.Span);
-			int commentEndLineIndex = commentLineSpan.EndLinePosition.Line;
 
-			if (!StanzaTrivia.IsDocumentationComment(trivia) && startLineIndex - commentEndLineIndex > 1)
+			// A documentation comment takes its line break into its span, so its span ends at column 0 of the next line.
+			LinePosition end = commentLineSpan.EndLinePosition;
+			int commentEndLineIndex = end.Character == 0 ? end.Line - 1 : end.Line;
+
+			if (!isDocumentation && startLineIndex - commentEndLineIndex > 1)
 				break;
 
+			hasDocumentationComment |= isDocumentation;
 			startLineIndex = commentLineSpan.StartLinePosition.Line;
 
 			// For a documentation comment, the first `///` lies outside the trivia's own span,
@@ -142,7 +151,35 @@ internal static class StanzaSyntax
 			startPosition = trivia.FullSpan.Start;
 		}
 
-		return new LeadingUnit(startPosition, startLineIndex, hasDirective);
+		return new LeadingUnit(
+			StartPosition: startPosition,
+			StartLineIndex: startLineIndex,
+			HasDirective: hasDirective,
+			HasDocumentationComment: hasDocumentationComment
+		);
+	}
+
+	/// <summary>Whether C# documents the unit: a type, member, enum member, delegate or local function.</summary>
+	/// <remarks>
+	/// The compiler warns about a local function's comment, but ZA0905 keeps it with its function, so it counts.
+	/// </remarks>
+	public static bool IsDocumentable(SyntaxNodeOrToken unit)
+	{
+		SyntaxToken first = unit.IsToken ? unit.AsToken() : unit.AsNode()!.GetFirstToken();
+		SyntaxNode? start = unit.IsToken ? unit.Parent : unit.AsNode();
+
+		// A global statement stands for its statement, so a top-level local function reads alike as a node and as a token.
+		if (start is GlobalStatementSyntax globalStatement)
+			start = globalStatement.Statement;
+
+		// A token stands for the nodes it starts; a namespace or a top-level statement documents nothing.
+		for (SyntaxNode? node = start; node is not null && node.GetFirstToken() == first; node = node.Parent)
+		{
+			if (node is LocalFunctionStatementSyntax or (MemberDeclarationSyntax and not (BaseNamespaceDeclarationSyntax or GlobalStatementSyntax)))
+				return true;
+		}
+
+		return false;
 	}
 
 	private static ImmutableArray<SyntaxNode> ToNodes<TNode>(SyntaxList<TNode> nodes)
@@ -193,5 +230,9 @@ internal static class StanzaSyntax
 			: new FileLinePositionSpan(string.Empty, new LinePositionSpan(default, default));
 	}
 
-	public readonly record struct LeadingUnit(int StartPosition, int StartLineIndex, bool HasDirective);
+	/// <summary>
+	/// Where a unit starts with the comments that travel with it, and whether a directive or documentation comment is
+	/// among them.
+	/// </summary>
+	public readonly record struct LeadingUnit(int StartPosition, int StartLineIndex, bool HasDirective, bool HasDocumentationComment);
 }

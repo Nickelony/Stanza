@@ -84,6 +84,13 @@ createRuleTester().run('separate-multi-line-constructs', rule as never, {
 
 	invalid: [
 		{
+			code: lines('const a = 1;', '@dec', 'export class B {', '  m() {}', '}'),
+			output: lines('const a = 1;', '', '@dec', 'export class B {', '  m() {}', '}'),
+			errors: 1,
+			name: 'a decorated export starts at its decorator',
+		},
+
+		{
 			code: lines('const a = 1;', 'if (a) {', '  foo();', '}', 'bar();'),
 			output: lines('const a = 1;', '', 'if (a) {', '  foo();', '}', '', 'bar();'),
 			errors: 2,

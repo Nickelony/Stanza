@@ -1,0 +1,11 @@
+=== before ===
+local a = 1
+-- The sizes.
+local width = 2
+local height = 3
+=== after ===
+local a = 1
+
+-- The sizes.
+local width = 2
+local height = 3

@@ -11,6 +11,8 @@ function method(...body: string[]): string {
 
 tester.run('separate-base-call', baseCall as never, {
 	valid: [
+		{ code: method('super.a();'), options: [{ baseCallGaps: 'opening' }] },
+		{ code: method('super.a();', 'super.b();'), options: [{ baseCallGaps: 'closing' }] },
 		{ code: lines('class A extends B {', '  constructor(a) {', '    super(a);', '', '    this.a = a;', '    this.b = a;', '  }', '}') },
 
 		{
@@ -44,6 +46,28 @@ tester.run('separate-base-call', baseCall as never, {
 	],
 
 	invalid: [
+		{
+			code: method('super.a();', 'work();', 'super.b();'),
+			output: method('super.a();', '', 'work();', 'super.b();'),
+			options: [{ baseCallGaps: 'opening' }],
+			errors: 1,
+		},
+
+		{
+			code: method('super.a();', 'work();', 'super.b();'),
+			output: method('super.a();', 'work();', '', 'super.b();'),
+			options: [{ baseCallGaps: 'closing' }],
+			errors: 1,
+		},
+
+		...['both', 'opening', 'closing'].map((baseCallGaps) => ({
+			name: 'the calls below a guard share one gap with ' + baseCallGaps,
+			code: method('if (!this.ok) return;', 'super.a();', 'super.b();'),
+			output: method('if (!this.ok) return;', 'super.a();', '', 'super.b();'),
+			options: [{ baseCallGaps }],
+			errors: 1,
+		})),
+
 		{
 			code: lines('class A extends B {', '  constructor(a) {', '    super(a);', '    this.a = a;', '    this.init();', '  }', '}'),
 			output: lines('class A extends B {', '  constructor(a) {', '    super(a);', '', '    this.a = a;', '    this.init();', '  }', '}'),

@@ -1,0 +1,7 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: keep-doc-comment-with-item (DeleteLines { lines: 3..4 })
+line 5: separate-documented-fields-and-variants (InsertBlankLine { before: 2 })
+line 7: keep-member-runs-together (DeleteLines { lines: 6..7 })

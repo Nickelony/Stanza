@@ -23,8 +23,26 @@ public sealed class ColumnCountGuardTests
 	// CSharpier 1.3.0 lists these ranges, first and last code unit of each, in CharacterSizeCalculator.CalculateWidth.
 	private static readonly int[] s_wideRanges =
 	[
-		0x1100, 0x115F, 0x2329, 0x232A, 0x2E80, 0x303E, 0x3040, 0xA4CF, 0xAC00, 0xD7A3,
-		0xF900, 0xFAFF, 0xFE10, 0xFE19, 0xFE30, 0xFE6F, 0xFF00, 0xFF60, 0xFFE0, 0xFFE6,
+		0x1100,
+		0x115F,
+		0x2329,
+		0x232A,
+		0x2E80,
+		0x303E,
+		0x3040,
+		0xA4CF,
+		0xAC00,
+		0xD7A3,
+		0xF900,
+		0xFAFF,
+		0xFE10,
+		0xFE19,
+		0xFE30,
+		0xFE6F,
+		0xFF00,
+		0xFF60,
+		0xFFE0,
+		0xFFE6,
 	];
 
 	[TestMethod]
@@ -41,14 +59,21 @@ public sealed class ColumnCountGuardTests
 
 		using TempDirectory directory = new(editorConfig: false);
 
-		_ = directory.Write(".csharpierrc.json", "{ \"printWidth\": 100, \"useTabs\": true, \"indentSize\": 4, \"endOfLine\": \"lf\" }\n");
+		_ = directory.Write(
+			".csharpierrc.json",
+			"{ \"printWidth\": 100, \"useTabs\": true, \"indentSize\": 4, \"endOfLine\": \"lf\" }\n"
+		);
 
 		for (int index = 0; index < sources.Count; index++)
 			_ = directory.Write(index + ".cs", sources[index]);
 
 		(int exitCode, string error) = FormatterClaimGuardTests.RunCSharpier(directory.Root);
 
-		Assert.AreEqual(0, exitCode, $"'dotnet tool run csharpier' failed. Run 'dotnet tool restore' first. {error}");
+		Assert.AreEqual(
+			0,
+			exitCode,
+			$"'dotnet tool run csharpier' failed. Run 'dotnet tool restore' first. {error}"
+		);
 
 		List<string> disagreements = [];
 
@@ -58,10 +83,18 @@ public sealed class ColumnCountGuardTests
 			bool joinsPastWidth = IsOneLine(directory.Read((2 * index) + 1 + ".cs"));
 
 			if (!joinsAtWidth)
-				disagreements.Add($"{rows[index].Name}: CSharpier broke a line that is {PrintWidth} columns by our count.");
+			{
+				disagreements.Add(
+					$"{rows[index].Name}: CSharpier broke a line that is {PrintWidth} columns by our count."
+				);
+			}
 
 			if (joinsPastWidth)
-				disagreements.Add($"{rows[index].Name}: CSharpier kept a line that is {PrintWidth + 1} columns by our count.");
+			{
+				disagreements.Add(
+					$"{rows[index].Name}: CSharpier kept a line that is {PrintWidth + 1} columns by our count."
+				);
+			}
 		}
 
 		Assert.IsEmpty(disagreements, string.Join('\n', disagreements));
@@ -86,8 +119,23 @@ public sealed class ColumnCountGuardTests
 			_ = units.Add(unit);
 
 		// The characters that the terminal and the formatter could count differently: emoji, joiners, selectors, combining marks.
-		foreach (int unit in new[] { 0x2705, 0x231A, 0x2764, 0xFE0F, 0x200B, 0x200D, 0x0301, 0x3099, 0xFF61 })
+		foreach (
+			int unit in new[]
+			{
+				0x2705,
+				0x231A,
+				0x2764,
+				0xFE0F,
+				0x200B,
+				0x200D,
+				0x0301,
+				0x3099,
+				0xFF61,
+			}
+		)
+		{
 			_ = units.Add(unit);
+		}
 
 		List<(string, string, int)> rows = [];
 
@@ -95,7 +143,15 @@ public sealed class ColumnCountGuardTests
 			rows.Add((new string((char)unit, 3), $"U+{unit:X4}", 1));
 
 		foreach (int codePoint in new[] { 0x1F600, 0x20000, 0x1D400 })
-			rows.Add((string.Concat(Enumerable.Repeat(char.ConvertFromUtf32(codePoint), 3)), $"U+{codePoint:X}", 1));
+		{
+			rows.Add(
+				(
+					string.Concat(Enumerable.Repeat(char.ConvertFromUtf32(codePoint), 3)),
+					$"U+{codePoint:X}",
+					1
+				)
+			);
+		}
 
 		// A tab counts to its stop in the indentation, and one column anywhere else, such as in a string.
 		foreach (int depth in new[] { 1, 2, 3 })
@@ -128,8 +184,15 @@ public sealed class ColumnCountGuardTests
 		string padding = new('a', columns - fixedColumns);
 		int[] levels = [.. Enumerable.Range(0, depth - 1)];
 
-		string opening = string.Concat(levels.Select(level => $"{new string('\t', level + 1)}class D{level}\n{new string('\t', level + 1)}{{\n"));
-		string closing = string.Concat(Enumerable.Reverse(levels).Select(level => $"{new string('\t', level + 1)}}}\n"));
+		string opening = string.Concat(
+			levels.Select(level =>
+				$"{new string('\t', level + 1)}class D{level}\n{new string('\t', level + 1)}{{\n"
+			)
+		);
+
+		string closing = string.Concat(
+			Enumerable.Reverse(levels).Select(level => $"{new string('\t', level + 1)}}}\n")
+		);
 
 		return $"class C\n{{\n{opening}{line}{padding}{text}{Suffix}\n{closing}}}\n";
 	}

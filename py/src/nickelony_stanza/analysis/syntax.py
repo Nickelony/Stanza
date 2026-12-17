@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import sys
+
 from collections.abc import Iterator
 
 from nickelony_stanza.options import Options
@@ -75,8 +77,17 @@ def read_type_names(tree: ast.AST) -> frozenset[str]:
     return frozenset(names)
 
 
+def unwrap_await(node: ast.expr) -> ast.expr:
+    """Reads through every await around an expression."""
+    while isinstance(node, ast.Await):
+        node = node.value
+
+    return node
+
+
 def callee_path(node: ast.expr) -> str | None:
     """Writes the callee of a call as a dotted path, such as `logger.info` or `session.get().json`."""
+    node = unwrap_await(node)
     if isinstance(node, ast.Name):
         return node.id
 
@@ -95,8 +106,29 @@ def callee_path(node: ast.expr) -> str | None:
     return None
 
 
+def chain_root(node: ast.expr) -> tuple[str, list[str]] | None:
+    """Reads the name a chain of calls starts from and the names it calls, last first.
+
+    `item.open().write(data)` reads `item` and `write`, `open`. Awaits within the chain are transparent,
+    and a subscript or an attribute hop such as `item.child.first()` ends it.
+    """
+    called: list[str] = []
+
+    while True:
+        node = unwrap_await(node)
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            return None
+
+        called.append(node.func.attr)
+
+        node = node.func.value
+        if isinstance(node, ast.Name):
+            return node.id, called
+
+
 def callee_names(node: ast.expr) -> list[str]:
     """Lists the names along a callee path, from the root to the called attribute."""
+    node = unwrap_await(node)
     if isinstance(node, ast.Name):
         return [node.id]
 
@@ -155,7 +187,7 @@ def _lambda_bindings(node: ast.Lambda) -> set[str]:
     return names
 
 
-def read_value_names(node: ast.expr) -> set[str]:
+def read_value_names(node: ast.AST, *, include_bindings: bool = False, paths: bool = False) -> set[str]:
     """Reads outer value names, including free captures and defaults but excluding expression-local bindings."""
     names: set[str] = set()
     bound: dict[str, int] = {}
@@ -170,10 +202,42 @@ def read_value_names(node: ast.expr) -> set[str]:
 
             continue
 
+        if paths and isinstance(current, ast.Attribute):
+            # A dotted path supplies only its full name. A call or index still has its own operands to read.
+            parts: list[str] = []
+            owner: ast.expr = current
+
+            while isinstance(owner, ast.Attribute):
+                parts.append(owner.attr)
+                owner = owner.value
+
+            if not isinstance(owner, ast.Name):
+                pending.append((owner, set()))
+            elif not bound.get(owner.id, 0):
+                names.add(".".join([owner.id, *reversed(parts)]))
+
+            continue
+
         if isinstance(current, ast.Name):
-            if isinstance(current.ctx, ast.Load) and not bound.get(current.id, 0):
+            reads = isinstance(current.ctx, ast.Load)
+            binds = include_bindings and isinstance(current.ctx, ast.Store)
+
+            if (reads or binds) and not bound.get(current.id, 0):
                 names.add(current.id)
 
+            continue
+
+        if isinstance(current, ast.AnnAssign):
+            if current.value is not None:
+                pending.extend([(current.target, set()), (current.value, set())])
+            elif isinstance(current.target, ast.Attribute | ast.Subscript):
+                # An annotation alone evaluates the owner and any index but assigns no value.
+                pending.extend((child, set()) for child in ast.iter_child_nodes(current.target))
+
+            continue
+
+        if include_bindings and isinstance(current, ast.alias):
+            names.add(current.asname or current.name.split(".")[0])
             continue
 
         local: set[str] = set()
@@ -183,6 +247,15 @@ def read_value_names(node: ast.expr) -> set[str]:
             outer = [*current.args.defaults, *(value for value in current.args.kw_defaults if value is not None)]
 
             children: list[ast.AST] = [current.body]
+        elif sys.version_info >= (3, 12) and isinstance(current, ast.TypeAlias):
+            local = {
+                parameter.name
+                for parameter in current.type_params
+                if isinstance(parameter, ast.TypeVar | ast.ParamSpec | ast.TypeVarTuple)
+            }
+
+            outer = [current.name]
+            children = [*current.type_params, current.value]
         elif isinstance(current, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp):
             local = {name for generator in current.generators for name in target_names(generator.target)}
             outer = [current.generators[0].iter]
@@ -213,7 +286,6 @@ def executing_nodes(node: ast.AST) -> Iterator[ast.AST]:
 
     while pending:
         current = pending.pop()
-
         if isinstance(current, (*Definition, ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
             continue
 
@@ -245,21 +317,21 @@ def bound_names(node: ast.AST | None) -> set[str]:
     return {name for target in targets for name in target_names(target)}
 
 
-def is_assertion(node: ast.AST | None, options: Options) -> bool:
-    """Tells whether a statement is an `assert` or a call that matches `assertion-roots`, awaited or not."""
-    if isinstance(node, ast.Assert):
-        return True
-
+def _calls_root(node: ast.AST | None, roots: tuple[str, ...]) -> bool:
     if not isinstance(node, ast.Expr):
         return False
 
-    call = node.value.value if isinstance(node.value, ast.Await) else node.value
-
+    call = unwrap_await(node.value)
     if not isinstance(call, ast.Call):
         return False
 
     path = callee_path(call.func)
-    return path is not None and matches_any(options.assertion_roots, path, callee_names(call.func))
+    return path is not None and matches_any(roots, path, callee_names(call.func))
+
+
+def is_assertion(node: ast.AST | None, options: Options) -> bool:
+    """Tells whether a statement is an `assert` or a call that matches `assertion-roots`, awaited or not."""
+    return isinstance(node, ast.Assert) or _calls_root(node, options.assertion_roots)
 
 
 def is_guard(node: ast.AST | None, options: Options) -> bool:
@@ -267,20 +339,7 @@ def is_guard(node: ast.AST | None, options: Options) -> bool:
     if isinstance(node, ast.If):
         return not node.orelse and len(node.body) == 1 and is_jump(node.body[0])
 
-    if isinstance(node, ast.Assert):
-        return True
-
-    if not isinstance(node, ast.Expr):
-        return False
-
-    # A helper guards whether it is awaited or not.
-    call = node.value.value if isinstance(node.value, ast.Await) else node.value
-
-    if not isinstance(call, ast.Call):
-        return False
-
-    path = callee_path(call.func)
-    return path is not None and matches_any(options.guard_roots, path, callee_names(call.func))
+    return isinstance(node, ast.Assert) or _calls_root(node, options.guard_roots)
 
 
 def is_base_call(node: ast.AST | None) -> bool:
@@ -288,7 +347,7 @@ def is_base_call(node: ast.AST | None) -> bool:
     if not isinstance(node, ast.Expr):
         return False
 
-    value = node.value.value if isinstance(node.value, ast.Await) else node.value
+    value = unwrap_await(node.value)
     current = value.func if isinstance(value, ast.Call) else None
 
     while current is not None:

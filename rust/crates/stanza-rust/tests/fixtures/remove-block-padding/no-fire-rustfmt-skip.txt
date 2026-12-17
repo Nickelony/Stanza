@@ -1,0 +1,17 @@
+=== before ===
+#[rustfmt::skip]
+fn kept() {
+
+    work();
+
+}
+
+mod inner {
+    #![rustfmt::skip]
+
+    fn also_kept() {
+
+        work();
+
+    }
+}

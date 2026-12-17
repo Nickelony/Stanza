@@ -1,0 +1,5 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: keep-accumulator-with-loop (DeleteLines { lines: 1..2 })

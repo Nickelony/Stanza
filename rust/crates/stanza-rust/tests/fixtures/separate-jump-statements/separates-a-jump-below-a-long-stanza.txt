@@ -1,0 +1,34 @@
+=== before ===
+fn total(items: &[u32]) -> u32 {
+    let sum = items.iter().sum();
+    log(sum);
+    return sum;
+}
+
+fn first(items: &[u32]) -> u32 {
+    'outer: for item in items {
+        log(item);
+        save(item);
+        break 'outer;
+    }
+    let x = 1;
+    return x;
+}
+=== after ===
+fn total(items: &[u32]) -> u32 {
+    let sum = items.iter().sum();
+    log(sum);
+
+    return sum;
+}
+
+fn first(items: &[u32]) -> u32 {
+    'outer: for item in items {
+        log(item);
+        save(item);
+        break 'outer;
+    }
+    let x = 1;
+
+    return x;
+}

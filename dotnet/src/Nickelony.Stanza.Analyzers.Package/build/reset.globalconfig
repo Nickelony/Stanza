@@ -1,0 +1,4 @@
+is_global = true
+
+# stanza-format --reset adds this file to its reset pass alone, through the StanzaResetBlankLines property.
+dotnet_diagnostic.ZA0099.severity = suggestion

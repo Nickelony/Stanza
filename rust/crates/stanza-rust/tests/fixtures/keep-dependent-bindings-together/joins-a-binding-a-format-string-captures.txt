@@ -1,0 +1,13 @@
+=== before ===
+fn greet(user: &User) -> String {
+    let name = user.name();
+
+    let greeting = format!("Hello, {name}!");
+    greeting
+}
+=== after ===
+fn greet(user: &User) -> String {
+    let name = user.name();
+    let greeting = format!("Hello, {name}!");
+    greeting
+}

@@ -58,7 +58,7 @@ internal static class BlankLineJumps
 			&& !StanzaRuleState.IsOffAt(scope: container, options: container.Options, rule: jumpRule, position: sibling.SpanStart);
 	}
 
-	/// <summary>Reads the boundaries above the jumps whose stanza spans two or more lines.</summary>
+	/// <summary>Reads the boundaries where the jump asks for a blank line.</summary>
 	/// <remarks>
 	/// It reads the text as written, and a boundary another rule asks for ends a stanza as if its blank line stood.
 	/// </remarks>
@@ -67,10 +67,11 @@ internal static class BlankLineJumps
 		ImmutableArray<int> jumps,
 		GapOwners gapOwners,
 		ImmutableHashSet<int> standing,
+		BlankLineReturns? returns,
 		CancellationToken cancellationToken
 	)
 	{
-		var stanzas = new Stanzas(siblings, jumps, gapOwners, standing, gathered: [], cancellationToken);
+		var stanzas = new Stanzas(siblings, jumps, gapOwners, standing, gathered: [], returns, cancellationToken);
 		ImmutableArray<int>.Builder asked = ImmutableArray.CreateBuilder<int>();
 
 		foreach (int jump in jumps)
@@ -92,6 +93,7 @@ internal static class BlankLineJumps
 		GapOwners gapOwners,
 		ImmutableHashSet<int> standing,
 		BlankLineGrouping.GatheredStretch gathered,
+		BlankLineReturns? returns,
 		CancellationToken cancellationToken
 	)
 	{
@@ -103,7 +105,7 @@ internal static class BlankLineJumps
 		if (at < 0)
 			at = ~at;
 
-		var stanzas = new Stanzas(siblings, jumps, gapOwners, standing, gathered: gathered.Boundaries, cancellationToken);
+		var stanzas = new Stanzas(siblings, jumps, gapOwners, standing, gathered: gathered.Boundaries, returns, cancellationToken);
 		ImmutableHashSet<int>.Builder staying = ImmutableHashSet.CreateBuilder<int>();
 
 		for (; at < jumps.Length && jumps[at] < gathered.End; at++)
@@ -149,9 +151,9 @@ internal static class BlankLineJumps
 		};
 	}
 
-	/// <summary>Reads whether the stanza above a jump spans two or more lines.</summary>
+	/// <summary>Judges each jump by the preceding stanza.</summary>
 	/// <remarks>
-	/// A gathered gap counts as tight, so it puts the sibling below it on a line of its own.
+	/// The constructor takes the gaps and their owners together so every jump sees the same layout.
 	/// </remarks>
 	private sealed class Stanzas(
 		ImmutableArray<SyntaxNode> siblings,
@@ -159,6 +161,7 @@ internal static class BlankLineJumps
 		GapOwners gapOwners,
 		ImmutableHashSet<int> standing,
 		ImmutableHashSet<int> gathered,
+		BlankLineReturns? returns,
 		CancellationToken cancellationToken
 	)
 	{
@@ -168,16 +171,20 @@ internal static class BlankLineJumps
 		private readonly Dictionary<int, Reach> _reaches = [];
 
 		/// <summary>Whether the jump at the boundary asks for a blank line, whether or not one stands there.</summary>
-		public bool Asks(int boundary) => jumps.BinarySearch(boundary) >= 0 && SpansTwoLines(boundary);
-
-		/// <summary>Whether the siblings above the boundary that no gap sets apart span two or more lines.</summary>
-		private bool SpansTwoLines(int boundary)
+		public bool Asks(int boundary)
 		{
+			if (jumps.BinarySearch(boundary) < 0)
+				return false;
+
 			Reach reach = GetReach(boundary - 1);
 			int endLine = StanzaSyntax.GetLineSpan(siblings[boundary - 1]).EndLinePosition.Line;
 
 			// The siblings start in order, so the first of the stanza starts on the earliest line.
-			return endLine > StanzaSyntax.GetLineSpan(siblings[reach.First]).StartLinePosition.Line || reach.LastGathered > reach.First;
+			bool multiLine = endLine > StanzaSyntax.GetLineSpan(siblings[reach.First]).StartLinePosition.Line || reach.LastGathered > reach.First;
+
+			return returns is not null && siblings[boundary] is ReturnStatementSyntax { Expression: { IsMissing: false } value }
+				? returns.Asks(first: reach.First, boundary, value, multiLine)
+				: multiLine;
 		}
 
 		/// <summary>Gets the stanza that ends at the sibling.</summary>

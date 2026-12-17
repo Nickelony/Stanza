@@ -25,7 +25,6 @@ def _check(call: ast.Call, resolve: Resolve, options: Options) -> ArgumentNames 
         return None
 
     binding = resolve()
-
     if binding is None:
         return None
 
@@ -38,6 +37,7 @@ def _check(call: ast.Call, resolve: Resolve, options: Options) -> ArgumentNames 
             for index, (argument, name) in enumerate(zip(call.args, names, strict=True))
             if name is not None and _is_literal(argument, options)
         ),
+
         None,
     )
 
@@ -47,7 +47,7 @@ def _check(call: ast.Call, resolve: Resolve, options: Options) -> ArgumentNames 
 RULE = Rule(
     code="ZA3502",
     name="name-literal-arguments",
-    level="strong",
+    level="stanza",
     message="Name the literal arguments of this call.",
     description="Name the True, False and None arguments of a call that passes two or more arguments.",
     claim=None,

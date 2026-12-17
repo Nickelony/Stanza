@@ -29,7 +29,7 @@ PREFIXES = [
     "first = 1\n\nsecond = 2\n\nthird = 3\n",
 ]
 
-NATIVE = ("ZA3001", "ZA3003", "ZA3005", "ZA3006", "ZA3009", "ZA3013", "ZA3011", "ZA3012")
+NATIVE = ("ZA3001", "ZA3003", "ZA3005", "ZA3006", "ZA3009", "ZA3013", "ZA3012", "ZA3023", "ZA3024")
 
 
 def _body(prefix: str, pair: str, upper: str, inner: str) -> str:

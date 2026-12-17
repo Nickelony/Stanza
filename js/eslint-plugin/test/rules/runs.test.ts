@@ -166,6 +166,19 @@ tester.run('separate-assertion-runs', assertionRuns as never, {
 		},
 
 		{
+			code: lines('await await assert.foo();', 'await await await await assert.bar();', 'done();'),
+			output: lines('await await assert.foo();', 'await await await await assert.bar();', '', 'done();'),
+			errors: 1,
+		},
+
+		{
+			code: lines('(await item.a()).should();', '(await await item.b()).should();', 'done();'),
+			output: lines('(await item.a()).should();', '(await await item.b()).should();', '', 'done();'),
+			settings: { stanza: { assertionRoots: ['should'] } },
+			errors: 1,
+		},
+
+		{
 			code: lines('run();', 'check(a);', 'check.that(b);', 'done();'),
 			output: lines('run();', '', 'check(a);', 'check.that(b);', '', 'done();'),
 			settings: { stanza: { assertionRoots: ['check'] } },
@@ -192,6 +205,7 @@ tester.run('separate-await-runs', awaitRuns as never, {
 		{ code: lines('const c = create();', 'await c.connect();', 'log();') },
 		{ code: lines('const a = await load();', 'const b = await read(a);', 'log(b);') },
 		{ code: lines('a = await load();', 'b = await read(a);', 'log(b);') },
+		{ code: lines('(await item.a()).foo();', '(await item.b()).bar();', 'done();') },
 
 		{
 			code: lines('run();', 'await expect(a).resolves.toBe(1);', 'await expect(b).resolves.toBe(2);', 'done();'),
@@ -204,6 +218,12 @@ tester.run('separate-await-runs', awaitRuns as never, {
 			code: lines('const client = create();', 'await client.connect();', 'await client.send(request);', 'log("sent");'),
 			output: lines('const client = create();', '', 'await client.connect();', 'await client.send(request);', '', 'log("sent");'),
 			errors: 2,
+		},
+
+		{
+			code: lines('await await a();', 'await await b();', 'stop();'),
+			output: lines('await await a();', 'await await b();', '', 'stop();'),
+			errors: 1,
 		},
 
 		{

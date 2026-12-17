@@ -1,0 +1,14 @@
+=== before ===
+function run()
+
+
+
+  work()
+
+
+
+end
+=== after ===
+function run()
+  work()
+end

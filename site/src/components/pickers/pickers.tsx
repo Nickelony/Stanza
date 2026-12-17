@@ -6,6 +6,8 @@ import { formatterHints, formatterLabels, levelLabels, severityNoneHint } from '
 import { formatters, levels, type Level } from '../../state/levels.ts';
 import { setConfig } from '../../state/store.ts';
 import { counted } from '../../util/counted.ts';
+import { settingsId } from '../survey/settings-summary.tsx';
+import { SurveyEntry } from '../survey/survey-entry.tsx';
 
 import { Box, Hint } from './parts.ts';
 import { PickerGroup } from './picker-group.tsx';
@@ -36,7 +38,9 @@ export function Pickers() {
 	const other = elsewhere === null ? undefined : pages.find((page) => page.id === elsewhere.id);
 
 	return (
-		<Box>
+		<Box id={settingsId} aria-label="Settings">
+			<SurveyEntry />
+
 			{levelHints !== null && (
 				<PickerGroup
 					name="level"

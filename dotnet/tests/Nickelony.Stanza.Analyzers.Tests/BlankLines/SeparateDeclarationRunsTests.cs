@@ -43,7 +43,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -68,7 +71,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -135,7 +141,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics, name);
 		RoslynTestHarness.AssertFixedText(fixedSource, result, name);
@@ -175,7 +184,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -221,7 +233,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(2, result.Diagnostics);
 
@@ -302,7 +317,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(2, result.Diagnostics);
 
@@ -331,7 +349,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -387,7 +408,7 @@ public sealed class SeparateDeclarationRunsTests
 				source,
 
 				TestRuleSets.WithOneOff(
-					on: [],
+					on: [DiagnosticDescriptors.SeparateDeclarationRuns],
 					off: DiagnosticDescriptors.SeparateConditionalBlock
 				)
 			);
@@ -435,7 +456,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		// While the owner is on, it is the only rule that reports the boundary.
-		AnalyzerRunResult owned = await RoslynTestHarness.ReportAllAsync(source);
+		AnalyzerRunResult owned = await RoslynTestHarness.ReportAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, owned.Diagnostics);
 
@@ -446,6 +470,7 @@ public sealed class SeparateDeclarationRunsTests
 
 		var multiLineRuleOff = new Dictionary<string, ReportDiagnostic>
 		{
+			[DiagnosticDescriptors.SeparateDeclarationRuns.Id] = ReportDiagnostic.Warn,
 			[DiagnosticDescriptors.SeparateMultiLineConstructs.Id] = ReportDiagnostic.Suppress,
 		};
 
@@ -498,6 +523,7 @@ public sealed class SeparateDeclarationRunsTests
 			AnalyzerRunResult result =
 				await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
 					source,
+					TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
 					treeOptions: ownerSeverity
 				);
 
@@ -551,7 +577,10 @@ public sealed class SeparateDeclarationRunsTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 		Assert.AreEqual(DiagnosticDescriptors.SeparateDeclarationRuns.Id, result.Diagnostics[0].Id);
@@ -644,11 +673,15 @@ public sealed class SeparateDeclarationRunsTests
 		string multiLine = DiagnosticDescriptors.SeparateMultiLineConstructs.Id;
 
 		AnalyzerRunResult silenced =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		AnalyzerRunResult disabled =
 			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
 
 				treeOptions: new Dictionary<string, ReportDiagnostic>
 				{
@@ -708,11 +741,15 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult inactive =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		AnalyzerRunResult inForce =
 			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-				source.Replace("#if NEVER", "#if !NEVER", StringComparison.Ordinal)
+				source.Replace("#if NEVER", "#if !NEVER", StringComparison.Ordinal),
+				TestRuleSets.GroupingRules
 			);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, inForce);
@@ -749,15 +786,27 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult alone = await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.IsEmpty(alone.Diagnostics, "The marker ends the run, so the rule reports nothing.");
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 
-		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(expected: fixedSource, source);
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
+			expected: fixedSource,
+			source,
+
+			new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = TestRuleSets.GroupingRules,
+			}
+		);
 	}
 
 	[TestMethod]
@@ -789,15 +838,27 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult alone = await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.IsEmpty(alone.Diagnostics, "The marker ends the run, so the rule reports nothing.");
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 
-		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(expected: fixedSource, source);
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
+			expected: fixedSource,
+			source,
+
+			new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = TestRuleSets.GroupingRules,
+			}
+		);
 	}
 
 	// The first and the last directive of a gap decide, so a marker ends a run from either end of the gap.
@@ -831,10 +892,14 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult alone = await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.IsEmpty(alone.Diagnostics, "The marker ends the run, so the rule reports nothing.");
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -870,10 +935,14 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult alone = await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.IsEmpty(alone.Diagnostics, "The marker ends the run, so the rule reports nothing.");
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -914,12 +983,14 @@ public sealed class SeparateDeclarationRunsTests
 				new Dictionary<string, ReportDiagnostic>
 				{
 					[regionMarker] = ReportDiagnostic.Suppress,
+					[DiagnosticDescriptors.SeparateDeclarationRuns.Id] = ReportDiagnostic.Warn,
 				}
 			);
 
 		AnalyzerRunResult silenced =
 			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
-				$"#pragma warning disable {regionMarker}\n{source}"
+				$"#pragma warning disable {regionMarker}\n{source}",
+				TestRuleSets.GroupingRules
 			);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, disabled);
@@ -944,7 +1015,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult runs =
-			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		AnalyzerRunResult markers =
 			await RoslynTestHarness.ReportAsync<SeparateRegionMarkerAnalyzer>(
@@ -986,6 +1060,7 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateConditionalBlock
 		);
 
@@ -1036,6 +1111,7 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateConditionalBlock
 		);
 
@@ -1089,6 +1165,7 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateConditionalBlock
 		);
 
@@ -1134,6 +1211,7 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateConditionalBlock
 		);
 
@@ -1181,7 +1259,7 @@ public sealed class SeparateDeclarationRunsTests
 				source,
 
 				TestRuleSets.WithOneOff(
-					on: [],
+					on: [DiagnosticDescriptors.SeparateDeclarationRuns],
 					off: DiagnosticDescriptors.SeparateConditionalBlock
 				)
 			);
@@ -1234,6 +1312,7 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateConditionalBlock
 		);
 
@@ -1249,7 +1328,8 @@ public sealed class SeparateDeclarationRunsTests
 
 				AnalyzerRunResult keptWithout =
 					await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
-						symbols + keptSource
+						symbols + keptSource,
+						TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns)
 					);
 
 				Assert.HasCount(
@@ -1273,7 +1353,12 @@ public sealed class SeparateDeclarationRunsTests
 	}
 
 	[TestMethod]
-	public async Task ADeconstructionJoinsTheVarDeclarationsAroundIt()
+	[DataRow(null, false)]
+	[DataRow("merge", true)]
+	public async Task ADeconstructionBetweenTwoLoneVarDeclarationsFormsARunOnlyWhenMerged(
+		string? shape,
+		bool joins
+	)
 	{
 		const string source = """
 			class C
@@ -1281,10 +1366,9 @@ public sealed class SeparateDeclarationRunsTests
 				void M()
 				{
 					var first = 1;
-					var (second, third) = Read();
+					var (second, third) = (2, 3);
 					var fourth = 2;
-					DoThing();
-					DoThing();
+					System.Console.WriteLine(fourth);
 				}
 			}
 			""";
@@ -1295,24 +1379,34 @@ public sealed class SeparateDeclarationRunsTests
 				void M()
 				{
 					var first = 1;
-					var (second, third) = Read();
+					var (second, third) = (2, 3);
 					var fourth = 2;
 
-					DoThing();
-					DoThing();
+					System.Console.WriteLine(fourth);
 				}
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns
+		);
 
-		Assert.HasCount(1, result.Diagnostics);
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
+		Dictionary<string, string>? options = shape is null
+			? null
+			: new() { ["stanza_declaration_shapes"] = shape };
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			rules,
+			options
+		);
+
+		RoslynTestHarness.AssertFixedText(joins ? fixedSource : source, result);
 	}
 
 	[TestMethod]
-	public async Task APositionalDeconstructionJoinsTheTypedDeclarationsAroundIt()
+	public async Task APositionalDeconstructionJoinsTheTypedDeclarationsAroundItWhenShapesMerge()
 	{
 		const string source = """
 			class C
@@ -1348,14 +1442,18 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules,
+				new Dictionary<string, string> { ["stanza_declaration_shapes"] = "merge" }
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
 	[TestMethod]
-	public async Task APositionalDeconstructionOfVarJoinsTheVarDeclarationsAroundIt()
+	public async Task APositionalDeconstructionOfVarJoinsTheVarDeclarationsAroundItWhenShapesMerge()
 	{
 		const string source = """
 			class C
@@ -1387,7 +1485,11 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules,
+				new Dictionary<string, string> { ["stanza_declaration_shapes"] = "merge" }
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -1426,7 +1528,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -1504,7 +1609,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -1531,7 +1639,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 	}
@@ -1555,7 +1666,10 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -1604,7 +1718,8 @@ public sealed class SeparateDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult on = await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, on.Diagnostics);
@@ -1624,10 +1739,11 @@ public sealed class SeparateDeclarationRunsTests
 	}
 
 	[TestMethod]
+	[DataRow(null, true)]
 	[DataRow("split", true)]
 	[DataRow("merge", false)]
-	[DataRow("invalid", false)]
-	public async Task DeconstructionRunsSeparateByShapeOnlyWhenAsked(string shape, bool separates)
+	[DataRow("invalid", true)]
+	public async Task DeconstructionRunsSeparateByShapeUnlessMerged(string? shape, bool separates)
 	{
 		const string source = """
 			class C
@@ -1637,7 +1753,6 @@ public sealed class SeparateDeclarationRunsTests
 					var (a, b) = (1, 2);
 					var (c, d) = (3, 4);
 					var value = 5;
-					var other = 6;
 				}
 			}
 			""";
@@ -1651,7 +1766,6 @@ public sealed class SeparateDeclarationRunsTests
 					var (c, d) = (3, 4);
 
 					var value = 5;
-					var other = 6;
 				}
 			}
 			""";
@@ -1661,7 +1775,9 @@ public sealed class SeparateDeclarationRunsTests
 			DiagnosticDescriptors.KeepRunOfStatementsTogether
 		);
 
-		var options = new Dictionary<string, string> { ["stanza_declaration_shapes"] = shape };
+		Dictionary<string, string>? options = shape is null
+			? null
+			: new() { ["stanza_declaration_shapes"] = shape };
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
 			source,
@@ -1670,6 +1786,19 @@ public sealed class SeparateDeclarationRunsTests
 		);
 
 		RoslynTestHarness.AssertFixedText(separates ? fixedSource : source, result);
+
+		AnalyzerRunResult kept = await RoslynTestHarness.RunIterativelyAsync(
+			source: fixedSource,
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+				DiagnosticDescriptors.KeepRunOfStatementsTogether
+			),
+
+			options
+		);
+
+		RoslynTestHarness.AssertFixedText(separates ? fixedSource : source, kept);
 	}
 
 	[TestMethod]
@@ -1677,7 +1806,10 @@ public sealed class SeparateDeclarationRunsTests
 	[DataRow("split", true)]
 	[DataRow("merge", false)]
 	[DataRow("invalid", true)]
-	public async Task VarAndExplicitlyTypedRunsSplitUnlessTheOptionMergesThem(string? typing, bool splits)
+	public async Task VarAndExplicitlyTypedRunsSplitUnlessTheOptionMergesThem(
+		string? typing,
+		bool splits
+	)
 	{
 		const string source = """
 			class C
@@ -1745,11 +1877,12 @@ public sealed class SeparateDeclarationRunsTests
 			? null
 			: new() { ["stanza_declaration_typing"] = typing };
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-			source,
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
-			options
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
+				options
+			);
 
 		Assert.HasCount(splits ? 3 : 2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(splits ? splitSource : mergedSource, result);
@@ -1794,24 +1927,34 @@ public sealed class SeparateDeclarationRunsTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
-			source,
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
-			new Dictionary<string, string> { ["stanza_declaration_typing"] = "merge" }
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
+				new Dictionary<string, string> { ["stanza_declaration_typing"] = "merge" }
+			);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
 	[TestMethod]
-	public async Task MergedTypingJoinsATypedDeconstructionToARunOfVarDeclarations()
+	[DataRow(false, false, true)]
+	[DataRow(true, false, true)]
+	[DataRow(false, true, true)]
+	[DataRow(true, true, false)]
+	public async Task ATypedDeconstructionJoinsAVarRunOnlyWhenTypingAndShapesMerge(
+		bool mergeTyping,
+		bool mergeShapes,
+		bool separates
+	)
 	{
 		const string source = """
 			class C
 			{
 				void M()
 				{
+					var start = 0;
 					var first = 1;
 					(int second, int third) = (2, 3);
 					var fourth = 4;
@@ -1819,21 +1962,46 @@ public sealed class SeparateDeclarationRunsTests
 			}
 			""";
 
-		var options = new Dictionary<string, string> { ["stanza_declaration_typing"] = "merge" };
+		const string fixedSource = """
+			class C
+			{
+				void M()
+				{
+					var start = 0;
+					var first = 1;
 
-		AnalyzerRunResult merged = await RoslynTestHarness.ReportAsync<SeparateDeclarationRunsAnalyzer>(
-			source,
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
-			options
-		);
+					(int second, int third) = (2, 3);
+					var fourth = 4;
+				}
+			}
+			""";
 
-		Assert.IsEmpty(merged.Diagnostics);
+		var options = new Dictionary<string, string>();
+
+		if (mergeTyping)
+			options["stanza_declaration_typing"] = "merge";
+
+		if (mergeShapes)
+			options["stanza_declaration_shapes"] = "merge";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<SeparateDeclarationRunsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateDeclarationRuns),
+				options
+			);
+
+		Assert.HasCount(separates ? 1 : 0, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(separates ? fixedSource : source, result);
 	}
 
 	[TestMethod]
 	[DataRow("split", false)]
 	[DataRow("merge", true)]
-	public async Task TheKeepRuleJoinsAVarAndATypedDeclarationOnlyWhereTypingIsMerged(string typing, bool joins)
+	public async Task TheKeepRuleJoinsAVarAndATypedDeclarationOnlyWhereTypingIsMerged(
+		string typing,
+		bool joins
+	)
 	{
 		const string source = """
 			class C

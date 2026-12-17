@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { Linter } from 'eslint';
+import ts from 'typescript';
 
-import { fix, fixWithPreset, lines, lintWithPreset, readPresetRules, reporters, type Entries } from '../helpers.ts';
+import { createConfig, crlf, fix, fixWithPreset, lines, lintWithPreset, readPresetRules, reporters, type Entries } from '../helpers.ts';
 
 describe('separate-multi-line-jsx-children', () => {
 	const tightLines = ['const view = (', '  <div>', '    <A />', '    <B>', '      x', '    </B>', '  </div>', ');'];
@@ -40,9 +41,9 @@ describe('separate-multi-line-jsx-children', () => {
 		}
 	});
 
-	it('is enabled at the strong level and not below it', () => {
-		assert.equal(fixWithPreset(tight, 'strong', file), apart);
-		assert.equal(fixWithPreset(tight, 'moderate', file), tight);
+	it('is enabled at the Stanza level and not below it', () => {
+		assert.equal(fixWithPreset(tight, 'stanza', file), apart);
+		assert.equal(fixWithPreset(tight, 'recommended', file), tight);
 	});
 });
 
@@ -77,7 +78,7 @@ describe('the JSX child rules', () => {
 		');',
 	);
 
-	const strong = lines(
+	const stanza = lines(
 		'const view = (',
 		'  <section>',
 		'    <A />',
@@ -123,22 +124,22 @@ describe('the JSX child rules', () => {
 		');',
 	);
 
-	it('write the strong level text: the single-line children tight, the comments and the multi-line children apart', () => {
-		assert.equal(fixWithPreset(sample, 'strong', file), strong);
-		assert.equal(fixWithPreset(strong, 'strong', file), strong);
-		assert.deepEqual(lintWithPreset(strong, 'strong', file), []);
+	it('write the Stanza level text: the single-line children tight, the comments and the multi-line children apart', () => {
+		assert.equal(fixWithPreset(sample, 'stanza', file), stanza);
+		assert.equal(fixWithPreset(stanza, 'stanza', file), stanza);
+		assert.deepEqual(lintWithPreset(stanza, 'stanza', file), []);
 	});
 
-	it('are enabled at the strong level and not below it', () => {
-		assert.equal(fixWithPreset(sample, 'moderate', file), sample);
-		assert.ok(commented in readPresetRules('strong') && keepSingle in readPresetRules('strong'));
-		assert.ok(!(commented in readPresetRules('moderate')) && !(keepSingle in readPresetRules('moderate')));
-		assert.ok(!(keepMulti in readPresetRules('strong')) && keepMulti in readPresetRules('strong', true));
+	it('are enabled at the Stanza level and not below it', () => {
+		assert.equal(fixWithPreset(sample, 'recommended', file), sample);
+		assert.ok(commented in readPresetRules('stanza') && keepSingle in readPresetRules('stanza'));
+		assert.ok(!(commented in readPresetRules('recommended')) && !(keepSingle in readPresetRules('recommended')));
+		assert.ok(!(keepMulti in readPresetRules('stanza')) && keepMulti in readPresetRules('stanza', true));
 	});
 
 	it('hand the multi-line gaps to the tight half while it is enabled, whether it comes with the preset or replaces the separating half', () => {
-		const over: Entries = { ...readPresetRules('strong'), [keepMulti]: 'error' };
-		const off: Entries = { ...readPresetRules('strong'), [separateMulti]: 'off', [keepMulti]: 'error' };
+		const over: Entries = { ...readPresetRules('stanza'), [keepMulti]: 'error' };
+		const off: Entries = { ...readPresetRules('stanza'), [separateMulti]: 'off', [keepMulti]: 'error' };
 
 		assert.equal(fix(sample, over, {}, file), tight);
 		assert.equal(fix(sample, off, {}, file), tight);
@@ -163,7 +164,7 @@ describe('the JSX child rules', () => {
 			const label = entries.map(([name]) => name).join(', ');
 			const forward = Object.fromEntries(entries);
 
-			for (const code of [sample, strong, tight]) {
+			for (const code of [sample, stanza, tight]) {
 				const fixed = fix(code, forward, {}, file);
 
 				assert.equal(fix(code, Object.fromEntries(entries.toReversed()), {}, file), fixed, label);
@@ -202,8 +203,46 @@ describe('the JSX child rules', () => {
 		);
 
 		for (const code of [text, space]) {
-			assert.equal(fixWithPreset(code, 'strong', file, true), code);
+			assert.equal(fixWithPreset(code, 'stanza', file, true), code);
 			assert.equal(fix(code, { [keepMulti]: 'error', [keepSingle]: 'error' }, {}, file), code);
 		}
 	});
+});
+
+function emitReact(code: string): string {
+	return ts.transpileModule(code, { fileName: 'view.tsx', compilerOptions: { jsx: ts.JsxEmit.React } }).outputText;
+}
+
+describe('JSX text and layout', () => {
+	for (const parser of ['Espree', 'typescript-eslint']) {
+		const config = createConfig({
+			'remove-jsx-element-padding': 'error',
+			'keep-single-line-jsx-children-together': 'error',
+			'collapse-extra-blank-lines': 'error',
+		});
+
+		if (parser === 'Espree') {
+			delete config[0]?.languageOptions?.parser;
+		}
+
+		function check(code: string, expected = code): void {
+			const result = new Linter().verifyAndFix(code, config, { filename: 'view.tsx' });
+
+			assert.deepEqual(result.messages, []);
+			assert.equal(emitReact(result.output), emitReact(code));
+			assert.equal(result.output, expected);
+		}
+
+		it(`keeps text and entities at either edge and between children with ${parser}`, () => {
+			for (const text of ['&nbsp;', '&#32;', '&#10;', '&#xA0;', 'text', '\u00a0', '\u2003', '\u2028', '\u2029', '\ufeff']) {
+				check(lines('const v = <div>', text, '', '<b/>', '', '<i/>', '</div>;'));
+				check(lines('const v = <>', '', '<b/>', text, '<i/>', text, '</>;'));
+			}
+		});
+
+		it(`removes only physical padding with ${parser}`, () => {
+			check(lines('const v = <>', ' \t', '<b/>', '', '</>;'), lines('const v = <>', '<b/>', '</>;'));
+			check(crlf(lines('const v = <div>', '', '<b/>', ' ', '</div>;')), crlf(lines('const v = <div>', '<b/>', '</div>;')));
+		});
+	}
 });

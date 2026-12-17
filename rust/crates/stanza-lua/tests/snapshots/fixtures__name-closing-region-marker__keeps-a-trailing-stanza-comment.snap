@@ -1,0 +1,6 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 11: name-closing-region-marker (ReplaceLine { line: 10, text: "--#endregion C -- stanza: ignore separate-region-markers" })
+line 15: name-closing-region-marker (ReplaceLine { line: 14, text: "--#endregion D" })

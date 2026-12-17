@@ -1,0 +1,25 @@
+=== before ===
+local function t(helpers, DB)
+  ngx.IS_CLI = false
+
+  local conf = copy(helpers.conf)
+
+  conf.ssl = true
+
+  local db = DB.new(conf)
+  assert.is_table(db)
+  assert.is_nil(db.err)
+end
+=== after ===
+local function t(helpers, DB)
+  ngx.IS_CLI = false
+
+  local conf = copy(helpers.conf)
+
+  conf.ssl = true
+
+  local db = DB.new(conf)
+
+  assert.is_table(db)
+  assert.is_nil(db.err)
+end

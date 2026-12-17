@@ -350,11 +350,14 @@ internal static partial class RoslynTestHarness
 		where TAnalyzer : DiagnosticAnalyzer, new()
 	{
 		var analyzer = new TAnalyzer();
-		AssertAnalyzerRuns(analyzer, diagnosticOptions: null);
+
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			analyzer.SupportedDiagnostics.Single()
+		);
 
 		using var workspace = new AdhocWorkspace();
 
-		Document document = CreateDocument(workspace, source, diagnosticOptions: null, fileName);
+		Document document = CreateDocument(workspace, source, diagnosticOptions: rules, fileName);
 
 		ImmutableArray<Diagnostic> diagnostics = await GetDiagnosticsAsync(
 				document,
@@ -363,7 +366,7 @@ internal static partial class RoslynTestHarness
 			)
 			.ConfigureAwait(false);
 
-		return Record([analyzer], diagnostics);
+		return Record([analyzer], diagnostics, rules);
 	}
 
 	public static Task<AnalyzerRunResult> RunUnsettledAsync(
@@ -486,7 +489,7 @@ internal static partial class RoslynTestHarness
 		}
 
 		// A run of all the analyzers has the default rules inside it, so only a single-rule run can miss them.
-		if (options.AssertFixedPoint && options.Analyzers.Length == 1 && !s_skipsDefaultRules.Value)
+		if (options.AssertFixedPoint && ChecksDefaultRules(options))
 		{
 			await AssertNoNewDefaultDiagnosticsAsync(
 					original: document,
@@ -513,16 +516,20 @@ internal static partial class RoslynTestHarness
 	)
 		where TAnalyzer : DiagnosticAnalyzer, new()
 	{
-		AssertAnalyzerRuns(new TAnalyzer(), diagnosticOptions: null);
+		var analyzer = new TAnalyzer();
+
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			analyzer.SupportedDiagnostics.Single()
+		);
 
 		using var workspace = new AdhocWorkspace();
 
-		Document document = CreateDocument(workspace, source);
+		Document document = CreateDocument(workspace, source, rules);
 
 		// Both runs read one tree through two providers, which a generated config cannot give.
 		ImmutableArray<Diagnostic> first = await GetDiagnosticsAsync(
 				document,
-				analyzers: [new TAnalyzer()],
+				analyzers: [analyzer],
 				cancellationToken: HarnessBudget.Token,
 				analyzerOptions: ReadFrom(firstOptions)
 			)
@@ -530,13 +537,13 @@ internal static partial class RoslynTestHarness
 
 		ImmutableArray<Diagnostic> second = await GetDiagnosticsAsync(
 				document,
-				analyzers: [new TAnalyzer()],
+				analyzers: [analyzer],
 				cancellationToken: HarnessBudget.Token,
 				analyzerOptions: ReadFrom(secondOptions)
 			)
 			.ConfigureAwait(false);
 
-		_ = Record([new TAnalyzer()], first.AddRange(second));
+		_ = Record([analyzer], first.AddRange(second), rules);
 
 		return (first, second);
 	}
@@ -803,10 +810,19 @@ internal static partial class RoslynTestHarness
 			.ConfigureAwait(false);
 
 		// A run of all the analyzers has the default rules inside it, so only a single-rule run can miss them.
-		if (options.AssertFixedPoint && options.Analyzers.Length == 1 && !s_skipsDefaultRules.Value)
+		if (options.AssertFixedPoint && ChecksDefaultRules(options))
 			await AssertNoNewDefaultDiagnosticsAsync(document, fixedDocument).ConfigureAwait(false);
 
 		return result;
+	}
+
+	// The reset removes the blank lines that the default rules put back after it, as stanza-format runs them,
+	// so a run of the reset alone leaves them reporting by design.
+	private static bool ChecksDefaultRules(RunOptions options)
+	{
+		return options.Analyzers.Length == 1
+			&& options.Analyzers[0].SupportedDiagnostics[0]
+				!= DiagnosticDescriptors.ResetBlankLines;
 	}
 
 	// A fix may not leave a default rule reporting more than the source did, whichever rule it is for.
@@ -1079,17 +1095,6 @@ internal static partial class RoslynTestHarness
 			.Replace("\t", "<", StringComparison.Ordinal);
 	}
 
-	private static readonly AsyncLocal<bool> s_skipsDefaultRules = new();
-
-	/// <summary>Skips re-running the default rules on fixed text until disposed.</summary>
-	public static IDisposable SkippingDefaultRules()
-	{
-		bool previous = s_skipsDefaultRules.Value;
-		s_skipsDefaultRules.Value = true;
-
-		return new DefaultRulesScope(previous);
-	}
-
 	/// <summary>Parses the runs of the current flow at the version until disposed.</summary>
 	public static IDisposable AtLanguageVersion(LanguageVersion languageVersion)
 	{
@@ -1163,11 +1168,6 @@ internal static partial class RoslynTestHarness
 	private sealed class MarkupLiteralDefaultScope(bool previous) : IDisposable
 	{
 		public void Dispose() => s_readsMarkupLiteralDefault.Value = previous;
-	}
-
-	private sealed class DefaultRulesScope(bool previous) : IDisposable
-	{
-		public void Dispose() => s_skipsDefaultRules.Value = previous;
 	}
 
 	/// <summary>Skips a fixture on a Roslyn with no C# 14, and fails it on the newest.</summary>

@@ -1,7 +1,8 @@
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
-	Fails when a test run skipped a test that does not state its skip as a design.
+	Fails on an unexpected skip or a required category without a passing test.
 
 .DESCRIPTION
 	Reads the .trx files of a `dotnet test --logger trx` run.
@@ -14,7 +15,13 @@
 	The directory the run wrote its .trx files to.
 
 .PARAMETER Soak
-	Set for a soak run, where the tests of the Soak category must have run and not skipped.
+	Requires a passing test and no skips in the Soak category.
+
+.PARAMETER RuleStates
+	Requires a passing test and no skips in the RuleStates category.
+
+.PARAMETER Packages
+	Requires a passing test and no skips in each of PackageLayout and PackageConsumer.
 
 .EXAMPLE
 	./.github/scripts/Assert-ExpectedSkips.ps1 -Results $env:RUNNER_TEMP/test-results
@@ -24,7 +31,11 @@ param(
 	[Parameter(Mandatory = $true)]
 	[string] $Results,
 
-	[switch] $Soak
+	[switch] $Soak,
+
+	[switch] $RuleStates,
+
+	[switch] $Packages
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,7 +55,21 @@ if ($files.Count -eq 0) {
 }
 
 $skipped = 0
-$soakRan = 0
+$required = @{}
+
+if ($Soak) {
+	$required['Soak'] = $false
+}
+
+if ($RuleStates) {
+	$required['RuleStates'] = $false
+}
+
+if ($Packages) {
+	$required['PackageLayout'] = $false
+	$required['PackageConsumer'] = $false
+}
+
 $unexpected = @()
 
 foreach ($file in $files) {
@@ -72,8 +97,10 @@ foreach ($file in $files) {
 		$outcome = $result.GetAttribute('outcome')
 
 		if ($outcome -eq 'Passed') {
-			if ($test.Categories -contains 'Soak') {
-				$soakRan++
+			foreach ($category in $test.Categories) {
+				if ($required.ContainsKey($category)) {
+					$required[$category] = $true
+				}
 			}
 
 			continue
@@ -89,9 +116,10 @@ foreach ($file in $files) {
 		$message = if ($node) { $node.InnerText } else { '' }
 		$byDesign = $message.Contains($marker) -or $message -match $operatingSystem
 
-		# A soak run exists to run these tests, so a skip of one defeats it.
-		if ($Soak -and $test.Categories -contains 'Soak') {
-			$byDesign = $false
+		foreach ($category in $test.Categories) {
+			if ($required.ContainsKey($category)) {
+				$byDesign = $false
+			}
 		}
 
 		if (-not $byDesign) {
@@ -100,12 +128,14 @@ foreach ($file in $files) {
 	}
 }
 
-Write-Host "Read $($files.Count) result file(s): $skipped test(s) skipped, $($unexpected.Count) not by design."
+Write-Host "Read $($files.Count) result file(s): $skipped test(s) skipped, $($unexpected.Count) unexpected."
 
 if ($unexpected.Count -gt 0) {
-	throw "These tests skipped without stating a design, so this run did not exercise them:`n  $($unexpected -join "`n  ")"
+	throw "Unexpected skips in this run:`n  $($unexpected -join "`n  ")"
 }
 
-if ($Soak -and $soakRan -eq 0) {
-	throw 'No test of the Soak category ran, so the soak exercised nothing.'
+foreach ($category in $required.Keys) {
+	if (-not $required[$category]) {
+		throw "No test of the $category category passed."
+	}
 }

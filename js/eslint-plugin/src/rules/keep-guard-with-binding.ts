@@ -20,6 +20,7 @@ export default createKeepRule({
 			!guardKinds.has(container.kind) ||
 			previous === undefined ||
 			previous.isShebang ||
+			previous.isHeader ||
 			next === undefined ||
 			container.gaps[gapIndex]?.hasComment !== false
 		) {

@@ -23,6 +23,26 @@ internal static partial class FormatChecks
 	private static partial Regex ContentEndings();
 
 	/// <summary>
+	/// A directory scan skips unsupported files silently, so keep only the other lines of a file batch.
+	/// </summary>
+	public static string ReadLayoutOutput(string output, ImmutableArray<string> command)
+	{
+		const string suffix = " - Is an unsupported file type.";
+
+		if (!output.Contains(suffix, StringComparison.Ordinal))
+			return output;
+
+		string prefix = command[1] == "format" ? "Warning " : string.Empty;
+
+		HashSet<string> skipped = new(
+			command.Where(static path => path.StartsWith("./", StringComparison.Ordinal)).Select(path => prefix + path + suffix),
+			StringComparer.Ordinal
+		);
+
+		return string.Join('\n', output.Split('\n').Where(line => !skipped.Contains(line.TrimEnd('\r'))));
+	}
+
+	/// <summary>
 	/// An indented line explains the entry above it, and any other line is kept, so no CSharpier failure can pass.
 	/// </summary>
 	public static CSharpierReport ReadCSharpierReport(string output)

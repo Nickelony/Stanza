@@ -1,0 +1,56 @@
+=== before ===
+#[r#rustfmt::skip]
+fn f0() {
+
+    work();
+
+}
+
+#[rustfmt_skip]
+fn f1() {
+
+    work();
+
+}
+
+#[cfg_attr(x, r#rustfmt::skip)]
+fn f2() {
+
+    work();
+
+}
+
+#[cfg_attr(x, cfg_attr(y, rustfmt::skip))]
+fn f3() {
+
+    work();
+
+}
+
+#[cfg_attr(feature = "(", rustfmt::skip)]
+fn f4() {
+
+    work();
+
+}
+
+#[cfg_attr(feature = "]", rustfmt::skip)]
+fn f5() {
+
+    work();
+
+}
+
+#[cfg_attr(x, rustfmt::skip,)]
+fn f6() {
+
+    work();
+
+}
+
+#[cfg_attr(x, /* , */ rustfmt::skip)]
+fn f7() {
+
+    work();
+
+}

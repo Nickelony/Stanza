@@ -1,0 +1,8 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 11: name-closing-region-marker (ReplaceLine { line: 10, text: "// #endregion C // stanza: ignore separate-region-markers" })
+line 15: name-closing-region-marker (ReplaceLine { line: 14, text: "// #endregion D" })
+line 19: name-closing-region-marker (ReplaceLine { line: 18, text: "// #endregion E // stanza: ignore-file" })
+line 23: name-closing-region-marker (ReplaceLine { line: 22, text: "// #endregion F // stanza: ignor name-closing-region-marker" })

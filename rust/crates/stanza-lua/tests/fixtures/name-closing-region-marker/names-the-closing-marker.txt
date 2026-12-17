@@ -1,0 +1,14 @@
+=== before ===
+--#region Helpers
+local function a() end
+--#endregion
+-- #region Data
+local b = 1
+-- #endregion Old
+=== after ===
+--#region Helpers
+local function a() end
+--#endregion Helpers
+-- #region Data
+local b = 1
+-- #endregion Data

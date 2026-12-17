@@ -10,7 +10,7 @@ using Nickelony.Stanza.Shared;
 using Nickelony.Stanza.Tests.Shared;
 
 using static Nickelony.Stanza.Markup.Tests.MarkupFixtures;
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
+using static Nickelony.Stanza.Markup.Tests.MarkupFormatFixtures;
 
 namespace Nickelony.Stanza.Markup.Tests;
 

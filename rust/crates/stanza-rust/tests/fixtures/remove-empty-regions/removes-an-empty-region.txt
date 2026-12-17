@@ -1,0 +1,26 @@
+=== before ===
+fn total() -> u32 {
+    let sum = 0;
+
+    // #region Empty
+
+    // #endregion
+
+    sum
+}
+
+impl Total {
+    // #region Nothing
+    // #endregion
+    fn get(&self) -> u32 { self.0 }
+}
+=== after ===
+fn total() -> u32 {
+    let sum = 0;
+
+    sum
+}
+
+impl Total {
+    fn get(&self) -> u32 { self.0 }
+}

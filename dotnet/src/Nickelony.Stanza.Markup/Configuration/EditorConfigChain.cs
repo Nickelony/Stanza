@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Nickelony.Stanza.Markup.Paths;
 using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Markup.Configuration;
 
-internal sealed class EditorConfigChain(IReadOnlyList<EditorConfigSection> sections)
+/// <summary>The sections that may reach a file, nearest last, evaluated into the values that apply to it.</summary>
+/// <param name="sections">The sections of the chain, the outermost file's first.</param>
+/// <param name="reportTimeout">Told of a section the first time its header runs out of time.</param>
+internal sealed class EditorConfigChain(IReadOnlyList<EditorConfigSection> sections, Action<EditorConfigSection>? reportTimeout = null)
 {
 	private const string UnsetValue = "unset";
 
@@ -27,8 +29,20 @@ internal sealed class EditorConfigChain(IReadOnlyList<EditorConfigSection> secti
 			}
 
 			// A glob is read against the directory of the .editorconfig that holds the section, and a path that leaves it never matches.
-			if (RelativePathScope.LeavesDirectory(relativePath) || !GlobMatcher.IsMatch(section.Glob, relativePath))
+			if (RelativePathScope.LeavesDirectory(relativePath))
 				continue;
+
+			// A header that once ran out of time in a file reaches no path from then on, and that file reports it once.
+			if (section.Timeout.HasTimedOut)
+				continue;
+
+			if (!SectionGlob.IsMatch(section.Glob, relativePath, out bool timedOut))
+			{
+				if (timedOut && section.Timeout.MarkTimedOut())
+					reportTimeout?.Invoke(section);
+
+				continue;
+			}
 
 			foreach (KeyValuePair<string, string> pair in section.Values)
 			{

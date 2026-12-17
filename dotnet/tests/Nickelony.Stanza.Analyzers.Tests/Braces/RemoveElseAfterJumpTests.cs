@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -14,8 +15,88 @@ namespace Nickelony.Stanza.Analyzers.Tests.Braces;
 [TestClass]
 public sealed class RemoveElseAfterJumpTests
 {
+	[TestMethod]
+	public async Task AJumpBackToAnElseStillAllowsAnUncapturedLocalToMove()
+	{
+		const string source = """
+			class C
+			{
+				int Run(int i)
+				{
+					int sum = 0;
+				retry:
+					i++;
+					if (i == 3) return sum;
+					else
+					{
+						int value = i;
+						sum += value;
+					}
+					goto retry;
+				}
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				int Run(int i)
+				{
+					int sum = 0;
+				retry:
+					i++;
+					if (i == 3) return sum;
+					int value = i;
+					sum += value;
+					goto retry;
+				}
+			}
+			""";
+
+		RoslynTestHarness.AssertFixedText(
+			fixedSource,
+			await RoslynTestHarness.RunAsync<RemoveElseAfterJumpAnalyzer>(source, RuleWithoutBraces)
+		);
+	}
+
+	[TestMethod]
+	public async Task AJumpBackToAnElseKeepsEachCapturedLocalSeparate()
+	{
+		const string source = """
+			class C
+			{
+				int Run()
+				{
+					int i = 0;
+					Func<int> first = null;
+				retry:
+					i++;
+					if (i == 3) return first();
+					else
+					{
+						int value = i;
+						first ??= () => value;
+					}
+					goto retry;
+				}
+			}
+			""";
+
+		Assert.IsEmpty(
+			(
+				await RoslynTestHarness.RunAsync<RemoveElseAfterJumpAnalyzer>(
+					source,
+					RuleWithoutBraces
+				)
+			).Diagnostics
+		);
+	}
+
 	private static IReadOnlyDictionary<string, ReportDiagnostic> Rule { get; } =
-		TestRuleSets.Only(DiagnosticDescriptors.RemoveElseAfterJump);
+		TestRuleSets.Only(
+			DiagnosticDescriptors.RemoveElseAfterJump,
+			DiagnosticDescriptors.SeparateMultiLineConstructs
+		);
 
 	// The rule waits while the brace rule has braces to add, so a fixture with an unbraced branch beside a multi-line one runs with that rule off.
 	// The multi-line rule is off too, so the fixture pins the move and none of the gaps the fix writes for that rule.
@@ -714,6 +795,68 @@ public sealed class RemoveElseAfterJumpTests
 	}
 
 	[TestMethod]
+	[DataRow(@"\u0066ield")]
+	[DataRow(@"@fi\U00000065ld")]
+	[DataRow(@"fi\u200Celd")]
+	[DataRow(@"field")]
+	[DataRow(@"$""{\u0066ield}"".Length")]
+	public async Task AnEscapedFieldKeepsItsBindingInBothConfigurations(string identifier)
+	{
+		string source = $$"""
+			class C
+			{
+				int field = 1;
+
+				int M(bool done)
+				{
+					if (done)
+						return 0;
+					else
+					{
+						int field = 2;
+					}
+
+					done = true;
+			#if EXTRA
+					return {{identifier}};
+			#else
+					return 3;
+			#endif
+				}
+			}
+			""";
+
+		AnalyzerRunResult result = await RunAsync(source);
+
+		foreach (bool extra in new[] { false, true })
+		{
+			Assert.AreEqual(
+				ReadReturnSymbol(source, extra),
+				ReadReturnSymbol(result.FixedText, extra)
+			);
+		}
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	private static SymbolKind? ReadReturnSymbol(string source, bool extra)
+	{
+		SemanticModel model = ConditionalSnippet.Compile(source, extra);
+
+		ReturnStatementSyntax last = model
+			.SyntaxTree.GetRoot()
+			.DescendantNodes()
+			.OfType<ReturnStatementSyntax>()
+			.Last();
+
+		IdentifierNameSyntax? name = last.DescendantNodes()
+			.OfType<IdentifierNameSyntax>()
+			.FirstOrDefault();
+
+		return name is null ? null : model.GetSymbolInfo(name).Symbol?.Kind;
+	}
+
+	[TestMethod]
 	public async Task ANameTheElseDeclaresStaysInItsBlockWhenDisabledTextUsesIt()
 	{
 		const string chain =
@@ -1092,8 +1235,6 @@ public sealed class RemoveElseAfterJumpTests
 			"DoThing();\n\nif (c0)\n{\n\treturn;\n}\n\nCall(1, 2);\n\nBuild(1);"
 		);
 
-		using IDisposable skipped = RoslynTestHarness.SkippingDefaultRules();
-
 		RoslynTestHarness.AssertFixedText(
 			fixedSource,
 			await RoslynTestHarness.RunAsync<RemoveElseAfterJumpAnalyzer>(source, Rule)
@@ -1333,15 +1474,8 @@ public sealed class RemoveElseAfterJumpTests
 		);
 	}
 
-	private static async Task<AnalyzerRunResult> RunAsync(string source)
-	{
-		using IDisposable skipped = RoslynTestHarness.SkippingDefaultRules();
-
-		return await RoslynTestHarness.RunAsync<RemoveElseAfterJumpAnalyzer>(
-			source,
-			RuleWithoutBraces
-		);
-	}
+	private static Task<AnalyzerRunResult> RunAsync(string source) =>
+		RoslynTestHarness.RunAsync<RemoveElseAfterJumpAnalyzer>(source, RuleWithoutBraces);
 
 	// The chain stands in a block of a section, since a goto case needs a switch and an if of the section's own list is not in a block.
 	private static string Jumping(string jump, bool moved)
@@ -1369,5 +1503,39 @@ public sealed class RemoveElseAfterJumpTests
 		);
 
 		return $"class C\n{{\n\tbool c0, c1, c2, c3;\n\tint x;\n\n\tvoid M(object other)\n\t{{\n{body}\n\t}}\n}}\n";
+	}
+
+	[TestMethod]
+	[DataRow("\u0085")]
+	[DataRow("\u2028")]
+	[DataRow("\u2029")]
+	[DataRow("\r")]
+	[DataRow("\n")]
+	[DataRow("\r\n")]
+	public async Task MovingAStringPreservesTheSpacesAfterEachLineBreak(string separator)
+	{
+		string source = $$"""
+			class C {
+			 string Run(bool a, bool b) {
+			  if (a) { return "no"; }
+			  else {
+			    return @"x{{separator}}    y";
+			  }
+			 }
+			}
+			""";
+
+		string fixedSource = $$"""
+			class C {
+			 string Run(bool a, bool b) {
+			  if (a) { return "no"; }
+			    return @"x{{separator}}    y";
+			 }
+			}
+			""";
+
+		AnalyzerRunResult result = await RunAsync(source);
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 }

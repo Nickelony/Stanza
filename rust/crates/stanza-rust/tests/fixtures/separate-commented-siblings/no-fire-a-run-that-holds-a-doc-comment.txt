@@ -1,0 +1,5 @@
+=== before ===
+const FIRST: u8 = 1;
+// A plain note.
+/// The size of the buffer.
+const SIZE: u8 = 2;

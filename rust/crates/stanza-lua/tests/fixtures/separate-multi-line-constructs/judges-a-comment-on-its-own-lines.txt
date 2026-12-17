@@ -1,0 +1,15 @@
+=== before ===
+local a = function()
+  return 1
+end
+--[[ c
+]]
+local b = 2
+=== after ===
+local a = function()
+  return 1
+end
+
+--[[ c
+]]
+local b = 2

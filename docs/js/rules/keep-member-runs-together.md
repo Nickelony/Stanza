@@ -59,3 +59,7 @@ The example runs with [`separate-member-groups`](separate-member-groups.md) enab
 ## C# counterpart
 
 [ZA0056 - Keep a run of members together](../../csharp/rules/ZA0056-Keep-a-run-of-members-together.md).
+
+## Rust counterpart
+
+[`keep-member-runs-together`](../../rust/rules/keep-member-runs-together.md).

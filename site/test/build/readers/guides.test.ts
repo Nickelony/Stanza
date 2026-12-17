@@ -16,6 +16,33 @@ const pagesIn = (directory: string): string[] =>
 		.filter((name) => name.endsWith('.md'))
 		.map((name) => name.replace(/\.md$/, ''));
 
+const layout = [
+	'Layout - Blank lines',
+	'Layout - Runs',
+	'Layout - Imports and headers',
+	'Layout - Keepers',
+	'Layout - List elements',
+	'Layout - Clauses and blocks',
+	'Layout - Directives',
+	'Layout - Attributes and decorators',
+	'Layout - Documentation comments and docstrings',
+];
+
+function failsOnPlugin(change: (data: Record<string, any>) => void, message: RegExp): void {
+	failsOnJavascript(
+		'metadata',
+
+		(text) => {
+			const data = JSON.parse(text);
+			change(data);
+
+			return JSON.stringify(data);
+		},
+
+		message,
+	);
+}
+
 describe('the catalog of JS Stanza', () => {
 	const jsRules = realJavascript.rules.filter((rule) => !isStylelintRule(rule));
 
@@ -42,31 +69,55 @@ describe('the catalog of JS Stanza', () => {
 		}
 	});
 
-	it('groups the rules by level, from the readme, and the core rules of Stylelint after them', () => {
-		expect(realJavascript.groups).toEqual(['Minimal', 'Moderate', 'Strong', 'Opt-in', 'CSS (Stylelint config)']);
-		expect(realJavascript.rules.find((rule) => rule.id === 'separate-await-runs')).toMatchObject({ level: 'strong', group: 'Strong', title: '' });
+	it('lists the families of the readme in order, followed by the core rules of Stylelint', () => {
+		expect(realJavascript.groups).toEqual([...layout, 'Layout - Markup rules', 'CSS (Stylelint config)']);
+
+		expect(realJavascript.rules.find((rule) => rule.id === 'separate-await-runs')).toMatchObject({
+			level: 'stanza',
+			group: 'Layout - Runs',
+			title: '',
+		});
+	});
+
+	it('follows the family order and the rows within each family when the readme moves them', () => {
+		const sources = readJavascript(repositoryRoot);
+
+		sources.readme.text = sources.readme.text.replace(/(#### Blank lines[^]*?)(#### Runs[^]*?)(?=#### )/, '$2$1');
+
+		const catalog = extractJavascript(sources);
+
+		expect(catalog.groups.slice(0, 2)).toEqual(['Layout - Runs', 'Layout - Blank lines']);
+		expect(catalog.rules.slice(0, 2).map((rule) => rule.id)).toEqual(['separate-declaration-runs', 'separate-invocation-runs']);
+	});
+
+	it('rejects repeated categories and families even when the heading has trailing spaces', () => {
+		failsOnJavascript('readme', (text) => text.replace('#### Runs', '#### Blank lines '), /expected one .*Layout - Blank lines/);
+		failsOnPython('readme', (text) => text.replace('### Style', '### Layout '), /repeated or empty category "Layout"/);
+	});
+
+	it('rejects missing headings, repeated families, duplicate rows and links to the wrong page', () => {
+		failsOnJavascript('readme', (text) => text.replace('### Layout', ''), /expected a category and family/);
+		failsOnJavascript('readme', (text) => text.replace('#### Runs', ''), /expected a category and family/);
+		failsOnJavascript('readme', (text) => text.replace('#### Runs', '#### Blank lines'), /expected one .*Layout - Blank lines/);
+
+		failsOnPython('readme', (text) => text.replace(/^\| \[`ZA3012`\].*$/m, '$&\n$&'), /ZA3012 appears twice/);
+		failsOnPython('readme', (text) => text.replace('ZA3012-separate-guard-clauses.md', 'other.md'), /link for ZA3012 points to other/);
 	});
 
 	it('reads the options of the rule pages and the settings the rules share, with the defaults of the code', () => {
 		const options = new Map(realJavascript.options.map((option) => [optionId(option), option]));
 
 		expect([...options.keys()]).toEqual([
-			'keep-single-line-elements-together.arrayElements',
-			'separate-multi-line-elements.arrayElements',
 			'assertionRoots',
-			'keep-single-line-elements-together.callArguments',
-			'separate-multi-line-elements.callArguments',
+			'separate-base-call.baseCallGaps',
 			'declarationShapes',
-			'keep-single-line-elements-together.enumMembers',
-			'separate-multi-line-elements.enumMembers',
 			'guardRoots',
 			'maxLooseRunSize',
-			'keep-single-line-elements-together.objectMembers',
-			'separate-multi-line-elements.objectMembers',
-			'keep-single-line-elements-together.parameters',
-			'separate-multi-line-elements.parameters',
 			'receiverComparison',
 			'receiverRoots',
+			'separate-region-markers.regionPadding',
+			'returnGaps',
+			'suppressionBlockPadding',
 			'testRoots',
 			'separate-import-groups.typeImports',
 		]);
@@ -79,6 +130,14 @@ describe('the catalog of JS Stanza', () => {
 			rules: ['separate-import-groups'],
 		});
 
+		expect(options.get('separate-region-markers.regionPadding')).toMatchObject({
+			kind: 'enum',
+			defaultValue: 'padded',
+			choices: ['padded', 'tight'],
+			global: false,
+			rules: ['separate-region-markers'],
+		});
+
 		expect(options.get('guardRoots')).toMatchObject({
 			kind: 'list',
 			defaultValue: 'assert, invariant',
@@ -86,15 +145,24 @@ describe('the catalog of JS Stanza', () => {
 
 			rules: [
 				'separate-guard-clauses',
-				'separate-base-call',
 				'separate-checked-stanzas',
+				'separate-base-call',
+				'separate-narrowing-assertion-stanzas',
 				'keep-guard-clauses-together',
 				'keep-guard-with-binding',
 				'keep-assertion-with-binding',
 			],
 		});
 
-		expect(options.get('declarationShapes')).toMatchObject({ kind: 'enum', defaultValue: 'merge', choices: ['merge', 'split'], global: true });
+		expect(options.get('returnGaps')).toMatchObject({
+			kind: 'enum',
+			defaultValue: 'multiline',
+			choices: ['multiline', 'multiline-or-unrelated', 'unrelated'],
+			global: true,
+			rules: ['separate-jump-statements'],
+		});
+
+		expect(options.get('declarationShapes')).toMatchObject({ kind: 'enum', defaultValue: 'split', choices: ['merge', 'split'], global: true });
 		expect(options.get('receiverRoots')).toMatchObject({ kind: 'list', defaultValue: null, global: true });
 		expect(options.get('assertionRoots')).toMatchObject({ kind: 'list', defaultValue: 'assert, expect, expectTypeOf, t', global: true });
 		expect(options.get('testRoots')?.defaultValue).toMatch(/^describe, it, test, /);
@@ -118,41 +186,32 @@ describe('the catalog of JS Stanza', () => {
 
 		expect(optIn.map((rule) => rule.id)).toEqual([
 			'separate-checked-stanzas',
+			'separate-narrowing-assertion-stanzas',
+			'separate-receiver-groups',
 			'keep-statement-runs-together',
 			'keep-member-runs-together',
-			'keep-multi-line-switch-cases-together',
-			'keep-multi-line-jsx-children-together',
 			'keep-guard-clauses-together',
 			'keep-guard-with-binding',
-			'keep-accumulator-with-loop',
 			'keep-jump-with-binding',
 			'keep-assertion-with-binding',
-			'keep-initialization-with-calls',
-			'separate-receiver-groups',
-			'keep-receiver-groups-together',
 			'keep-dependent-bindings-together',
+			'keep-initialization-with-calls',
+			'keep-accumulator-with-loop',
+			'keep-receiver-groups-together',
+			'keep-backing-field-with-property',
+			'keep-multi-line-switch-cases-together',
+			'keep-multi-line-declarators-together',
+			'keep-multi-line-jsx-children-together',
+			'remove-jsx-element-padding',
 		]);
 
-		expect(optIn.every((rule) => rule.group === 'Opt-in' && !rule.onByDefault && rule.tierText === 'Level: opt-in')).toBe(true);
-
-		expect(realJavascript.rules.find((rule) => rule.id === 'keep-single-line-elements-together')).toMatchObject({
-			level: 'minimal',
-			group: 'Minimal',
-		});
+		expect(optIn.every((rule) => !rule.onByDefault && rule.tierText === 'Level: opt-in')).toBe(true);
 	});
 
 	it('fails the build on a preset entry that sets options, which neither the build nor the writer of the config takes', () => {
-		failsOnJavascript(
-			'presets',
-
-			(text) =>
-				text.replace(
-					"'separate-await-runs': 'error',",
-					"'separate-import-groups': ['error', { typeImports: true }],\n\t\t'separate-await-runs': 'error',",
-				),
-
-			/js\/eslint-plugin\/src\/presets\.ts: line \d+: the entry \['error', \{ typeImports: true \}\] of separate-import-groups is not 'error'/,
-		);
+		failsOnPlugin(({ presets }) => {
+			presets.stanza['stanza/separate-import-groups'] = ['error', { typeImports: true }];
+		}, /metadata\.json: expected a stanza rule at 'error' in stanza, found stanza\/separate-import-groups/);
 	});
 
 	it('lists the options a rule takes, its own and the settings its page names', () => {
@@ -164,28 +223,16 @@ describe('the catalog of JS Stanza', () => {
 		expect(byId.get('separate-declaration-runs')?.options).toEqual(['declarationShapes']);
 		expect(byId.get('separate-assertion-runs')?.options).toEqual(['assertionRoots']);
 		expect(byId.get('separate-guard-clauses')?.options).toEqual(['guardRoots']);
-		expect(byId.get('separate-base-call')?.options).toEqual(['guardRoots']);
+		expect(byId.get('separate-base-call')?.options).toEqual(['separate-base-call.baseCallGaps', 'guardRoots']);
 		expect(byId.get('separate-await-runs')?.options).toEqual([]);
 		expect(byId.get('gather-loose-statements')?.options).toEqual(['maxLooseRunSize']);
 		expect(byId.get('gather-loose-members')?.options).toEqual(['maxLooseRunSize']);
 		expect(byId.get('keep-statement-runs-together')?.options).toEqual([]);
 		expect(byId.get('keep-member-runs-together')?.options).toEqual([]);
 
-		for (const name of ['separate-multi-line-elements', 'keep-single-line-elements-together']) {
-			expect(byId.get(name)?.options).toEqual(
-				['arrayElements', 'callArguments', 'enumMembers', 'objectMembers', 'parameters'].map((key) => `${name}.${key}`),
-			);
-		}
-	});
-
-	it('reads the same option name on the rules of one family as one option for each rule, with the default of its own source', () => {
-		const same = realJavascript.options.filter((option) => option.key === 'objectMembers');
-
-		expect(same.map((option) => option.scope)).toEqual(['keep-single-line-elements-together', 'separate-multi-line-elements']);
-
-		for (const option of same) {
-			expect(option).toMatchObject({ kind: 'enum', defaultValue: 'true', global: false, rules: [option.scope] });
-			expect(option.pageUrl).toBe(`https://github.com/Nickelony/Stanza/blob/main/docs/js/rules/${option.scope}.md#options`);
+		for (const kind of ['object-members', 'array-elements', 'enum-members', 'arguments', 'parameters']) {
+			expect(byId.get(`keep-single-line-${kind}-together`)).toMatchObject({ level: 'stanza', options: [] });
+			expect(byId.get(`separate-multi-line-${kind}`)).toMatchObject({ level: 'stanza', options: [] });
 		}
 
 		expect(new Set(realJavascript.options.map(optionId)).size).toBe(realJavascript.options.length);
@@ -203,7 +250,7 @@ describe('the catalog of JS Stanza', () => {
 		);
 
 		expect(htmlOf('separate-multi-line-constructs')).toContain(
-			'<a href="https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/docs/Quirks.md#gaps-no-rule-owns" target="_blank" rel="noopener">quirks</a>',
+			'<a href="https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/docs/Quirks.md#gaps-where-no-rule-inserts-a-blank-line" target="_blank" rel="noopener">quirks</a>',
 		);
 	});
 
@@ -222,13 +269,22 @@ describe('the catalog of JS Stanza', () => {
 				defaultHalf: 'separate-multi-line-jsx-children',
 				ownerWhenBothEnabled: 'keep-multi-line-jsx-children-together',
 			},
+
+			{
+				first: 'separate-multi-line-declarators',
+				second: 'keep-multi-line-declarators-together',
+				defaultHalf: 'separate-multi-line-declarators',
+				ownerWhenBothEnabled: 'keep-multi-line-declarators-together',
+			},
 		]);
 
 		const opposites = realJavascript.rules.filter((rule) => rule.opposite !== undefined).map((rule) => `${rule.id}>${rule.opposite}`);
 
 		expect(opposites.toSorted()).toEqual([
+			'keep-multi-line-declarators-together>separate-multi-line-declarators',
 			'keep-multi-line-jsx-children-together>separate-multi-line-jsx-children',
 			'keep-multi-line-switch-cases-together>separate-multi-line-switch-cases',
+			'separate-multi-line-declarators>keep-multi-line-declarators-together',
 			'separate-multi-line-jsx-children>keep-multi-line-jsx-children-together',
 			'separate-multi-line-switch-cases>keep-multi-line-switch-cases-together',
 		]);
@@ -237,16 +293,44 @@ describe('the catalog of JS Stanza', () => {
 		expect(realJavascript.rules.find((rule) => rule.id === 'separate-checked-stanzas')?.opposite).toBeUndefined();
 	});
 
-	it('keeps separator ownership dependencies out of the opposite-pair table', () => {
+	it('reads metadata independently of how the plugin formats its output', () => {
 		const sources = readJavascript(repositoryRoot);
-		const checked = sources.ruleCode.find((source) => source.file.endsWith('/separate-checked-stanzas.ts'))!;
+		sources.metadata.text = JSON.stringify(JSON.parse(sources.metadata.text), null, 2);
+		expect(extractJavascript(sources)).toEqual(realJavascript);
+	});
 
-		checked.text +=
-			"\ncontext.isEnabled('separate-guard-clauses');\ncontext.isEnabled('separate-jump-statements');\ncontext.isEnabled('keep-receiver-groups-together');";
+	it('checks the registered rules, cumulative presets, schemas and shared settings', () => {
+		failsOnJavascript('metadata', () => '{}', /metadata\.json: expected rules, settings and presets/);
 
-		const catalog = extractJavascript(sources);
+		failsOnJavascript(
+			'rules:separate-base-call.md',
+			(text) => text.replace('`"opening"` separates', '`"other"` separates'),
+			/separate-base-call\.md: the choices of baseCallGaps disagree/,
+		);
 
-		expect(catalog.rules.find((rule) => rule.id === 'separate-checked-stanzas')?.opposite).toBeUndefined();
+		failsOnPlugin(({ rules }) => {
+			delete rules['separate-import-groups'];
+		}, /separate-import-groups has a page but no registered rule/);
+
+		failsOnPlugin(({ rules }) => {
+			rules.extra = {};
+		}, /extra is registered but belongs to no preset/);
+
+		failsOnPlugin(({ presets }) => {
+			delete presets.stanza['stanza/separate-file-header'];
+		}, /stanza drops separate-file-header/);
+
+		failsOnPlugin(({ rules }) => {
+			rules['separate-base-call'].schema[0].properties.baseCallGaps.enum = ['opening'];
+		}, /unsupported schema or default/);
+
+		failsOnPlugin(({ rules }) => {
+			rules['separate-import-groups'].schema[0].properties = {};
+		}, /no schema for separate-import-groups.typeImports/);
+
+		failsOnPlugin(({ settings }) => {
+			settings.extra = { defaultValue: [] };
+		}, /the setting extra has no example/);
 	});
 
 	it('fails with the file when the pair table and the rule sources describe other pairs', () => {
@@ -271,23 +355,19 @@ describe('the catalog of JS Stanza', () => {
 			/Rule-map\.md: separate-multi-line-switch-cases declares keep-multi-line-switch-cases-together as its opposite, but the pair table has no row that separates with it/,
 		);
 
-		failsOnJavascript(
-			'ruleCode:separate-multi-line-switch-cases.ts',
-			(text) => text.replace("opposite: 'keep-multi-line-switch-cases-together'", "opposite: 'keep-multi-line-jsx-children-together'"),
-			/Rule-map\.md: the pair table pairs separate-multi-line-switch-cases with keep-multi-line-switch-cases-together, but its source declares keep-multi-line-jsx-children-together/,
-		);
+		failsOnPlugin(({ rules }) => {
+			rules['separate-multi-line-switch-cases'].opposite = 'keep-multi-line-jsx-children-together';
+		}, /Rule-map\.md: the pair table pairs separate-multi-line-switch-cases with keep-multi-line-switch-cases-together, but its source declares keep-multi-line-jsx-children-together/);
 
-		failsOnJavascript(
-			'ruleCode:separate-multi-line-jsx-children.ts',
-			(text) => text.replace(/\t+opposite: 'keep-multi-line-jsx-children-together',\n/, ''),
-			/Rule-map\.md: the pair table pairs separate-multi-line-jsx-children with keep-multi-line-jsx-children-together, but its source declares no opposite/,
-		);
+		failsOnPlugin(({ rules }) => {
+			delete rules['separate-multi-line-jsx-children'].opposite;
+		}, /Rule-map\.md: the pair table pairs separate-multi-line-jsx-children with keep-multi-line-jsx-children-together, but its source declares no opposite/);
 	});
 
 	it('fails with the file when a source disagrees with the others', () => {
 		failsOnJavascript(
 			'readme',
-			(text) => text.replace('separate-await-runs.md) | strong', 'separate-await-runs.md) | moderate'),
+			(text) => text.replace('separate-await-runs.md) | stanza', 'separate-await-runs.md) | recommended'),
 			/js\/eslint-plugin\/README\.md: .*separate-await-runs/,
 		);
 
@@ -297,104 +377,77 @@ describe('the catalog of JS Stanza', () => {
 			/js\/eslint-plugin\/README\.md: the rule row .*separate-await-runs.* does not start with a link to https:\/\/github\.com\/.*\/docs\/js\/rules\/<page>\.md/,
 		);
 
-		failsOnJavascript(
-			'presets',
-			(text) => text.replace("\t\t'separate-await-runs': 'error',\n", ''),
-			/js\/eslint-plugin\/src\/presets\.ts: separate-await-runs is in no preset/,
-		);
+		failsOnPlugin(({ presets }) => {
+			delete presets.stanza['stanza/separate-await-runs'];
+		}, /js\/eslint-plugin\/dist\/metadata\.json: separate-await-runs is in no preset/);
 
-		failsOnJavascript(
-			'presets',
+		failsOnPlugin(({ presets }) => {
+			presets.stanza['stanza/keep-member-runs-together'] = 'error';
+		}, /js\/eslint-plugin\/dist\/metadata\.json: keep-member-runs-together is an opt-in rule, but the stanza preset holds it/);
 
-			(text) =>
-				text.replace("\t\t'gather-loose-members': 'error',\n", "\t\t'gather-loose-members': 'error',\n\t\t'keep-member-runs-together': 'error',\n"),
+		failsOnPlugin(({ optIn }) => {
+			optIn.splice(optIn.indexOf('keep-statement-runs-together'), 1);
+		}, /js\/eslint-plugin\/dist\/metadata\.json: keep-statement-runs-together is in no preset there, but its page says opt-in/);
 
-			/js\/eslint-plugin\/src\/presets\.ts: keep-member-runs-together is an opt-in rule, but the strong preset holds it/,
-		);
+		failsOnPlugin(({ presets }) => {
+			presets.stanza['stanza/no-such-rule'] = 'error';
+		}, /js\/eslint-plugin\/dist\/metadata\.json: no-such-rule is in the stanza preset but has no page under docs\/js\/rules/);
 
-		failsOnJavascript(
-			'presets',
-			(text) => text.replace("\t'keep-statement-runs-together',\n", ''),
-			/js\/eslint-plugin\/src\/presets\.ts: keep-statement-runs-together is in no preset there, but its page says opt-in/,
-		);
+		failsOnPlugin(({ optIn }) => {
+			optIn.push('no-such-rule');
+		}, /js\/eslint-plugin\/dist\/metadata\.json: no-such-rule is in the opt-in list but has no page under docs\/js\/rules/);
 
-		failsOnJavascript(
-			'presets',
-			(text) => text.replace("\t\t'gather-loose-members': 'error',\n", "\t\t'gather-loose-members': 'error',\n\t\t'no-such-rule': 'error',\n"),
-			/js\/eslint-plugin\/src\/presets\.ts: no-such-rule is in the strong preset but has no page under docs\/js\/rules/,
-		);
+		failsOnPlugin((data) => {
+			delete data.optIn;
+		}, /expected an opt-in list/);
 
-		failsOnJavascript(
-			'presets',
-			(text) => text.replace("\t'keep-statement-runs-together',\n", "\t'keep-statement-runs-together',\n\t'no-such-rule',\n"),
-			/js\/eslint-plugin\/src\/presets\.ts: no-such-rule is in the opt-in list but has no page under docs\/js\/rules/,
-		);
+		failsOnPlugin(({ rules }) => {
+			rules['separate-import-groups'].defaults[0].typeImports = true;
+		}, /separate-import-groups\.md: .*typeImports.*default/);
 
-		failsOnJavascript(
-			'presets',
-			(text) => text.replace('export const optInRules', 'const optInRules'),
-			/js\/eslint-plugin\/src\/presets\.ts: there is no "export const optInRules/,
-		);
-
-		failsOnJavascript(
-			'ruleCode:separate-import-groups.ts',
-			(text) => text.replace('typeImports: false', 'typeImports: true'),
-			/separate-import-groups\.md: .*typeImports.*default/,
-		);
-
-		failsOnJavascript(
-			'environment',
-			(text) => text.replace("defaultDeclarationShapes = 'merge'", "defaultDeclarationShapes = 'other'"),
-			/environment\.ts: defaultDeclarationShapes has no matching literal union/,
-		);
+		failsOnPlugin(({ settings }) => {
+			settings.declarationShapes.defaultValue = 'other';
+		}, /the default of declarationShapes is outside its choices/);
 
 		failsOnJavascript(
 			'rules:separate-declaration-runs.md',
-			(text) => text.replace("declarationShapes: 'merge'", "declarationShapes: 'other'"),
-			/separate-declaration-runs\.md: the example of declarationShapes names a value outside its literal union/,
+			(text) => text.replace("declarationShapes: 'split'", "declarationShapes: 'other'"),
+			/separate-declaration-runs\.md: the example of declarationShapes names a value outside its choices/,
 		);
 
-		failsOnJavascript(
-			'environment',
-			(text) => text.replace('defaultTestRoots', 'defaultTests'),
-			/separate-test-blocks\.md: .*testRoots.*environment\.ts/,
-		);
+		failsOnPlugin(({ settings }) => {
+			delete settings.testRoots;
+		}, /separate-test-blocks\.md: .*testRoots.*metadata\.json/);
 
-		failsOnJavascript(
-			'environment',
-			(text) => text.replace('defaultGuardRoots', 'defaultGuards'),
-			/separate-guard-clauses\.md: .*guardRoots.*environment\.ts/,
-		);
+		failsOnPlugin(({ settings }) => {
+			delete settings.guardRoots;
+		}, /separate-guard-clauses\.md: .*guardRoots.*metadata\.json/);
 
 		failsOnJavascript(
 			'rules:separate-guard-clauses.md',
-			(text) => text.replace('**Level: strong.**', 'Level: strong'),
+			(text) => text.replace('**Level: stanza.**', 'Level: stanza'),
 			/separate-guard-clauses\.md: .*level line/,
 		);
 
 		failsOnJavascript(
 			'rules:separate-guard-clauses.md',
-			(text) => text.replace('**Level: strong.**', '**Level: opt-in.**'),
-			/js\/eslint-plugin\/README\.md: the table gives separate-guard-clauses the level strong, but its page says opt-in/,
+			(text) => text.replace('**Level: stanza.**', '**Level: opt-in.**'),
+			/js\/eslint-plugin\/README\.md: the table gives separate-guard-clauses the level stanza, but its page says opt-in/,
 		);
 
-		failsOnJavascript(
-			'environment',
-			(text) => text.replace('defaultMaxLooseRunSize = 3', 'defaultMaxLooseRunSize = 4'),
-			/gather-loose-statements\.md: the example of maxLooseRunSize shows 3, but environment\.ts gives it the default 4/,
-		);
+		failsOnPlugin(({ settings }) => {
+			settings.maxLooseRunSize.defaultValue = 4;
+		}, /gather-loose-statements\.md: the example of maxLooseRunSize shows 3, but .*metadata\.json gives it the default 4/);
 
 		failsOnJavascript(
 			'rules:gather-loose-statements.md',
 			(text) => text.replace('maxLooseRunSize: 3', 'maxLooseRunSize: 4'),
-			/gather-loose-statements\.md: the example of maxLooseRunSize shows 4, but environment\.ts gives it the default 3/,
+			/gather-loose-statements\.md: the example of maxLooseRunSize shows 4, but .*metadata\.json gives it the default 3/,
 		);
 
-		failsOnJavascript(
-			'environment',
-			(text) => text.replace('greatestMaxLooseRunSize = 1000', 'greatestMaxLooseRunSize = 2000'),
-			/gather-loose-statements\.md: the Settings section does not say that maxLooseRunSize is a whole number from 0 to 2000/,
-		);
+		failsOnPlugin(({ settings }) => {
+			settings.maxLooseRunSize.max = 2000;
+		}, /gather-loose-statements\.md: the Settings section does not say that maxLooseRunSize is a whole number from 0 to 2000/);
 
 		failsOnJavascript(
 			'rules:gather-loose-statements.md',
@@ -402,17 +455,13 @@ describe('the catalog of JS Stanza', () => {
 			/gather-loose-statements\.md: the Settings section does not say that maxLooseRunSize is a whole number from 0 to 1000/,
 		);
 
-		failsOnJavascript(
-			'environment',
-			(text) => text.replace('export const leastMaxLooseRunSize = 0;\n', ''),
-			/environment\.ts: defaultMaxLooseRunSize has no "export const leastMaxLooseRunSize/,
-		);
+		failsOnPlugin(({ settings }) => {
+			delete settings.maxLooseRunSize.min;
+		}, /invalid default or bounds for maxLooseRunSize/);
 
-		failsOnJavascript(
-			'environment',
-			(text) => text.replace('export const defaultMaxLooseRunSize', 'export const preferredMaxLooseRunSize'),
-			/gather-loose-statements\.md: the setting maxLooseRunSize has no default exported as defaultMaxLooseRunSize by environment\.ts/,
-		);
+		failsOnPlugin(({ settings }) => {
+			delete settings.maxLooseRunSize;
+		}, /gather-loose-statements\.md: the setting maxLooseRunSize has no matching default/);
 
 		failsOnJavascript(
 			'rules:separate-guard-clauses.md',
@@ -455,7 +504,7 @@ describe('the core rules of Stylelint on the JS page', () => {
 			entry: "'rule-empty-line-before': ['always-multi-line', { except: ['first-nested'], ignore: ['after-comment'] }]",
 		});
 
-		expect(rule.summary).toBe('Asks for a blank line above a rule that spans several lines, and for none above the first rule of a block.');
+		expect(rule.summary).toBe('Asks for a blank line above a rule that spans several lines, and for none above it when it opens a block.');
 		expect(rule.examples).toHaveLength(1);
 		expect(rule.examples[0]!.before.lang).toBe('css');
 		expect(rule.examples[0]!.before.code).toMatch(/^\.card \{\n\n\t\.title \{/);
@@ -557,7 +606,13 @@ describe('the catalog of Python Stanza', () => {
 			expect(rule.pageUrl, rule.id).toMatch(/^https:\/\/github\.com\/Nickelony\/Stanza\/blob\/main\/docs\/python\/rules\/ZA3\d{3}-/);
 		}
 
-		expect(realPython.groups).toEqual(['Minimal', 'Moderate', 'Strong', 'Opt-in']);
+		expect(realPython.groups).toEqual([...layout, 'Style - Argument names']);
+
+		expect(realPython.rules.filter((rule) => rule.group === 'Layout - Documentation comments and docstrings').map((rule) => rule.id)).toEqual([
+			'ZA3905',
+			'ZA3801',
+			'ZA3802',
+		]);
 	});
 
 	it('reads the keys of the configuration page that the pickers do not set, with the defaults of the code', () => {
@@ -565,10 +620,12 @@ describe('the catalog of Python Stanza', () => {
 
 		expect([...options.keys()]).toEqual([
 			'assertion-roots',
+			'base-call-gaps',
 			'declaration-shapes',
 			'exclude',
 			'formatter',
 			'guard-roots',
+			'last-word',
 			'max-loose-run-size',
 			'named-argument-ignore',
 			'named-argument-literals',
@@ -578,8 +635,12 @@ describe('the catalog of Python Stanza', () => {
 			'named-argument-sources',
 			'receiver-comparison',
 			'receiver-roots',
+			'region-padding',
+			'report-only',
+			'return-gaps',
 			'source-roots',
 			'subscription-roots',
+			'suppression-block-padding',
 		]);
 
 		expect(options.get('assertion-roots')).toMatchObject({
@@ -588,8 +649,16 @@ describe('the catalog of Python Stanza', () => {
 			global: true,
 		});
 
+		expect(options.get('declaration-shapes')).toMatchObject({ kind: 'enum', defaultValue: 'split', choices: ['merge', 'split'] });
 		expect(options.get('exclude')).toMatchObject({ kind: 'list', defaultValue: null });
-		expect(options.get('guard-roots')?.rules).toEqual(['ZA3014', 'ZA3011', 'ZA3012', 'ZA3057', 'ZA3058']);
+		expect(options.get('guard-roots')?.rules).toEqual(['ZA3012', 'ZA3014', 'ZA3023', 'ZA3024', 'ZA3057', 'ZA3058', 'ZA3062']);
+
+		expect(options.get('return-gaps')).toMatchObject({
+			kind: 'enum',
+			defaultValue: 'multiline',
+			choices: ['multiline', 'multiline-or-unrelated', 'unrelated'],
+			rules: ['ZA3013'],
+		});
 
 		expect(options.get('formatter')).toMatchObject({
 			kind: 'enum',
@@ -625,11 +694,11 @@ describe('the catalog of Python Stanza', () => {
 		expect(options.get('source-roots')).toMatchObject({ kind: 'list', defaultValue: null, choices: [] });
 	});
 
-	it('reads the call rules at the strong level, with the keys their pages name', () => {
+	it('reads the call rules at the Stanza level, with the keys their pages name', () => {
 		const byId = new Map(realPython.rules.map((rule) => [rule.id, rule]));
 
 		for (const id of ['ZA3501', 'ZA3502']) {
-			expect(byId.get(id)).toMatchObject({ level: 'strong', group: 'Strong', onByDefault: false });
+			expect(byId.get(id)).toMatchObject({ level: 'stanza', group: 'Style - Argument names', onByDefault: false });
 		}
 
 		expect(byId.get('ZA3501')?.options).toEqual([
@@ -654,48 +723,82 @@ describe('the catalog of Python Stanza', () => {
 		const byId = new Map(realPython.rules.map((rule) => [rule.id, rule]));
 
 		expect(byId.get('ZA3001')?.options).toEqual([]);
-		expect(byId.get('ZA3014')?.options).toEqual(['guard-roots']);
+		expect(byId.get('ZA3013')?.options).toEqual(['return-gaps']);
+		expect(byId.get('ZA3014')?.options).toEqual(['base-call-gaps', 'guard-roots']);
 		expect(byId.get('ZA3005')?.options).toEqual(['assertion-roots']);
-		expect(byId.get('ZA3021')?.options).toEqual([]);
+		expect(byId.get('ZA3022')?.options).toEqual([]);
+
+		// Its page names the key in the introduction alone.
+		expect(byId.get('ZA3404')?.options).toEqual(['suppression-block-padding']);
+	});
+
+	it('puts the class docstring at Minimal and member groups and the guard keeper at Stanza', () => {
+		const levels = new Map(realPython.rules.map((rule) => [rule.id, rule.level]));
+
+		expect(levels.get('ZA3802')).toBe('minimal');
+		expect(levels.get('ZA3017')).toBe('stanza');
+		expect(levels.get('ZA3058')).toBe('stanza');
 	});
 
 	it('lists the rules no level enables as opt-in, which the tool does not apply by default', () => {
 		const optIn = realPython.rules.filter((rule) => rule.level === 'opt-in');
 
 		expect(optIn.map((rule) => rule.id)).toEqual([
-			'ZA3012',
+			'ZA3023',
+			'ZA3024',
 			'ZA3010',
 			'ZA3055',
 			'ZA3056',
 			'ZA3057',
-			'ZA3058',
-			'ZA3063',
 			'ZA3059',
 			'ZA3060',
-			'ZA3062',
-			'ZA3064',
 			'ZA3061',
+			'ZA3062',
+			'ZA3063',
+			'ZA3064',
 			'ZA3112',
+			'ZA3142',
+			'ZA3152',
+			'ZA3162',
 			'ZA3201',
+			'ZA3801',
 		]);
 
-		expect(optIn.every((rule) => rule.group === 'Opt-in' && !rule.onByDefault && rule.tierText === 'Level: opt-in')).toBe(true);
+		expect(optIn.every((rule) => !rule.onByDefault && rule.tierText === 'Level: opt-in')).toBe(true);
 	});
 
 	it('reads a pair from every row of the pair table of the rule map, and the opposite from the modules', () => {
 		expect(realPython.pairs).toEqual([
 			{ first: 'ZA3201', second: 'ZA3202', defaultHalf: 'ZA3202', ownerWhenBothEnabled: 'ZA3202' },
+			{ first: 'ZA3801', second: 'ZA3905', defaultHalf: 'ZA3905', ownerWhenBothEnabled: 'ZA3905' },
 			{ first: 'ZA3111', second: 'ZA3112', defaultHalf: 'ZA3111', ownerWhenBothEnabled: 'ZA3112' },
+			{ first: 'ZA3141', second: 'ZA3142', defaultHalf: 'ZA3141', ownerWhenBothEnabled: 'ZA3142' },
+			{ first: 'ZA3151', second: 'ZA3152', defaultHalf: 'ZA3151', ownerWhenBothEnabled: 'ZA3152' },
+			{ first: 'ZA3161', second: 'ZA3162', defaultHalf: 'ZA3161', ownerWhenBothEnabled: 'ZA3162' },
 		]);
 
 		const opposites = realPython.rules.filter((rule) => rule.opposite !== undefined).map((rule) => `${rule.id}>${rule.opposite}`);
 
-		expect(opposites.toSorted()).toEqual(['ZA3111>ZA3112', 'ZA3112>ZA3111', 'ZA3201>ZA3202', 'ZA3202>ZA3201']);
+		expect(opposites.toSorted()).toEqual([
+			'ZA3111>ZA3112',
+			'ZA3112>ZA3111',
+			'ZA3141>ZA3142',
+			'ZA3142>ZA3141',
+			'ZA3151>ZA3152',
+			'ZA3152>ZA3151',
+			'ZA3161>ZA3162',
+			'ZA3162>ZA3161',
+			'ZA3201>ZA3202',
+			'ZA3202>ZA3201',
+			'ZA3801>ZA3905',
+			'ZA3905>ZA3801',
+		]);
+
 		expect(realPython.rules.find((rule) => rule.id === 'ZA3001')?.opposite).toBeUndefined();
 	});
 
 	it('shows the examples whose labels are comments of Python', () => {
-		const header = realPython.rules.find((rule) => rule.id === 'ZA3021')!;
+		const header = realPython.rules.find((rule) => rule.id === 'ZA3022')!;
 
 		expect(header.examples[0]?.before.code).toContain('#!/usr/bin/env python');
 		expect(header.examples[0]?.afters).toHaveLength(1);
@@ -703,8 +806,8 @@ describe('the catalog of Python Stanza', () => {
 
 	it('fails with the file when a source disagrees with the others', () => {
 		failsOnPythonMetadata(
-			(metadata) => (rule(metadata, 'ZA3011').level = 'moderate'),
-			/ZA3011 is moderate in py\/metadata\.json, but its page says strong/,
+			(metadata) => (rule(metadata, 'ZA3012').level = 'recommended'),
+			/ZA3012 is recommended in py\/metadata\.json, but its page says stanza/,
 		);
 
 		failsOnPythonMetadata((metadata) => (metadata.keys = metadata.keys.filter((key) => key !== 'guard-roots')), /Keys table lists guard-roots/);
@@ -864,12 +967,14 @@ describe('the catalog of Python Stanza', () => {
 
 	it('fails with the file when a page has a rule that the metadata lacks, or the metadata a rule that has no page', () => {
 		failsOnPythonMetadata(
-			(metadata) => (metadata.rules = metadata.rules.filter((entry) => entry.code !== 'ZA3011')),
-			/ZA3011 has a page but py\/metadata\.json does not list it/,
+			(metadata) => (metadata.rules = metadata.rules.filter((entry) => entry.code !== 'ZA3012')),
+			/ZA3012 has a page but py\/metadata\.json does not list it/,
 		);
 
 		failsOnPythonMetadata(
-			(metadata) => metadata.rules.push({ code: 'ZA3999', name: 'new-rule', level: 'strong', opposite: null, role: 'separate' }),
+			(metadata) =>
+				metadata.rules.push({ code: 'ZA3999', name: 'new-rule', level: 'stanza', opposite: null, role: 'separate', formatter_undoes: false }),
+
 			/ZA3999 is listed in py\/metadata\.json but has no row in the rule table/,
 		);
 	});
@@ -901,8 +1006,9 @@ describe('the catalog of Python Stanza', () => {
 			/^py\/metadata\.json: options.unlisted-key describes a key that keys does not list/,
 		);
 
-		failsOnPythonMetadata((metadata) => delete rule(metadata, 'ZA3011').name, /^py\/metadata\.json: rules\[\d+\].name is not a string/);
-		failsOnPythonMetadata((metadata) => (rule(metadata, 'ZA3011').opposite = 3), /^py\/metadata\.json: rules\[\d+\].opposite is not a string/);
+		failsOnPythonMetadata((metadata) => delete rule(metadata, 'ZA3020').formatter_undoes, /formatter_undoes is not a boolean/);
+		failsOnPythonMetadata((metadata) => delete rule(metadata, 'ZA3012').name, /^py\/metadata\.json: rules\[\d+\].name is not a string/);
+		failsOnPythonMetadata((metadata) => (rule(metadata, 'ZA3012').opposite = 3), /^py\/metadata\.json: rules\[\d+\].opposite is not a string/);
 	});
 
 	it('names the configuration page when a Keys cell holds Markdown the renderer refuses', () => {
@@ -923,8 +1029,8 @@ describe('the catalog of Python Stanza', () => {
 
 	it('names the page of a rule whose metadata gives it another name', () => {
 		failsOnPythonMetadata(
-			(metadata) => (rule(metadata, 'ZA3011').name = 'guard-clauses'),
-			/^docs\/python\/rules\/ZA3011-separate-guard-clauses\.md: ZA3011 is named guard-clauses/,
+			(metadata) => (rule(metadata, 'ZA3012').name = 'guard-clauses'),
+			/^docs\/python\/rules\/ZA3012-separate-guard-clauses\.md: ZA3012 is named guard-clauses/,
 		);
 	});
 });

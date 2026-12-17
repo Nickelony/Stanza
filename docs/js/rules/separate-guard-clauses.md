@@ -1,6 +1,6 @@
 # separate-guard-clauses
 
-**Level: strong.**
+**Level: stanza.**
 Adds a blank line below the guard clauses that open a block, so the checks of the arguments read apart from the work.
 
 ```ts
@@ -45,5 +45,13 @@ This rule and [`separate-base-call`](separate-base-call.md) read the key, so bot
 
 ## C# counterpart
 
-[ZA0011 - Separate the guard clauses](../../csharp/rules/ZA0011-Separate-the-guard-clauses.md),
+[ZA0012 - Separate the guard clauses](../../csharp/rules/ZA0012-Separate-the-guard-clauses.md),
 whose helper list is [`stanza_guard_roots`](../../csharp/options/stanza_guard_roots.md).
+
+## Rust counterpart
+
+[`separate-guard-clauses`](../../rust/rules/separate-guard-clauses.md).
+
+## Lua counterpart
+
+[`separate-guard-clauses`](../../lua/rules/separate-guard-clauses.md).

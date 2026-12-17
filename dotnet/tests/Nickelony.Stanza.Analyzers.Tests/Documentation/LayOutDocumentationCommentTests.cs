@@ -33,6 +33,23 @@ public sealed partial class LayOutDocumentationCommentTests
 	}
 
 	[TestMethod]
+	public async Task AParagraphThatWouldLoseItsLanguageIsLeftAlone()
+	{
+		const string source = """
+			/// <summary><para><para xml:lang="de">Eins.</para></para></summary>
+			internal sealed class Sample { }
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.LayOutDocumentationComment)
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
 	public async Task AnEmptyFirstLineIsDropped()
 	{
 		const string source = """
@@ -92,7 +109,7 @@ public sealed partial class LayOutDocumentationCommentTests
 			internal sealed class Sample
 			{
 				/// <summary>Binds the <c></c> options, validates them and lets the host fail at startup rather than at the first request.</summary>
-				[SuppressMessage("Formatting", "ZA0909")]
+				[SuppressMessage("Stanza.Layout", "ZA0909")]
 				internal int Bind() => 1;
 			}
 			""";
@@ -116,7 +133,7 @@ public sealed partial class LayOutDocumentationCommentTests
 				/// Binds the <c></c> options, validates them and lets the host fail at startup rather than at
 				/// the first request.
 				/// </summary>
-				[SuppressMessage("Formatting", "ZA0909")]
+				[SuppressMessage("Stanza.Layout", "ZA0909")]
 				internal int Bind() => 1;
 			}
 			""";
@@ -1252,6 +1269,248 @@ public sealed partial class LayOutDocumentationCommentTests
 				{
 					return 1;
 				}
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("- First   mode.", "- Second <c>mode</c>.")]
+	[DataRow("* First   mode.", "* Second mode.")]
+	[DataRow("1. First   mode.", "10) Second mode.")]
+	[DataRow("| a | b   |", "|---|---|")]
+	[DataRow("Name   | Purpose", "--- | ---")]
+	[DataRow("Name   | Purpose |", ":--|:-:")]
+	[DataRow("<c>a</c>   | `b \\| c`", "--- | ---")]
+	[DataRow("Name   |", "--- |")]
+	[DataRow("```csharp", "var   value = null;")]
+	[DataRow("~~~", "var   value = null;")]
+	public async Task MarkdownWhoseLinesCarryMeaningStaysAsWritten(string first, string second)
+	{
+		string source = $$"""
+			internal sealed class Sample
+			{
+				/// <remarks>
+				/// Supported   modes:
+				/// {{first}}
+				/// {{second}}
+				///
+				/// after
+				/// </remarks>
+				internal int Bind() => 1;
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.LayOutDocumentationComment,
+				DiagnosticDescriptors.MarkDocumentationParagraphs,
+				DiagnosticDescriptors.CapitalizeDocumentationText,
+				DiagnosticDescriptors.EndDocumentationTextWithPeriod,
+				DiagnosticDescriptors.MarkLanguageKeywords
+			)
+		);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("/// - first   item\n\t/// - second item")]
+	[DataRow("/// - first   item\n\t/// - second item\n\t/// <summary>Reads   null.</summary>")]
+	[DataRow("/// <summary>Binds it.</summary>\n\t///\n\t/// - first   item\n\t/// - null")]
+	[DataRow("/// <remarks>- first   item\n\t/// - second item</remarks>")]
+	[DataRow("/// Name   | Purpose\n\t/// --- | ---\n\t/// null | a value")]
+	[DataRow("/// <remarks>Name   | Purpose\n\t/// --- | ---\n\t/// null | a value</remarks>")]
+	[DataRow(
+		"/// <remarks>\n\t///\n\t/// - first   item\n\t/// - second item\n\t///\n\t/// </remarks>"
+	)]
+	[DataRow(
+		"/// <remarks>\n\t/// <para>\n\t/// the   modes:\n\t/// - one\n\t/// - null\n\t/// </para>\n\t/// <para>other   text</para>\n\t/// </remarks>"
+	)]
+	public async Task MarkdownStaysAsWrittenWhereverItStands(string comment)
+	{
+		string source =
+			$"internal sealed class Sample\n{{\n\t{comment}\n\tinternal int Bind() => 1;\n}}\n";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.LayOutDocumentationComment,
+				DiagnosticDescriptors.MarkDocumentationParagraphs,
+				DiagnosticDescriptors.RemoveDocumentationPadding,
+				DiagnosticDescriptors.MarkLanguageKeywords
+			)
+		);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task TheElementsBesideMarkdownLoseTheirPaddingAndAreLaidOut()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <summary>
+				///
+				/// Binds   it.
+				/// </summary>
+				///
+				/// <remarks>
+				///
+				/// - first   item
+				/// - second item
+				/// </remarks>
+				internal int Bind() => 1;
+			}
+			""";
+
+		const string fixedSource = """
+			internal sealed class Sample
+			{
+				/// <summary>Binds it.</summary>
+				/// <remarks>
+				///
+				/// - first   item
+				/// - second item
+				/// </remarks>
+				internal int Bind() => 1;
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.LayOutDocumentationComment,
+				DiagnosticDescriptors.RemoveDocumentationPadding
+			)
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task TheProseBesideATableIsLaidOutAndTheTableIsKept()
+	{
+		const string source = """
+			internal sealed class Sample
+			{
+				/// <summary>
+				/// Takes   a | b
+				/// or a || b.
+				/// </summary>
+				/// <remarks>
+				/// The   names:
+				///
+				/// Name | Purpose
+				/// --- | ---
+				/// id   | Identifier
+				///
+				/// Other   text.
+				/// </remarks>
+				/// <returns>
+				/// The   value.
+				/// </returns>
+				internal int Bind() => 1;
+			}
+			""";
+
+		const string fixedSource = """
+			internal sealed class Sample
+			{
+				/// <summary>Takes a | b or a || b.</summary>
+				/// <remarks>
+				/// The   names:
+				///
+				/// Name | Purpose
+				/// --- | ---
+				/// id   | Identifier
+				///
+				/// Other   text.
+				/// </remarks>
+				/// <returns>The value.</returns>
+				internal int Bind() => 1;
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.LayOutDocumentationComment,
+				DiagnosticDescriptors.MarkDocumentationParagraphs,
+				DiagnosticDescriptors.RemoveDocumentationPadding
+			)
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	// Two lines that start with a list mark would read as a list, and the element would then be kept as written.
+	[TestMethod]
+	[DataRow("-")]
+	[DataRow("|")]
+	[DataRow("1.")]
+	public async Task NoLineOfAFillStartsWithAListMark(string mark)
+	{
+		string word = new('a', 30);
+		string text = string.Join($" {mark} ", Enumerable.Repeat(word, 5));
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				$"internal sealed class Sample\n{{\n\t/// <summary>{text}</summary>\n\tinternal int Bind() => 1;\n}}\n",
+				TestRuleSets.Only(DiagnosticDescriptors.LayOutDocumentationComment),
+
+				analyzerConfigOptions: new Dictionary<string, string>
+				{
+					["stanza_doc_max_line_length"] = "40",
+				}
+			);
+
+		Assert.HasCount(1, result.Diagnostics);
+		Assert.Contains($"/// {word} {mark}\n", result.FixedText.ReplaceLineEndings("\n"));
+		Assert.DoesNotContain($"/// {mark}", result.FixedText);
+	}
+
+	[TestMethod]
+	[DataRow("- one hyphen", "that opens a line")]
+	[DataRow("2. a number", "that opens a line")]
+	[DataRow("-5 and", "-6 without a space")]
+	[DataRow("|| one operator", "|| another")]
+	[DataRow("a | b", "and c | d")]
+	[DataRow("a | b | c", "--- | ---")]
+	[DataRow("a \\| b", "--- | ---")]
+	public async Task ProseWithALineThatOnlyLooksLikeMarkdownIsLaidOut(string first, string second)
+	{
+		string source = $$"""
+			internal sealed class Sample
+			{
+				/// <summary>
+				/// Text with
+				/// {{first}}
+				/// {{second}}
+				/// </summary>
+				internal int Bind() => 1;
+			}
+			""";
+
+		string fixedSource = $$"""
+			internal sealed class Sample
+			{
+				/// <summary>Text with {{first}} {{second}}</summary>
+				internal int Bind() => 1;
 			}
 			""";
 
@@ -3718,5 +3977,47 @@ public sealed partial class LayOutDocumentationCommentTests
 			);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result, name);
+	}
+
+	[TestMethod]
+	[DataRow("preserve ")]
+	[DataRow("pre&#115;erve")]
+	public async Task PreservedSpaceKeepsTheTextOfTheComment(string value)
+	{
+		string source = $$"""
+			/// <summary xml:space="{{value}}">A   B</summary>
+			internal sealed class Sample { }
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.LayOutDocumentationComment)
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task ACodeSpanInsideAnInlinePhraseKeepsItsSpaces()
+	{
+		const string source = """
+			/// <summary>Try   <b>`a   b`   now</b>.</summary>
+			internal sealed class Sample { }
+			""";
+
+		const string fixedSource = """
+			/// <summary>Try <b>`a   b` now</b>.</summary>
+			internal sealed class Sample { }
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutDocumentationCommentAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.LayOutDocumentationComment)
+			);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 }

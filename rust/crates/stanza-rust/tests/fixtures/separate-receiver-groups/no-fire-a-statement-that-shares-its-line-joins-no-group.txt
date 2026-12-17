@@ -1,0 +1,16 @@
+=== receiver-roots ===
+db
+=== before ===
+fn run(db: Db, id: u32) {
+    audit();
+    db.write(id); db.close();
+    db.write(id);
+    audit();
+}
+
+fn other(db: Db, id: u32) {
+    audit();
+    db.write(id);
+    db.write(id); db.close();
+    audit();
+}

@@ -6,7 +6,7 @@ import { enabledAt } from '../../src/state/levels.ts';
 import type { Catalog, Option, RulePair, Snippet } from '../../src/state/model.ts';
 import { generateEditorConfig } from '../../src/writers/editorconfig.ts';
 import { generateEslintConfig } from '../../src/writers/eslint-config.ts';
-import { generatePyproject } from '../../src/writers/pyproject.ts';
+import { generatePyproject } from '../../src/writers/toml.ts';
 import { realCatalog, realMarkup } from '../fixtures.ts';
 
 function paired(first: string, second: string, native = false): Catalog<Snippet> {
@@ -20,7 +20,7 @@ function paired(first: string, second: string, native = false): Catalog<Snippet>
 			summary: 'Changes layout',
 			tier: 'suggestion',
 			onByDefault: index === 0,
-			level: index === 0 ? 'moderate' : 'opt-in',
+			level: index === 0 ? 'recommended' : 'opt-in',
 			tierText: 'Suggestion',
 			descriptionHtml: '',
 			examples: [],
@@ -147,7 +147,7 @@ const base = (): Config => ({ ...emptyConfig(), markupSection: false });
 
 const activePairs = realCatalog.pairs.filter((pair) => {
 	const rule = realCatalog.rules.find((rule) => rule.id === pair.defaultHalf)!;
-	return enabledAt(rule, 'moderate', 'stanza-format');
+	return enabledAt(rule, 'recommended', 'stanza-format');
 });
 
 describe('real native pair configuration', () => {

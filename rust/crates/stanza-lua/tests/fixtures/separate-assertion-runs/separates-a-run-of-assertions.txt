@@ -1,0 +1,12 @@
+=== before ===
+local value = compute()
+assert(value)
+assert.are.equal(1, value)
+print(value)
+=== after ===
+local value = compute()
+
+assert(value)
+assert.are.equal(1, value)
+
+print(value)

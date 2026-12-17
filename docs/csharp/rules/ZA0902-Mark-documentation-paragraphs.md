@@ -29,6 +29,7 @@ when a blank `///` line marks the break between two paragraphs.
 - A phrase element such as `<c>` is never split into paragraphs.
 - The fix wraps the comment once, so enable [`ZA0901`](ZA0901-Lay-out-a-documentation-comment.md) beside this rule:
   it wraps the comment again when a later change widens a line.
+- A comment with a list for [`ZA0914`](ZA0914-Order-the-elements-of-a-documentation-list.md) to order waits for that rule.
 - Lists and tables are laid out as [`ZA0904`](ZA0904-Lay-out-the-items-of-a-documentation-list.md) describes.
 - The fix re-wraps the text it writes at [`stanza_doc_max_line_length`](../options/stanza_doc_max_line_length.md).
 - The rule reports nothing when [`stanza_doc_max_line_length`](../options/stanza_doc_max_line_length.md) is `0`, as for [`ZA0901`](ZA0901-Lay-out-a-documentation-comment.md).

@@ -1,0 +1,17 @@
+=== receiver-roots ===
+db
+=== before ===
+async fn save(db: &mut Db, cart: Cart) {
+    check(&cart);
+    db.add(&cart);
+
+    db.flush().await;
+    db.count += 1;
+}
+=== after ===
+async fn save(db: &mut Db, cart: Cart) {
+    check(&cart);
+    db.add(&cart);
+    db.flush().await;
+    db.count += 1;
+}

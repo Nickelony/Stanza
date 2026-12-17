@@ -439,12 +439,17 @@ internal static partial class RoslynTestHarness
 		string source,
 		DiagnosticDescriptor descriptor,
 		TextSpan span,
-		ImmutableDictionary<string, string?>? properties = null
+		ImmutableDictionary<string, string?>? properties = null,
+		IReadOnlyDictionary<string, string>? analyzerConfigOptions = null
 	)
 	{
 		using var workspace = new AdhocWorkspace();
 
-		Document document = CreateDocument(workspace, source);
+		Document document = CreateDocument(
+			workspace,
+			source,
+			analyzerConfigOptions: analyzerConfigOptions
+		);
 
 		SyntaxTree tree = (
 			await document.GetSyntaxTreeAsync(HarnessBudget.Token).ConfigureAwait(false)
@@ -526,11 +531,8 @@ internal static partial class RoslynTestHarness
 			)
 			.ConfigureAwait(false);
 
-		if (!s_skipsDefaultRules.Value)
-		{
-			await AssertNoNewDefaultDiagnosticsAsync(original: document, fixedDocument)
-				.ConfigureAwait(false);
-		}
+		await AssertNoNewDefaultDiagnosticsAsync(original: document, fixedDocument)
+			.ConfigureAwait(false);
 
 		return Record(
 			new RunOptions([analyzer]) { DiagnosticOptions = diagnosticOptions },

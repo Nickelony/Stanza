@@ -1,0 +1,41 @@
+=== before ===
+local function find_one(id)
+  audit(id)
+  local customer = find(id)
+
+  if customer == nil then
+    return nil
+  end
+  show(customer)
+end
+
+local function sum(values)
+  prepare()
+  local total = 0
+  for _, value in ipairs(values) do
+    total = total + value
+  end
+  return total
+end
+=== after ===
+local function find_one(id)
+  audit(id)
+
+  local customer = find(id)
+  if customer == nil then
+    return nil
+  end
+
+  show(customer)
+end
+
+local function sum(values)
+  prepare()
+
+  local total = 0
+  for _, value in ipairs(values) do
+    total = total + value
+  end
+
+  return total
+end

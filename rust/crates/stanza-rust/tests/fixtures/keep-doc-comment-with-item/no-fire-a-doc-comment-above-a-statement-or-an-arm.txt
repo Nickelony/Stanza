@@ -1,0 +1,15 @@
+=== before ===
+fn report(kind: u8) -> u8 {
+    /// Counts the lines.
+
+    let count = lines();
+    /// Logs the count.
+
+    log(count);
+    match kind {
+        /// The first kind.
+
+        1 => count,
+        _ => 0,
+    }
+}

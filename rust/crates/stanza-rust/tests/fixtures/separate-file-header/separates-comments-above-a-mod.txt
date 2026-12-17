@@ -1,0 +1,9 @@
+=== before ===
+// Copyright.
+mod model;
+mod view;
+=== after ===
+// Copyright.
+
+mod model;
+mod view;

@@ -7,16 +7,16 @@ namespace Nickelony.Stanza.Analyzers.BlankLines;
 /// <summary>Preserves written gaps between tight sections of a kept run.</summary>
 internal static class BlankLineSections
 {
-	public static bool IsSectionBreak(ContainerContext container, int boundary, Func<int, bool> isInside, Func<int, bool> isLoose)
+	public static bool IsSectionBreak(ContainerContext container, int boundary, Func<int, bool> isInside, Func<int, bool> isLoose, int joined = -1)
 	{
 		ImmutableArray<SyntaxNode> siblings = container.Siblings;
 
 		bool IsTight(int candidate)
 		{
-			return candidate > 0
-				&& candidate < siblings.Length
-				&& isInside(candidate)
-				&& !BlankLineGaps.HasBlankLineBetween(siblings[candidate - 1], siblings[candidate])
+			if (candidate <= 0 || candidate >= siblings.Length || !isInside(candidate))
+				return false;
+
+			return (candidate == joined || !BlankLineGaps.HasBlankLineBetween(siblings[candidate - 1], siblings[candidate]))
 				&& BlankLineKeptPairs.IsWhitespaceGap(siblings[candidate - 1], siblings[candidate], container.CancellationToken);
 		}
 

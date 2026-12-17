@@ -73,7 +73,7 @@ function OptionRow({ option, changed, selected, list }: OptionRowProps) {
 		<ListRow selection={selection} selected={selected} changed={changed} shown={list.isShown(id)}>
 			<RowButton selection={selection} title={`Default: ${option.defaultText}`} selected={selected} anchored={anchored} list={list}>
 				<OptionName>
-					<RowId $key>{breakableKey(option.key)}</RowId>
+					<RowId $wrap>{breakableKey(option.key)}</RowId>
 					<ScreenReaderOnly>{changed ? 'changed' : ''}</ScreenReaderOnly>
 					{option.scope !== undefined && <ScopeFlag>{option.scope}</ScopeFlag>}
 				</OptionName>

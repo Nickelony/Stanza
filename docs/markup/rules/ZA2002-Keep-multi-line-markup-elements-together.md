@@ -38,6 +38,6 @@ const string Project = """
   so this rule leaves its [gap](../../Terms.md) alone unless the element on the other side is multi-line.
 - The analyzer reads only the raw string literals that [`stanza_markup_literals`](../../csharp/options/stanza_markup_literals.md) picks, by default those marked as XML.
   No [level](../../csharp/Presets.md) enables the rule, so there only its own severity line does, the line `stanza-markup` reads too.
-- The [`stanza-markup`](../../../dotnet/src/Nickelony.Stanza.Markup/README.md) tool applies this rule only where a file [enables](../../Terms.md) it,
-  and [`ZA2001`](ZA2001-Separate-multi-line-markup-elements.md) reports nothing over the same gaps.
+- The [`stanza-markup`](../../../dotnet/src/Nickelony.Stanza.Markup/README.md) tool applies this rule only where a file [enables](../../Terms.md) it
+  but not [`ZA2001`](ZA2001-Separate-multi-line-markup-elements.md), which then reports nothing over the same gaps.
 - [`stanza_markup_max_blank_lines`](../../csharp/options/stanza_markup_max_blank_lines.md) says how this rule and the blank-line cap share a gap.

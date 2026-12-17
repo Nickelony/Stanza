@@ -1,0 +1,5 @@
+=== before ===
+local count = repository:count()
+
+assert(count == 3)
+assert(#items > 0)

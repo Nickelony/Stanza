@@ -33,13 +33,13 @@ limit = 3;
 - The [grouping rules](../../Terms.md) ask for a blank line around a run of statements of one kind.
 - [`ZA0001`](ZA0001-Separate-multi-line-constructs.md) asks for one beside a multi-line statement,
   [`ZA0401`](ZA0401-Separate-a-region-marker.md) beside a region marker,
-  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md) above a comment and
-  [`ZA0014`](ZA0014-Separate-the-base-call.md) beside the base call that opens or closes a member body.
-- [`ZA0013`](ZA0013-Separate-a-jump-statement.md) asks for a blank line above a jump when the stanza above it spans two lines,
-  and this rule judges that gap as gathered.
-- [`ZA0011`](ZA0011-Separate-the-guard-clauses.md) asks for one below the guards that open a block, and this rule keeps that gap blank.
-- So the gap above a jump stays blank when the run above it is gathered, and a run that then holds no more than the limit is left as written.
-- A gap stays blank when gathering it would leave a grouping rule, `ZA0011` or `ZA0013`
+  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md) or [`ZA0015`](ZA0015-Separate-a-documented-sibling.md) above a comment and
+  [`ZA0014`](ZA0014-Separate-the-base-call.md) beside a selected opening or closing base call.
+- [`ZA0013`](ZA0013-Separate-a-jump-statement.md) judges the stanza above a jump as it would stand after gathering,
+  including the [choice of gaps above returns](../options/stanza_return_gaps.md).
+- [`ZA0012`](ZA0012-Separate-the-guard-clauses.md) asks for one below the guards that open a block, and this rule keeps that gap blank.
+- A run that then holds no more than the limit is left as written.
+- A gap stays blank when gathering it would leave a grouping rule, `ZA0012` or `ZA0013`
   asking for a blank line that is not there now.
 - A blank line a grouping rule asks for now counts as written,
   and one it holds until the gap above it is written counts as tight, since that blank line ends the run that asks for it.

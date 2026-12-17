@@ -27,7 +27,15 @@ static bool IsBlank(string name) => name is null or "";
 - A comment inside `is not` or inside `{ }` keeps the pattern as written.
 - The operands that keep their form are those of [`ZA0651`](ZA0651-Use-a-pattern-for-a-null-check.md):
   the pattern stays wherever the comparison would call an operator or would not mean the same.
+  In particular, `x is null` stays when `x` has an unsealed record type, because `x == null` could call a derived record's `Equals`.
+- The same overload checks apply in this direction.
+  In `Pick(x => x is null)`, writing `x == null` can make an overload that takes `Func<int, bool>` a candidate.
+  The rule also checks query methods that choose a range variable's type.
+- The [limits on combinations](ZA0651-Use-a-pattern-for-a-null-check.md) apply to both rules.
+  A check can have a fix only as part of Fix All.
+- The same checks for conditional code apply in this direction too.
+  A branch that supplies part of the pattern can leave the shared operator with a different operand.
 - A non-nullable value type keeps the pattern too, because its comparison with `null` would test nothing.
 - [`ZA0651`](ZA0651-Use-a-pattern-for-a-null-check.md) writes the pattern instead.
-  [The pair table](../Which-rule-owns-which-gap.md#pairs-and-their-default-halves) names the [default half](../../Terms.md), and a file that enables both gets `ZA0651`.
+  [The pair table](../Which-rule-owns-which-gap.md#pairs-and-their-default-halves) names the [default half](../../Terms.md), and `ZA0651` owns the check where both halves are enabled from one source.
   Its page says how Roslynator's `RCS1248` relates to the pair.

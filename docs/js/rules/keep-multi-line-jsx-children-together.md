@@ -35,7 +35,7 @@ const view = (
 - Two single-line children belong to [`keep-single-line-jsx-children-together`](keep-single-line-jsx-children-together.md).
 - Prettier keeps a blank line the author wrote between the children of an element without text, so the rule removes what the formatter leaves.
 - An element with text among its children is left as written, because Prettier removes every blank line of such an element.
-- No preset enables the rule, because [`separate-multi-line-jsx-children`](separate-multi-line-jsx-children.md) separates the children at the `strong` level.
+- No preset enables the rule, because [`separate-multi-line-jsx-children`](separate-multi-line-jsx-children.md) separates the children at the `stanza` level.
 
 ## C# counterpart
 

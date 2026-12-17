@@ -42,7 +42,8 @@ public sealed class SeparateAssertionRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateAssertionRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -113,6 +114,7 @@ public sealed class SeparateAssertionRunsTests
 		AnalyzerRunResult plain =
 			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 
 				analyzerConfigOptions: new Dictionary<string, string>
 				{
@@ -126,6 +128,7 @@ public sealed class SeparateAssertionRunsTests
 		AnalyzerRunResult dotted =
 			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 
 				analyzerConfigOptions: new Dictionary<string, string>
 				{
@@ -139,6 +142,7 @@ public sealed class SeparateAssertionRunsTests
 		AnalyzerRunResult dottedAlone =
 			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 
 				analyzerConfigOptions: new Dictionary<string, string>
 				{
@@ -170,6 +174,7 @@ public sealed class SeparateAssertionRunsTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 
 				analyzerConfigOptions: new Dictionary<string, string>
 				{
@@ -203,17 +208,22 @@ public sealed class SeparateAssertionRunsTests
 		var none = new Dictionary<string, string> { ["stanza_assertion_roots"] = "none" };
 
 		AnalyzerRunResult defaults =
-			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		AnalyzerRunResult assertions =
 			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 				analyzerConfigOptions: none
 			);
 
 		AnalyzerRunResult calls =
 			await RoslynTestHarness.ReportAsync<SeparateInvocationRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 				analyzerConfigOptions: none
 			);
 
@@ -280,11 +290,15 @@ public sealed class SeparateAssertionRunsTests
 
 		// By default Verify is no root, so the two calls of That form an invocation run.
 		AnalyzerRunResult asCalls =
-			await RoslynTestHarness.ReportAsync<SeparateInvocationRunsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateInvocationRunsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		AnalyzerRunResult asAssertions =
 			await RoslynTestHarness.ReportAsync<SeparateAssertionRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 				analyzerConfigOptions: roots
 			);
 
@@ -294,6 +308,7 @@ public sealed class SeparateAssertionRunsTests
 		AnalyzerRunResult withRoots =
 			await RoslynTestHarness.ReportAsync<SeparateInvocationRunsAnalyzer>(
 				source,
+				TestRuleSets.GroupingRules,
 				analyzerConfigOptions: roots
 			);
 
@@ -340,7 +355,8 @@ public sealed class SeparateAssertionRunsTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateAssertionRunsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(2, result.Diagnostics);
@@ -348,7 +364,11 @@ public sealed class SeparateAssertionRunsTests
 
 		AnalyzerRunResult off = await RoslynTestHarness.ReportRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [], off: DiagnosticDescriptors.SeparateAssertionRuns)
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateAssertionRuns],
+				off: DiagnosticDescriptors.SeparateAssertionRuns
+			)
 		);
 
 		Assert.IsEmpty(
@@ -375,7 +395,11 @@ public sealed class SeparateAssertionRunsTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.ReportRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [], off: DiagnosticDescriptors.SeparateAssertionRuns)
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateAssertionRuns],
+				off: DiagnosticDescriptors.SeparateAssertionRuns
+			)
 		);
 
 		Assert.IsEmpty(result.Diagnostics);
@@ -428,7 +452,11 @@ public sealed class SeparateAssertionRunsTests
 
 		AnalyzerRunResult handedOver = await RoslynTestHarness.RunRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [], off: DiagnosticDescriptors.SeparateInvocationRuns)
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateAssertionRuns],
+				off: DiagnosticDescriptors.SeparateInvocationRuns
+			)
 		);
 
 		Assert.HasCount(1, handedOver.Diagnostics);
@@ -464,7 +492,11 @@ public sealed class SeparateAssertionRunsTests
 
 		AnalyzerRunResult handedOver = await RoslynTestHarness.ReportRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [], off: DiagnosticDescriptors.SeparateDeclarationRuns)
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateAssertionRuns],
+				off: DiagnosticDescriptors.SeparateDeclarationRuns
+			)
 		);
 
 		Assert.HasCount(1, handedOver.Diagnostics);
@@ -548,7 +580,7 @@ public sealed class SeparateAssertionRunsTests
 				source,
 
 				TestRuleSets.WithOneOff(
-					on: [],
+					on: [DiagnosticDescriptors.SeparateAssertionRuns],
 					off: DiagnosticDescriptors.SeparateConditionalBlock
 				)
 			);
@@ -599,7 +631,7 @@ public sealed class SeparateAssertionRunsTests
 				source,
 
 				TestRuleSets.WithOneOff(
-					on: [],
+					on: [DiagnosticDescriptors.SeparateAssertionRuns],
 					off: DiagnosticDescriptors.SeparateRegionMarker
 				)
 			);

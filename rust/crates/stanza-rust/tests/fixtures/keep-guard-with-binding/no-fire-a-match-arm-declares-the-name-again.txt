@@ -1,0 +1,9 @@
+=== before ===
+fn check(k: Option<u8>) -> bool {
+    let x = limit();
+
+    if match k { Some(x) => x > 0, None => false } {
+        return false;
+    }
+    x > 0
+}

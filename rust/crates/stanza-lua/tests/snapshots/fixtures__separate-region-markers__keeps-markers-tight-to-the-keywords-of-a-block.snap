@@ -1,0 +1,6 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: separate-region-markers (InsertBlankLine { before: 2 })
+line 4: separate-region-markers (InsertBlankLine { before: 3 })

@@ -572,7 +572,7 @@ public sealed partial class ConvergenceTests
 			DiagnosticDescriptors.OrderElementsOfDocumentationComment,
 			DiagnosticDescriptors.KeepDocumentationCommentWithDeclaration,
 			DiagnosticDescriptors.LayOutItemsOfDocumentationList,
-			DiagnosticDescriptors.OrderItemsOfDocumentationList,
+			DiagnosticDescriptors.OrderElementsOfDocumentationList,
 			DiagnosticDescriptors.WriteEmptyElementAsSelfClosingTag,
 			DiagnosticDescriptors.SeparateSlashOfSelfClosingTag
 		);
@@ -614,6 +614,7 @@ public sealed partial class ConvergenceTests
 				{
 					case 1:
 						return 1;
+
 					default:
 						return 0;
 				}

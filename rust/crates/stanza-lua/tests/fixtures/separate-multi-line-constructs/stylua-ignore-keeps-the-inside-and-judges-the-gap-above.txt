@@ -1,0 +1,47 @@
+=== before ===
+local a = 1
+-- stylua: ignore
+local matrix = {
+  { 0, 0, 0 },
+  { 0, 0, 0 },
+}
+local function f()
+  work(
+    1
+  )
+  more()
+end
+-- stylua: ignore
+local function g()
+  work(
+    1
+  )
+  more()
+end
+local b = 2
+=== after ===
+local a = 1
+
+-- stylua: ignore
+local matrix = {
+  { 0, 0, 0 },
+  { 0, 0, 0 },
+}
+
+local function f()
+  work(
+    1
+  )
+
+  more()
+end
+
+-- stylua: ignore
+local function g()
+  work(
+    1
+  )
+  more()
+end
+
+local b = 2

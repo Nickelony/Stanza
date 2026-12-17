@@ -9,7 +9,7 @@ namespace Nickelony.Stanza.Analyzers.Tests.Convergence;
 
 public sealed partial class ConvergenceTests
 {
-	// The rules that keep single-line siblings of a list together, which ship on.
+	// The rules that keep single-line siblings of a list together.
 	private static readonly DiagnosticDescriptor[] s_singleLineTightRules =
 	[
 		.. SiblingRuleSets.All.Select(siblings => siblings.KeepSingleLine),
@@ -662,11 +662,11 @@ public sealed partial class ConvergenceTests
 		string fixedSource
 	)
 	{
-		// The single-line tight rules ship on and would take the gaps once the join leaves single lines, so they stay off.
+		// The single-line tight rules would take the gaps once the join leaves single lines, so they stay off.
 		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
 		{
 			DiagnosticOptions = TestRuleSets.OnSuppressingOthersOf(
-				[separating],
+				[separating, DiagnosticDescriptors.CollapseEmptyBlocks],
 				s_singleLineTightRules
 			),
 		};
@@ -731,10 +731,10 @@ public sealed partial class ConvergenceTests
 
 		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
 		{
-			DiagnosticOptions = new Dictionary<string, ReportDiagnostic>
-			{
-				[DiagnosticDescriptors.RemoveElseAfterJump.Id] = ReportDiagnostic.Warn,
-			},
+			DiagnosticOptions = TestRuleSets.Only(
+				DiagnosticDescriptors.RemoveElseAfterJump,
+				DiagnosticDescriptors.SeparateMultiLineConstructs
+			),
 		};
 
 		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
@@ -755,7 +755,16 @@ public sealed partial class ConvergenceTests
 	{
 		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
 		{
-			DiagnosticOptions = TestRuleSets.OnSuppressingOthersOf([], s_singleLineTightRules),
+			DiagnosticOptions = TestRuleSets.OnSuppressingOthersOf(
+				[
+					DiagnosticDescriptors.CollapseEmptyBlocks,
+					DiagnosticDescriptors.SeparateMultiLineConstructs,
+					DiagnosticDescriptors.SeparateMultiLineSwitchSections,
+					DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms,
+				],
+
+				s_singleLineTightRules
+			),
 		};
 
 		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
@@ -797,7 +806,18 @@ public sealed partial class ConvergenceTests
 				}
 				""";
 
-		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(expected: fixedSource, source);
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
+			expected: fixedSource,
+			source,
+
+			new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = TestRuleSets.Only(
+					DiagnosticDescriptors.CollapseEmptyBlocks,
+					DiagnosticDescriptors.SeparateMultiLineConstructs
+				),
+			}
+		);
 	}
 
 	// A multi-line accessor stands in its own gaps, so a collapse writes what the accessor rule would.
@@ -942,7 +962,7 @@ public sealed partial class ConvergenceTests
 		);
 	}
 
-	// A Fix All that ran the rule of the lower gaps first would leave the lone const tight above, were only the first of them held.
+	// A Fix All that ran the rule of the lower gaps first would leave the lone const tight above, if only the first of them waited.
 	[TestMethod]
 	public async Task TwoGapsOfOneRuleWaitTogetherForTheGapAnotherRuleAsksForAboveThem()
 	{
@@ -975,6 +995,7 @@ public sealed partial class ConvergenceTests
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
 			DiagnosticDescriptors.SeparateMemberGroups,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
 			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns
 		);
 

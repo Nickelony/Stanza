@@ -1,0 +1,13 @@
+=== before ===
+local function load(path)
+  if not path then return nil end
+  -- Open it.
+  return io.open(path)
+end
+=== after ===
+local function load(path)
+  if not path then return nil end
+
+  -- Open it.
+  return io.open(path)
+end

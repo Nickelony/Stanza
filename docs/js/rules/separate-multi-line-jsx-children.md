@@ -1,6 +1,6 @@
 # separate-multi-line-jsx-children
 
-**Level: strong.**
+**Level: stanza.**
 Adds a blank line between two children of a JSX element when either spans more than one line,
 so a multi-line element stands apart from its siblings.
 

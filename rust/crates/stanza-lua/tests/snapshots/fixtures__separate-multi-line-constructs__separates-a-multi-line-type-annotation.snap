@@ -1,0 +1,7 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 5: separate-multi-line-constructs (InsertBlankLine { before: 4 })
+line 6: separate-multi-line-constructs (InsertBlankLine { before: 5 })
+line 10: separate-multi-line-constructs (InsertBlankLine { before: 9 })

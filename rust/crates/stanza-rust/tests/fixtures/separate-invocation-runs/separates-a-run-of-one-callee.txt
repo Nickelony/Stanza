@@ -1,0 +1,31 @@
+=== before ===
+fn report(total: u32) {
+    let line = format!("{total}");
+    println!("Total:");
+    println!("{line}");
+    out.write(&line);
+    out.write(b"\n");
+    let _ = out.flush();
+    out.close();
+    log(total);
+    log(total + 1);
+    done()
+}
+=== after ===
+fn report(total: u32) {
+    let line = format!("{total}");
+
+    println!("Total:");
+    println!("{line}");
+
+    out.write(&line);
+    out.write(b"\n");
+
+    let _ = out.flush();
+    out.close();
+
+    log(total);
+    log(total + 1);
+
+    done()
+}

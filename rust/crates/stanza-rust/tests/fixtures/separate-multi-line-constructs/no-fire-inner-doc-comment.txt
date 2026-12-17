@@ -1,0 +1,5 @@
+=== before ===
+//! The crate docs.
+//! They span two lines.
+fn a() {}
+fn b() {}

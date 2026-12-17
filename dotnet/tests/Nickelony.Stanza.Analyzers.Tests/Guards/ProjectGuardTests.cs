@@ -141,17 +141,11 @@ public sealed partial class ProjectGuardTests
 		{
 			string directory = RepositoryPaths.Below("dotnet", "src", project);
 
-			// The analyzer compiles the markup engine but the formatter only the tools run, so the self-check does too.
-			string formatting = Path.Combine(directory, "Formatting") + Path.DirectorySeparatorChar;
-
 			string[] missing =
 			[
 				.. RepositoryFiles
 					.Under(directory, "*.cs")
-					.Where(source =>
-						!source.StartsWith(formatting, StringComparison.OrdinalIgnoreCase)
-						&& !compiled.Contains(source, StringComparer.OrdinalIgnoreCase)
-					),
+					.Where(source => !compiled.Contains(source, StringComparer.OrdinalIgnoreCase)),
 			];
 
 			Assert.IsNotEmpty(
@@ -311,6 +305,27 @@ public sealed partial class ProjectGuardTests
 	}
 
 	[TestMethod]
+	[DataRow(false, "net8.0")]
+	[DataRow(true, "net10.0")]
+	public async Task TheAnalyzerTestsUseTheRuntimeForTheirRoslynLeg(bool newest, string target)
+	{
+		using JsonDocument document = await EvaluateAsync(
+			"tests/Nickelony.Stanza.Analyzers.Tests/Nickelony.Stanza.Analyzers.Tests.csproj",
+			$"-p:StanzaNewestRoslyn={newest}",
+			"-getProperty:TargetFramework,StanzaRoslynVersion"
+		);
+
+		Assert.AreEqual(
+			target,
+
+			document
+				.RootElement.GetProperty("Properties")
+				.GetProperty("TargetFramework")
+				.GetString()
+		);
+	}
+
+	[TestMethod]
 	public void TheRoslynVersionFloorMatchesWhatTheAnalyzerReadmeAdvertises()
 	{
 		var packages = XDocument.Load(RepositoryPaths.Below("dotnet", "Directory.Packages.props"));
@@ -364,7 +379,10 @@ public sealed partial class ProjectGuardTests
 		];
 	}
 
-	private static async Task<JsonDocument> EvaluateAsync(string project, string selection)
+	private static async Task<JsonDocument> EvaluateAsync(
+		string project,
+		params string[] selections
+	)
 	{
 		ProcessStartInfo start = new(DotnetHost.Executable)
 		{
@@ -376,7 +394,9 @@ public sealed partial class ProjectGuardTests
 
 		start.ArgumentList.Add("msbuild");
 		start.ArgumentList.Add(project);
-		start.ArgumentList.Add(selection);
+
+		foreach (string selection in selections)
+			start.ArgumentList.Add(selection);
 
 		RunResult result = await ChildProcess.RunAsync(
 			start,
@@ -392,16 +412,37 @@ public sealed partial class ProjectGuardTests
 	// The evaluated items, because Directory.Build.props attaches the pair and a project can only update it.
 	private static async Task<string[]> ReadAttachedAnalyzersAsync(string project)
 	{
-		using JsonDocument document = await EvaluateAsync(project, "-getItem:ProjectReference");
+		using JsonDocument document = await EvaluateAsync(
+			project,
+			"-getItem:ProjectReference,EditorConfigFiles,PackageVersion"
+		);
 
-		if (
-			!document
-				.RootElement.GetProperty("Items")
-				.TryGetProperty("ProjectReference", out JsonElement references)
-		)
-		{
+		JsonElement items = document.RootElement.GetProperty("Items");
+
+		Assert.Contains(
+			PresetFiles.ToPath("stanza.warning"),
+
+			items
+				.GetProperty("EditorConfigFiles")
+				.EnumerateArray()
+				.Select(file => file.GetProperty("FullPath").GetString()),
+
+			$"{project} does not load the shipped Stanza preset at warning."
+		);
+
+		Assert.AreEqual(
+			Path.GetFileNameWithoutExtension(project).EndsWith(".Tests", StringComparison.Ordinal),
+
+			items
+				.GetProperty("PackageVersion")
+				.EnumerateArray()
+				.Any(package => package.GetProperty("Identity").GetString() == "System.Text.Json"),
+
+			$"{project} should pin System.Text.Json only if it runs tests."
+		);
+
+		if (!items.TryGetProperty("ProjectReference", out JsonElement references))
 			return [];
-		}
 
 		return
 		[

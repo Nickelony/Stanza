@@ -15,12 +15,15 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 
     units = container.units
     last = len(units) - 1
+
     start, end = find_guard_run(container, context)
+
     first = min(end, last)
+    gaps = context.environment.options.base_call_gaps
 
     # The gap below the call that opens the body, the first statement below the guards, and the gap above the last.
-    opens = index == first and first < last and is_base_call(units[first].node)
-    closes = index == last - 1 and index >= start and is_base_call(units[last].node)
+    opens = gaps != "closing" and index == first and first < last and is_base_call(units[first].node)
+    closes = gaps != "opening" and index == last - 1 and index >= start and is_base_call(units[last].node)
 
     return opens or closes
 
@@ -28,7 +31,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 RULE = Rule(
     code="ZA3014",
     name="separate-base-call",
-    level="strong",
+    level="stanza",
     message="Add a blank line beside this base call.",
     description="Separate a super() call that opens or closes a function body from the statements beside it.",
     claim=_claim,

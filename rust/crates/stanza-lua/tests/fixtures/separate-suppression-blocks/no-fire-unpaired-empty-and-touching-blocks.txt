@@ -1,0 +1,14 @@
+=== before ===
+load()
+-- stylua: ignore start
+-- stylua: ignore end
+apply()
+-- stylua: ignore end
+local function f()
+  -- stylua: ignore start
+  local a   = 1
+  -- stylua: ignore end
+  -- stylua: ignore start
+  local b   = 2
+  -- stylua: ignore end
+end

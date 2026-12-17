@@ -6,7 +6,7 @@ using Nickelony.Stanza.Markup.Files;
 using Nickelony.Stanza.Tests.Shared;
 
 using static Nickelony.Stanza.Markup.Tests.MarkupFixtures;
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
+using static Nickelony.Stanza.Markup.Tests.MarkupFormatFixtures;
 
 namespace Nickelony.Stanza.Markup.Tests;
 
@@ -836,6 +836,65 @@ public sealed class MarkupToolSelectionTests
 		Assert.AreEqual(0, result.ExitCode);
 		Assert.Contains("1 file(s) formatted.", result.Output);
 		Assert.AreEqual(LineFeed(Formatted), directory.Read("src/sample.txt"));
+	}
+
+	[TestMethod]
+	[DataRow("**/one.xml")]
+	[DataRow("skip/*")]
+	[DataRow("*/one.xml")]
+	public void AGlobMatchingOnlyInAnExcludedDirectoryWarnsWithoutReadingTheFile(string pattern)
+	{
+		using TempDirectory directory = new();
+		_ = directory.Write("skip/one.xml", "<invalid");
+
+		RunResult relaxed = Run(directory, "format", "--exclude", "skip", pattern);
+		RunResult strict = Run(directory, "check", "--strict", "--exclude", "skip", pattern);
+
+		Assert.AreEqual(0, relaxed.ExitCode);
+		Assert.AreEqual(2, strict.ExitCode);
+		Assert.Contains("all of them are excluded", relaxed.Error);
+		Assert.Contains("all of them are excluded", strict.Error);
+		Assert.AreEqual("<invalid", directory.Read("skip/one.xml"));
+	}
+
+	[TestMethod]
+	[DataRow("skip")]
+	[DataRow("skip/one.xml")]
+	public void AGlobCountsMatchesExcludedByDirectoryAndByFileTogether(string exclude)
+	{
+		using TempDirectory directory = new();
+
+		_ = directory.Write("skip/one.xml", "<invalid");
+		_ = directory.Write("other/one.xml", "<invalid");
+		_ = directory.Write("third/one.xml", "<invalid");
+		_ = directory.Write("skip/deeper/one.xml", "<invalid");
+
+		RunResult result = Run(
+			directory,
+			"check",
+			"--exclude",
+			exclude,
+			"--exclude",
+			"**/one.xml",
+			"*/one.xml"
+		);
+
+		Assert.AreEqual(0, result.ExitCode);
+		Assert.Contains("matched 3 file(s), but all of them are excluded", result.Error);
+	}
+
+	[TestMethod]
+	public void AGlobMissingFromAnExcludedDirectoryStillFails()
+	{
+		using TempDirectory directory = new();
+
+		_ = directory.Write("skip/one.xml", "<a/>");
+		_ = directory.Write("skip/sub/two.xml", "<a/>");
+
+		RunResult result = Run(directory, "check", "--exclude", "skip", "*/two.xml");
+
+		Assert.AreEqual(2, result.ExitCode);
+		Assert.Contains("does not match any file", result.Error);
 	}
 
 	[TestMethod]

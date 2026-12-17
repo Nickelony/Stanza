@@ -1,0 +1,134 @@
+=== return-gaps ===
+multiline-or-unrelated
+=== before ===
+local function sibling_field()
+  check(order.id)
+  return order.total
+end
+
+local function similar_spelling()
+  check(order.id)
+  return order.identifier
+end
+
+local function method()
+  order:refresh()
+  return order.total
+end
+
+local function sibling_write()
+  order.customer.id = id
+  return order.customer.name
+end
+
+local function nested_field()
+  check((order.customer).id)
+  return order.customer.name
+end
+
+local function returned_call()
+  check(order.id)
+  return order.total()
+end
+
+local function index()
+  check(order.items[order.index].id)
+  return order.total
+end
+
+local function shadowed()
+  visit(function(order) return order.id end)
+  return order.id
+end
+
+local function captured_sibling()
+  visit(function() return order.id end)
+  return order.total
+end
+
+local function dot_call()
+  order.refresh()
+  return nil, order.total
+end
+
+local function method_declaration()
+  function order:refresh() end
+  return order.total
+end
+
+local function call_result()
+  check(order:read().id)
+  return order.id
+end
+=== after ===
+local function sibling_field()
+  check(order.id)
+
+  return order.total
+end
+
+local function similar_spelling()
+  check(order.id)
+
+  return order.identifier
+end
+
+local function method()
+  order:refresh()
+
+  return order.total
+end
+
+local function sibling_write()
+  order.customer.id = id
+
+  return order.customer.name
+end
+
+local function nested_field()
+  check((order.customer).id)
+
+  return order.customer.name
+end
+
+local function returned_call()
+  check(order.id)
+
+  return order.total()
+end
+
+local function index()
+  check(order.items[order.index].id)
+
+  return order.total
+end
+
+local function shadowed()
+  visit(function(order) return order.id end)
+
+  return order.id
+end
+
+local function captured_sibling()
+  visit(function() return order.id end)
+
+  return order.total
+end
+
+local function dot_call()
+  order.refresh()
+
+  return nil, order.total
+end
+
+local function method_declaration()
+  function order:refresh() end
+
+  return order.total
+end
+
+local function call_result()
+  check(order:read().id)
+
+  return order.id
+end

@@ -8,7 +8,6 @@ from collections.abc import Callable
 def is_section_break(index: int, tight: Callable[[int], bool], inside: Callable[[int], bool]) -> bool:
     """Tells whether a gap separates tight sections, preserving a lone unit between two such sections too."""
     before, after = tight(index - 1), tight(index + 1)
-
     if before and after:
         return True
 

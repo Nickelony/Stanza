@@ -6,12 +6,13 @@ import pytest
 
 from tests.helpers import CONFIGS, same_tree_ignoring_keyword_names
 
-NAMING = CONFIGS["strong"]
+NAMING = CONFIGS["stanza"]
 NO_NAMING = CONFIGS["minimal"]
 
 
 @pytest.mark.parametrize(
     ("before", "after"),
+
     [
         ("f(a, b)\n", "f(x=a, y=b)\n"),
         ("f(a, b)\n", "f(a, y=b)\n"),
@@ -27,6 +28,7 @@ def test_a_call_may_pass_a_tail_of_its_positional_arguments_by_name(before: str,
 
 @pytest.mark.parametrize(
     ("before", "after"),
+
     [
         ("f(a, b)\n", "f(x=b, y=a)\n"),
         ("f(a, k=1)\n", "f(x=a)\n"),

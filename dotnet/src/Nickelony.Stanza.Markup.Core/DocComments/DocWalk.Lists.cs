@@ -166,16 +166,45 @@ internal static partial class DocWalk
 	{
 		string name = item.Name;
 
-		if (depth >= MaxElementDepth || item.IsEmpty || DocElementNames.IsParagraphMarker(name) || DocElementNames.IsUnreadable(name))
+		if (
+			depth >= MaxElementDepth
+			|| item.IsEmpty
+			|| item.IsSpacePreserved
+			|| DocElementNames.IsParagraphMarker(name)
+			|| DocElementNames.IsUnreadable(name)
+		)
+		{
 			return false;
+		}
 
 		foreach (DocNode node in item.Body)
 		{
+			if (node is DocText text && HoldsBlankLine(text.Text))
+				return false;
+
 			if (node is DocElement { IsEmpty: false } nested && !IsWritableItem(nested, depth + 1))
 				return false;
 		}
 
 		return true;
+	}
+
+	private static bool HoldsBlankLine(string text)
+	{
+		int previous = -1;
+
+		for (int offset = 0; offset < text.Length; offset++)
+		{
+			if (text[offset] != '\n')
+				continue;
+
+			if (previous >= 0 && MarkupWhitespace.IsBlank(text, previous + 1, offset))
+				return true;
+
+			previous = offset;
+		}
+
+		return false;
 	}
 
 	public static bool HoldsAList(DocElement element, int depth)

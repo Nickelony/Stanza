@@ -1,0 +1,16 @@
+=== before ===
+fn outer() -> u32 {
+    let base = 1;
+    fn one() -> u32 { 1 }
+    fn two() -> u32 { 2 }
+    one() + two() + base
+}
+=== after ===
+fn outer() -> u32 {
+    let base = 1;
+
+    fn one() -> u32 { 1 }
+    fn two() -> u32 { 2 }
+
+    one() + two() + base
+}

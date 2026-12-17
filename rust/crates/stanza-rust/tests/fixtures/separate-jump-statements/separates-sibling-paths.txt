@@ -1,0 +1,222 @@
+=== return-gaps ===
+multiline-or-unrelated
+=== before ===
+fn sibling_field() {
+    check(order.id);
+    return order.total;
+}
+
+fn similar_spelling() {
+    check(order.id);
+    return order.identifier;
+}
+
+fn method() {
+    order.refresh();
+    return order.total;
+}
+
+fn sibling_write() {
+    order.customer.id = id;
+    return order.customer.name;
+}
+
+fn nested_field() {
+    check((order.customer).id);
+    return order.customer.name;
+}
+
+fn returned_call() {
+    check(order.id);
+    return order.total();
+}
+
+fn index() {
+    check(order.items[order.index].id);
+    return order.total;
+}
+
+fn shadowed() {
+    visit(|order| order.id);
+    return order.id;
+}
+
+fn captured_sibling() {
+    visit(|| order.id);
+    return order.total;
+}
+
+fn raw_macro() {
+    dbg!(r#order /* field */ .id);
+    return order.total;
+}
+
+fn self_fields() {
+    check(self.id);
+    return self.total;
+}
+
+fn tuple_fields() {
+    check(pair.0);
+    return pair.1;
+}
+
+fn call_result() {
+    check(order.read().id);
+    return order.id;
+}
+
+fn qualified_siblings() {
+    helpers::one();
+    return helpers::two();
+}
+
+fn qualified_receiver() {
+    helpers.next();
+    return helpers::next();
+}
+
+fn qualified_module() {
+    check(helpers);
+    return helpers::next();
+}
+
+fn qualified_self() {
+    check(self::ANSWER);
+    return self;
+}
+
+fn qualified_fields() {
+    check(data::ORDER.id);
+    return data::ORDER.total;
+}
+
+fn shared_const_argument() {
+    helpers::one::<{ cfg::N }>();
+    return helpers::two::<{ cfg::N }>();
+}
+
+fn only_a_const_argument() {
+    check(cfg::N);
+    return helpers::two::<{ cfg::N }>();
+}
+=== after ===
+fn sibling_field() {
+    check(order.id);
+
+    return order.total;
+}
+
+fn similar_spelling() {
+    check(order.id);
+
+    return order.identifier;
+}
+
+fn method() {
+    order.refresh();
+
+    return order.total;
+}
+
+fn sibling_write() {
+    order.customer.id = id;
+
+    return order.customer.name;
+}
+
+fn nested_field() {
+    check((order.customer).id);
+
+    return order.customer.name;
+}
+
+fn returned_call() {
+    check(order.id);
+
+    return order.total();
+}
+
+fn index() {
+    check(order.items[order.index].id);
+
+    return order.total;
+}
+
+fn shadowed() {
+    visit(|order| order.id);
+
+    return order.id;
+}
+
+fn captured_sibling() {
+    visit(|| order.id);
+
+    return order.total;
+}
+
+fn raw_macro() {
+    dbg!(r#order /* field */ .id);
+
+    return order.total;
+}
+
+fn self_fields() {
+    check(self.id);
+
+    return self.total;
+}
+
+fn tuple_fields() {
+    check(pair.0);
+
+    return pair.1;
+}
+
+fn call_result() {
+    check(order.read().id);
+
+    return order.id;
+}
+
+fn qualified_siblings() {
+    helpers::one();
+
+    return helpers::two();
+}
+
+fn qualified_receiver() {
+    helpers.next();
+
+    return helpers::next();
+}
+
+fn qualified_module() {
+    check(helpers);
+
+    return helpers::next();
+}
+
+fn qualified_self() {
+    check(self::ANSWER);
+
+    return self;
+}
+
+fn qualified_fields() {
+    check(data::ORDER.id);
+
+    return data::ORDER.total;
+}
+
+fn shared_const_argument() {
+    helpers::one::<{ cfg::N }>();
+
+    return helpers::two::<{ cfg::N }>();
+}
+
+fn only_a_const_argument() {
+    check(cfg::N);
+
+    return helpers::two::<{ cfg::N }>();
+}

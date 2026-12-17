@@ -1,0 +1,15 @@
+=== before ===
+local t = {}
+
+for _, x in ipairs(xs) do
+  table.insert(t, x)
+  local t = {}
+  use(t)
+end
+=== after ===
+local t = {}
+for _, x in ipairs(xs) do
+  table.insert(t, x)
+  local t = {}
+  use(t)
+end

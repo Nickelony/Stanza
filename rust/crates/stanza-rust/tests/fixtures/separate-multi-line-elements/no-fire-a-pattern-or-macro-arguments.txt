@@ -1,0 +1,18 @@
+=== before ===
+fn main() {
+    let Point {
+        x,
+        y: Inner {
+            a,
+        },
+        z,
+    } = point;
+    println!(
+        "{:?} {}",
+        Point {
+            x: 1,
+        },
+        last,
+    );
+    run(first, second);
+}

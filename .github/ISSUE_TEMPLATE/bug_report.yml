@@ -7,11 +7,16 @@ body:
     id: product
     attributes:
       label: Which product is affected?
-      description: The package the problem is in, or the documentation.
       options:
         - Nickelony.Stanza.Analyzers
         - Nickelony.Stanza.Markup (stanza-markup)
         - Nickelony.Stanza.Format (stanza-format)
+        - eslint-plugin-stanza (JavaScript and TypeScript)
+        - stylelint-config-stanza (CSS, SCSS and CSS-in-JS)
+        - nickelony-stanza (Python, stanza-py)
+        - stanza-rs (Rust)
+        - stanza-lua (Lua)
+        - Configurator
         - Documentation
     validations:
       required: true
@@ -19,10 +24,11 @@ body:
   - type: input
     id: version
     attributes:
-      label: Version
+      label: Version, commit or page URL
       description: >-
-        The package version, or the output of the tool's `--version` (`dotnet <tool> --version` when the tool is installed locally).
-      placeholder: 0.9.0
+        Give the package or tool version. For a local .NET tool, run `dotnet <tool> --version`.
+        For a source build, give the commit you used.
+        For the configurator or documentation, link to the affected page.
     validations:
       required: true
 
@@ -31,10 +37,9 @@ body:
     attributes:
       label: Environment
       description: >-
-        The host the problem appears in: the edition and version of Visual Studio,
-        of Visual Studio Code (with the version of its C# extension) or of the .NET SDK,
-        plus the operating system.
-      placeholder: Visual Studio 17.11.5 on Windows 11 / dotnet 8.0.404 on Ubuntu 24.04
+        Include the operating system and the names and versions of any relevant editors,
+        extensions, SDKs, runtimes, linters, formatters or browsers.
+      placeholder: Visual Studio 17.11.5 on Windows 11
     validations:
       required: false
 
@@ -43,8 +48,9 @@ body:
     attributes:
       label: Minimal reproduction
       description: >-
-        The smallest input that shows the problem:
-        a C# snippet for the analyzer rules, or the files a tool ran on and the command line that ran it.
+        Share the smallest input that shows the problem and the command or editor steps that trigger it.
+        For the configurator, list the settings and steps to reproduce the problem.
+        For documentation, quote the affected passage.
       render: text
     validations:
       required: true
@@ -52,18 +58,18 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: Expected versus actual output
-      description: What you expected to happen, and what happened instead.
+      label: Expected and actual behavior
+      description: What you expected and what happened instead.
     validations:
       required: true
 
   - type: textarea
-    id: editorconfig
+    id: configuration
     attributes:
-      label: Relevant .editorconfig lines
+      label: Relevant settings
       description: >-
-        The `.editorconfig` lines that apply:
-        the severity of each rule the report is about, and any option the rule or the tool reads.
-      render: ini
+        Include the configuration lines that apply, such as rule severities and options
+        from your `.editorconfig` or linter config.
+      render: text
     validations:
       required: false

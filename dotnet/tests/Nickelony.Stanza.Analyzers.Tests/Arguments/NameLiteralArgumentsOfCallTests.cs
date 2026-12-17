@@ -14,6 +14,271 @@ namespace Nickelony.Stanza.Analyzers.Tests.Arguments;
 [TestClass]
 public sealed class NameLiteralArgumentsOfCallTests
 {
+	[TestMethod]
+	[DataRow("from")]
+	[DataRow("where")]
+	[DataRow("select")]
+	[DataRow("group")]
+	[DataRow("into")]
+	[DataRow("orderby")]
+	[DataRow("join")]
+	[DataRow("let")]
+	[DataRow("on")]
+	[DataRow("equals")]
+	[DataRow("by")]
+	[DataRow("ascending")]
+	[DataRow("descending")]
+	public async Task AQueryKeywordStaysPositionalInASelector(string name)
+	{
+		string source = $$"""
+			using System.Linq;
+			class C
+			{
+				int Pick(int i, bool {{name}}) => i;
+				object Run(int[] items) => from i in items select Pick(i, true);
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<NameLiteralArgumentsOfCallAnalyzer>(source, Rule);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task AQueryKeywordStaysPositionalInAJoinSource()
+	{
+		const string source = """
+			using System.Linq;
+			class C
+			{
+				int[] Items(int i, bool on) => new[] { i };
+				object Run(int[] items) => from i in items join j in Items(1, true) on i equals j select i;
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<NameLiteralArgumentsOfCallAnalyzer>(source, Rule);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task ASecondFromCanTakeTheSelectAsAnExpressionTree()
+	{
+		const string source = """
+			using System.Linq;
+			class C
+			{
+				bool Filter(string value, bool valid) => valid;
+				object Run(IQueryable<string> items) =>
+					from x in items from y in items select Filter(y, true);
+			}
+			""";
+
+		Assert.IsEmpty(
+			(
+				await RoslynTestHarness.RunAsync<NameLiteralArgumentsOfCallAnalyzer>(source, Rule)
+			).Diagnostics
+		);
+	}
+
+	[TestMethod]
+	[DataRow(64)]
+	[DataRow(65)]
+	[DataRow(80)]
+	public async Task ABuilderWithoutDirectivesKeepsEveryName(int count)
+	{
+		string source =
+			"class B { B Map(string key, bool ok) => this; B Run() => this"
+			+ string.Concat(Enumerable.Repeat(".Map(\"key\", true)", count))
+			+ "; }";
+
+		string fixedSource = source.Replace(", true", ", ok: true", StringComparison.Ordinal);
+		AnalyzerRunResult result = await RoslynTestHarness.RunFixAllAsync(source, Rule);
+
+		Assert.HasCount(count, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task AnAsyncLambdaEscapesAwaitWhenNamingALiteral()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			class C
+			{
+				int Pick(int i, bool @await) => 1;
+				Func<Task<int>> Run() => async () => { await Task.Yield(); return Pick(0, true); };
+			}
+			""";
+
+		const string fixedSource = """
+			using System.Threading.Tasks;
+			class C
+			{
+				int Pick(int i, bool @await) => 1;
+				Func<Task<int>> Run() => async () => { await Task.Yield(); return Pick(0, @await: true); };
+			}
+			""";
+
+		RoslynTestHarness.AssertFixedText(
+			fixedSource,
+			await RoslynTestHarness.RunAsync<NameLiteralArgumentsOfCallAnalyzer>(source, Rule)
+		);
+	}
+
+	[TestMethod]
+	[DataRow("")]
+	[DataRow("#define A\n")]
+	public async Task AConditionalLambdaReturnCanChangeTheNameOfALiteral(string view)
+	{
+		string source =
+			view
+			+ """
+				static class Sample
+				{
+					static void M(Func<int> n, bool enabled) { }
+					static void M(Func<string> s, bool cached) { }
+
+					static void Run() =>
+						M(() =>
+						{
+				#if A
+							return "s";
+				#else
+							return 1;
+				#endif
+						}, true);
+				}
+				""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<NameLiteralArgumentsOfCallAnalyzer>(source, Rule);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("")]
+	[DataRow("#define A\n")]
+	public async Task AConditionalOverloadCanChangeTheTypeOfALambdaParameter(string view)
+	{
+		string source =
+			view
+			+ """
+				sealed class First { public int Move(int n, bool enabled) => n; }
+				sealed class Second { public int Move(int n, bool cached) => n; }
+
+				static class Sample
+				{
+					static void Outer(int n, Func<First, int> map) { }
+					static void Outer(string s, Func<Second, int> map) { }
+
+					static void Run() =>
+						Outer((
+				#if A
+							"s"
+				#else
+							1
+				#endif
+						), x => x.Move(0, true));
+				}
+				""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<NameLiteralArgumentsOfCallAnalyzer>(source, Rule);
+
+		string otherView =
+			view.Length == 0 ? "#define A\n" + result.FixedText : result.FixedText[view.Length..];
+
+		AnalyzerRunResult other =
+			await RoslynTestHarness.ReportAsync<NameLiteralArgumentsOfCallAnalyzer>(
+				otherView,
+				Rule
+			);
+
+		Assert.IsEmpty(other.Diagnostics);
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	private const string ConditionalReceiver = """
+		sealed class First { public void M(int n, bool enabled) { } }
+		sealed class Second { public void M(int n, bool cached) { } }
+
+		static class Sample
+		{
+			static void Run() =>
+				(
+		#if A
+					new Second()
+		#else
+					new First()
+		#endif
+				).M(1, true);
+		}
+		""";
+
+	private const string ConditionalLocal = """
+		static class Sample
+		{
+			static void M(int n, bool enabled) { }
+			static void M(string s, bool cached) { }
+			static void Wrap(Action a) { }
+
+			static void Run() =>
+				Wrap(() =>
+				{
+					var value = (
+		#if A
+						"s"
+		#else
+						1
+		#endif
+					);
+					M(value, true);
+				});
+		}
+		""";
+
+	private const string SplitLambda = """
+		static class Sample
+		{
+			static void M(Action a, bool enabled, Action b = null, bool extra = false) { }
+
+			static void Run() =>
+				M(() => {
+		#if A
+				}, false, () => {
+		#endif
+				}, true);
+		}
+		""";
+
+	[TestMethod]
+	[DataRow(ConditionalReceiver, false)]
+	[DataRow(ConditionalReceiver, true)]
+	[DataRow(ConditionalLocal, false)]
+	[DataRow(SplitLambda, false)]
+	public async Task ABranchThatCanChangeTheLiteralParameterKeepsItPositional(
+		string source,
+		bool conditionalAccess
+	)
+	{
+		if (conditionalAccess)
+			source = source.Replace(").M", ")?.M", StringComparison.Ordinal);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunFixAllAsync(source, Rule);
+
+		AnalyzerRunResult other = await RoslynTestHarness.RunFixAllAsync(
+			"#define A\n" + result.FixedText,
+			Rule
+		);
+
+		Assert.IsEmpty(other.Diagnostics);
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
 	private static IReadOnlyDictionary<string, ReportDiagnostic> Rule { get; } =
 		TestRuleSets.Only(DiagnosticDescriptors.NameLiteralArgumentsOfCall);
 
@@ -994,61 +1259,44 @@ public sealed class NameLiteralArgumentsOfCallTests
 
 	[TestMethod]
 	[DataRow("")]
-	[DataRow("#define B\n")]
-	public async Task AConditionalDirectiveInsideALambdaArgumentStillLetsTheLiteralsBeNamed(
-		string view
-	)
+	[DataRow("#define A\n")]
+	public async Task AConditionalLambdaKeepsTheNamesAnInvisibleOverloadNeeds(string view)
 	{
-		// The lambda body holds the directive, so the list has the same arguments in each view.
 		string source =
 			view
 			+ """
-				internal static class Sample
+				static class Sample
 				{
-					internal static void M(System.Action a, bool b)
-					{
-					}
-
-					internal static void Call() =>
-						M(
-							() =>
-							{
-				#if B
-								Call();
+					static void M(Func<int> n, bool enabled) { }
+				#if A
+					static void M(Func<string> s, bool cached) { }
 				#endif
-							},
-							true
-						);
-				}
-				""";
-
-		string fixedSource =
-			view
-			+ """
-				internal static class Sample
-				{
-					internal static void M(System.Action a, bool b)
-					{
-					}
-
-					internal static void Call() =>
-						M(
-							() =>
-							{
-				#if B
-								Call();
+					static void Run() =>
+						M(() =>
+						{
+				#if A
+							return "s";
+				#else
+							return 1;
 				#endif
-							},
-							b: true
-						);
+						}, true);
 				}
 				""";
 
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<NameLiteralArgumentsOfCallAnalyzer>(source, Rule);
 
-		Assert.HasCount(1, result.Diagnostics);
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
+		string otherView =
+			view.Length == 0 ? "#define A\n" + result.FixedText : result.FixedText[view.Length..];
+
+		AnalyzerRunResult other =
+			await RoslynTestHarness.ReportAsync<NameLiteralArgumentsOfCallAnalyzer>(
+				otherView,
+				Rule
+			);
+
+		Assert.IsEmpty(other.Diagnostics);
+		Assert.IsEmpty(result.Diagnostics);
 	}
 
 	[TestMethod]
@@ -1441,5 +1689,134 @@ public sealed class NameLiteralArgumentsOfCallTests
 
 		RoslynTestHarness.AssertFixedText(fixedSource, thenRemoved);
 		RoslynTestHarness.AssertFixedText(fixedSource, thenNamed);
+	}
+
+	[TestMethod]
+	public async Task AnAliasCanSupplyTheReceiverOrAnOutVariablesType()
+	{
+		const string source = """
+			#if EXTRA
+			using Receiver = Second;
+			using Width = System.Int64;
+			#else
+			using Receiver = First;
+			using Width = System.Int32;
+			#endif
+			class First { public void M(int n, bool enabled) { } }
+			class Second { public void M(int n, bool cached) { } }
+			class C
+			{
+				T Get<T>() => default;
+				void Read(out Width width) => width = 1;
+				void ReadStable(out long width) => width = 1;
+				void M(long n, bool enabled) { }
+				void M(int n, bool cached) { }
+				void Run(Receiver[] items, object x)
+				{
+					foreach (Receiver item in items)
+						item.M(1, true);
+					(x as Receiver).M(1, true);
+					var v = new Receiver();
+					v.M(1, true);
+					Read(out Width width);
+					M(width, true);
+					Read(out var inferred);
+					M(inferred, true);
+					M(Get<Width>(), true);
+					var local = Get<Width>();
+					M(local, true);
+					Get<Receiver>().M(1, true);
+					ReadStable(out var fixedWidth);
+					M(fixedWidth, true);
+					M(Get<long>(), true);
+					var stable = new First();
+					stable.M(1, true);
+				}
+			}
+			""";
+
+		string fixedSource = source
+			.Replace("stable.M(1, true)", "stable.M(1, enabled: true)", StringComparison.Ordinal)
+			.Replace(
+				"M(fixedWidth, true)",
+				"M(fixedWidth, enabled: true)",
+				StringComparison.Ordinal
+			)
+			.Replace(
+				"M(Get<long>(), true)",
+				"M(Get<long>(), enabled: true)",
+				StringComparison.Ordinal
+			);
+
+		var options = new RunOptions([new NameLiteralArgumentsOfCallAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+
+		foreach (bool extra in new[] { false, true })
+			ConditionalSnippet.Compile(fixedSource, extra);
+	}
+
+	[TestMethod]
+	public async Task ACallThatSuppliesAnInferredArgumentCanChangeTheNameOfALiteral()
+	{
+		const string source = ConditionalSnippet.InferredArguments;
+
+		string fixedSource = source.Replace(
+			"M(stable, true)",
+			"M(stable, enabled: true)",
+			StringComparison.Ordinal
+		);
+
+		var options = new RunOptions([new NameLiteralArgumentsOfCallAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+
+		foreach (bool extra in new[] { false, true })
+			ConditionalSnippet.Compile(fixedSource, extra);
+	}
+
+	[TestMethod]
+	public async Task AConditionalAccessCanChangeTheMemberThatSuppliesTheReceiver()
+	{
+		const string source = """
+			#if A
+			using Parent = Second;
+			#else
+			using Parent = First;
+			#endif
+			class First { public X Child => new X(); }
+			class Second { public Y Child => new Y(); }
+			class X { public int M(bool valid, bool enabled) => 1; }
+			class Y { public int M(bool valid, bool cached) => 2; }
+			class C
+			{
+				void Run(Parent r, First stable)
+				{
+					r?.Child.M(true, true);
+					r?.Child?.M(true, true);
+					stable?.Child.M(true, true);
+				}
+			}
+			""";
+
+		string fixedSource = source.Replace(
+			"stable?.Child.M(true, true)",
+			"stable?.Child.M(valid: true, enabled: true)",
+			StringComparison.Ordinal
+		);
+
+		var options = new RunOptions([new NameLiteralArgumentsOfCallAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+		AssertBindingsKept(source, fixedSource);
 	}
 }

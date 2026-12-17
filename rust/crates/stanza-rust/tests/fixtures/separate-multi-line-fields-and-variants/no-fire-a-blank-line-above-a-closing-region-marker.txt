@@ -1,0 +1,10 @@
+=== before ===
+struct S {
+    // #region A
+    d: Vec<
+        u8,
+    >,
+
+    // #endregion
+    e: u8,
+}

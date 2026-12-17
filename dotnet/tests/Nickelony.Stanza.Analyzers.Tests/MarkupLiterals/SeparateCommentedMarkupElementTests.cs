@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.MarkupLiterals;
@@ -324,7 +323,7 @@ public sealed class SeparateCommentedMarkupElementTests
 	}
 
 	[TestMethod]
-	public async Task TheSingleLineTightRuleRemovesTheBlankLineAboveACommentWhereThisRuleIsOn()
+	public async Task TheSingleLineTightRuleLeavesTheBlankLineAboveACommentWhereThisRuleIsOn()
 	{
 		const string source = """"
 			class C
@@ -354,6 +353,7 @@ public sealed class SeparateCommentedMarkupElementTests
 					const string markup = """
 						<root>
 						  <a>1</a>
+
 						  <!-- the second element -->
 						  <b>2</b>
 						  <c>3</c>
@@ -373,23 +373,12 @@ public sealed class SeparateCommentedMarkupElementTests
 			)
 		);
 
-		Assert.HasCount(2, both.Diagnostics);
-
-		Assert.IsEmpty(
-			both.Diagnostics.Where(diagnostic =>
-				diagnostic.Id == DiagnosticDescriptors.SeparateCommentedMarkupElement.Id
-			)
+		Assert.AreEqual(
+			DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether.Id,
+			Assert.ContainsSingle(both.Diagnostics).Id
 		);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, both);
-
-		AnalyzerRunResult alone = await RoslynTestHarness.RunAllAsync(
-			source,
-			TestRuleSets.Only(DiagnosticDescriptors.KeepSingleLineMarkupElementsTogether)
-		);
-
-		Assert.HasCount(2, alone.Diagnostics);
-		RoslynTestHarness.AssertFixedText(fixedSource, alone);
 	}
 
 	[TestMethod]
@@ -444,7 +433,7 @@ public sealed class SeparateCommentedMarkupElementTests
 	}
 
 	[TestMethod]
-	public async Task ASilencedSingleLineTightRuleHandsItsBlankLineBackToThisRule()
+	public async Task ASilencedSingleLineTightRuleLeavesTheCommentedRuleWorking()
 	{
 		const string source = """"
 			class C
@@ -592,9 +581,11 @@ public sealed class SeparateCommentedMarkupElementTests
 					const string markup = """
 						<root>
 						  <a>1</a>
+
 						  <!-- the second element -->
 						  <b>2</b>
 						  <c>3</c>
+
 						  <!-- the fourth element -->
 						  <d>4</d>
 						  <e>5</e>
