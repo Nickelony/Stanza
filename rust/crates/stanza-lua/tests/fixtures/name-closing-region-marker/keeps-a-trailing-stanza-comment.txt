@@ -1,0 +1,32 @@
+=== before ===
+--#region A
+local x = 1
+--#endregion -- stanza: ignore name-closing-region-marker
+
+--#region B
+local y = 1
+--#endregion -- stanza: ignore
+
+--#region C
+local z = 1
+--#endregion -- stanza: ignore separate-region-markers
+
+--#region D
+local w = 1
+--#endregion Old -- note
+=== after ===
+--#region A
+local x = 1
+--#endregion -- stanza: ignore name-closing-region-marker
+
+--#region B
+local y = 1
+--#endregion -- stanza: ignore
+
+--#region C
+local z = 1
+--#endregion C -- stanza: ignore separate-region-markers
+
+--#region D
+local w = 1
+--#endregion D

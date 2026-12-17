@@ -1,0 +1,10 @@
+=== before ===
+fn show(id: u32) -> Option<String> {
+    audit(id);
+    let customer = find(id);
+
+    if id == 0 {
+        return None;
+    }
+    customer.map(|customer| customer.name)
+}

@@ -1,0 +1,30 @@
+=== before ===
+while true do
+  local line = read()
+  if not line then
+    log("done")
+  end
+  break
+end
+for i = 1, 3 do
+  step(i)
+  step(i + 1)
+  goto continue
+  ::continue::
+end
+=== after ===
+while true do
+  local line = read()
+  if not line then
+    log("done")
+  end
+
+  break
+end
+for i = 1, 3 do
+  step(i)
+  step(i + 1)
+
+  goto continue
+  ::continue::
+end

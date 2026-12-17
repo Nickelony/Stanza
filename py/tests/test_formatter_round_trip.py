@@ -1,6 +1,8 @@
 """
 Black and Ruff leave a fixed file as it is, and Stanza leaves the output of either as it is.
 
+The rules a formatter undoes give way to their tight halves under `last-word = "formatter"`, which these checks run with,
+and `format` keeps them under `last-word = "stanza"`, which the checks of the command run with.
 A name a call rule writes can push a line past the formatter's width, so those rules are checked through the two rounds
 of `format` instead.
 """
@@ -24,6 +26,7 @@ from tests.helpers import (
     corpus_files,
     drop_blank_lines,
     run_formatter,
+    with_the_formatter_last,
     without_call_rules,
 )
 
@@ -38,7 +41,7 @@ def _mutants(text: str) -> list[str]:
 @pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize("path", corpus_files(), ids=lambda path: path.name)
 def test_a_formatted_file_stays_formatted_after_the_fix(tool: str, name: str, path: Path) -> None:
-    config = without_call_rules(CONFIGS[name])
+    config = without_call_rules(with_the_formatter_last(CONFIGS[name]))
     text = path.read_text(encoding="utf-8")
 
     for mutant in _mutants(text):
@@ -53,7 +56,9 @@ def test_a_formatted_file_stays_formatted_after_the_fix(tool: str, name: str, pa
 @pytest.mark.parametrize("variant", OPTION_VARIANTS)
 @pytest.mark.parametrize("tool", TOOLS)
 def test_a_formatter_keeps_what_the_relationship_rules_write_under_each_option_variant(tool: str, variant: str) -> None:
-    config = without_call_rules(replace(CONFIGS["everything"], options=OPTION_VARIANTS[variant]))
+    config = without_call_rules(
+        with_the_formatter_last(replace(CONFIGS["everything"], options=OPTION_VARIANTS[variant]))
+    )
 
     for mutant in _mutants((CORPUS / "receiver_groups.py").read_text(encoding="utf-8")):
         formatted = run_formatter(tool, mutant)
@@ -67,7 +72,7 @@ def test_a_formatter_keeps_what_the_relationship_rules_write_under_each_option_v
 @pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize("path", corpus_files(), ids=lambda path: path.name)
 def test_stanza_leaves_the_output_of_the_formatter_alone_after_a_fix(tool: str, path: Path) -> None:
-    config = without_call_rules(CONFIGS["strong"])
+    config = without_call_rules(with_the_formatter_last(CONFIGS["stanza"]))
     text = path.read_text(encoding="utf-8")
 
     for mutant in _mutants(text):
@@ -76,6 +81,22 @@ def test_stanza_leaves_the_output_of_the_formatter_alone_after_a_fix(tool: str, 
 
         assert formatted is not None
         assert fix(formatted, config).text == formatted, f"Stanza rewrites the output of {tool}"
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("path", corpus_files(), ids=lambda path: path.name)
+def test_stanza_writes_back_what_the_formatter_removes_when_it_has_the_last_word(tool: str, path: Path) -> None:
+    config = without_call_rules(CONFIGS["stanza"])
+
+    for mutant in _mutants(path.read_text(encoding="utf-8")):
+        formatted = run_formatter(tool, mutant)
+        assert formatted is not None
+
+        fixed = fix(formatted, config).text
+        reformatted = run_formatter(tool, fixed)
+
+        assert reformatted is not None
+        assert fix(reformatted, config).text == fixed, f"Stanza does not write back what {tool} removed"
 
 
 class _Tool(Formatter):
@@ -88,7 +109,7 @@ class _Tool(Formatter):
         return formatted.encode()
 
 
-@pytest.mark.parametrize("name", ["strong", "everything"])
+@pytest.mark.parametrize("name", ["stanza", "everything"])
 @pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize("path", corpus_files(), ids=lambda path: path.name)
 def test_the_format_command_settles_a_file_whose_calls_the_rules_name(tool: str, name: str, path: Path) -> None:
@@ -104,6 +125,7 @@ def test_the_format_command_settles_a_file_whose_calls_the_rules_name(tool: str,
 @pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize(
     "snippet",
+
     [
         "x = 1\n{g}def f():\n    pass\n",
         "def f():\n    pass\n{g}x = 1\n",
@@ -146,7 +168,7 @@ def test_the_format_command_settles_a_file_whose_calls_the_rules_name(tool: str,
         "for i in y:\n{g}    x = 1\nelse:\n{g}    z = 2\n",
     ],
 )
-@pytest.mark.parametrize("name", ["strong", "everything", "everything separating", "everything both halves"])
+@pytest.mark.parametrize("name", ["stanza", "everything", "everything separating", "everything both halves"])
 def test_the_gaps_a_formatter_owns_are_left_to_it(tool: str, snippet: str, name: str) -> None:
     config = CONFIGS[name]
 

@@ -1,0 +1,6 @@
+=== before ===
+local a = 1
+local b = 2
+print(a, b)
+if a then print(a) end
+do local c = 3 end

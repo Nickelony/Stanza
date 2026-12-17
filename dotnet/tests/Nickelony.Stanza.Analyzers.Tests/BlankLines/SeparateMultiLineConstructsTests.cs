@@ -42,7 +42,10 @@ public sealed class SeparateMultiLineConstructsTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -105,17 +108,27 @@ public sealed class SeparateMultiLineConstructsTests
 			}
 			""";
 
-		Assert.AreEqual("Add a blank line before this multi-line construct", await ReadMessageAsync(multiLineBelow));
-		Assert.AreEqual("Add a blank line before this unit", await ReadMessageAsync(multiLineAbove));
+		Assert.AreEqual(
+			"Add a blank line before this multi-line construct",
+			await ReadMessageAsync(multiLineBelow)
+		);
 
-		// The boundary of the multi-line `if` moves above the single-line binding that the guard keeps it with.
+		Assert.AreEqual(
+			"Add a blank line before this unit",
+			await ReadMessageAsync(multiLineAbove)
+		);
+
+		// The boundary of the multi-line `if` is displaced above the single-line binding that the guard keeps it with.
 		Assert.AreEqual(
 			"Add a blank line before this kept group",
 			await ReadMessageAsync(aboveAKeptGroup, DiagnosticDescriptors.KeepGuardWithBinding)
 		);
 	}
 
-	private static async Task<string> ReadMessageAsync(string source, params DiagnosticDescriptor[] alsoEnabled)
+	private static async Task<string> ReadMessageAsync(
+		string source,
+		params DiagnosticDescriptor[] alsoEnabled
+	)
 	{
 		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
 			source,
@@ -124,7 +137,9 @@ public sealed class SeparateMultiLineConstructsTests
 
 		// The first boundary of a body is the one the message of the test reads.
 		Diagnostic diagnostic = result
-			.Diagnostics.Where(diagnostic => diagnostic.Id == DiagnosticDescriptors.SeparateMultiLineConstructs.Id)
+			.Diagnostics.Where(diagnostic =>
+				diagnostic.Id == DiagnosticDescriptors.SeparateMultiLineConstructs.Id
+			)
 			.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start)
 			.First();
 
@@ -217,7 +232,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -271,7 +289,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -315,7 +336,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -344,7 +368,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -363,7 +390,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -384,7 +414,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -414,7 +447,8 @@ public sealed class SeparateMultiLineConstructsTests
 
 		AnalyzerRunResult separated =
 			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(
-				string.Join("\n", lines)
+				string.Join("\n", lines),
+				TestRuleSets.GroupingRules
 			);
 
 		Assert.IsEmpty(separated.Diagnostics);
@@ -423,7 +457,8 @@ public sealed class SeparateMultiLineConstructsTests
 
 		AnalyzerRunResult reported =
 			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(
-				string.Join("\n", withoutGap)
+				string.Join("\n", withoutGap),
+				TestRuleSets.GroupingRules
 			);
 
 		Assert.HasCount(1, reported.Diagnostics);
@@ -451,7 +486,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -468,13 +506,17 @@ public sealed class SeparateMultiLineConstructsTests
 
 		// While the owner is on, the pair rule defers at the boundary that owner reports.
 		AnalyzerRunResult owned =
-			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.IsEmpty(owned.Diagnostics);
 
 		AnalyzerRunResult handedOver =
 			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineConstructs),
 
 				treeOptions: new Dictionary<string, ReportDiagnostic>
 				{
@@ -513,7 +555,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(
 			1,
@@ -558,7 +603,10 @@ public sealed class SeparateMultiLineConstructsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -569,7 +617,7 @@ public sealed class SeparateMultiLineConstructsTests
 	public async Task ASuppressMessageAttributeLeavesTheBoundaryTheGroupingRulesDeferUnreported()
 	{
 		const string attribute =
-			"[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage(\"Formatting\", \"ZA0001\")]\n\n";
+			"[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage(\"Stanza.Layout\", \"ZA0001\")]\n\n";
 
 		const string source = """
 			class C
@@ -590,7 +638,10 @@ public sealed class SeparateMultiLineConstructsTests
 			}
 			""";
 
-		AnalyzerRunResult control = await RoslynTestHarness.ReportAllAsync(source);
+		AnalyzerRunResult control = await RoslynTestHarness.ReportAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, control.Diagnostics);
 

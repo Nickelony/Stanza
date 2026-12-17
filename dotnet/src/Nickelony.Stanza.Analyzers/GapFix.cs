@@ -8,6 +8,9 @@ internal enum GapFix
 	SiblingInsertion,
 	MarkupInsertion,
 	TokenInsertion,
+
+	/// <summary>Writes the blank line below the comments that open a file, which no sibling lies above.</summary>
+	FileHeaderInsertion,
 	AdjacentRemoval,
 	RunRemoval,
 	DeclarationGapRemoval,

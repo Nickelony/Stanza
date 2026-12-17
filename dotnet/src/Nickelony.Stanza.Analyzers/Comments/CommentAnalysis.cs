@@ -11,7 +11,9 @@ internal static class CommentAnalysis
 	public static void ReportSingleLineCommentGaps(SyntaxTreeAnalysisContext context, DiagnosticDescriptor descriptor)
 	{
 		int minBannerRun = StanzaOptions.From(context.Options, context.Tree).MinBannerRun;
-		ReportGaps(context, descriptor, trivia => CommentGaps.FindSingleLineCommentGaps(trivia, minBannerRun));
+		Action? onFollowed = context.Options is SurveyOptions survey ? () => survey.AddFollowed(descriptor.Id) : null;
+
+		ReportGaps(context, descriptor, trivia => CommentGaps.FindSingleLineCommentGaps(trivia, minBannerRun, onFollowed));
 	}
 
 	public static void ReportTrailingCommentGaps(SyntaxTreeAnalysisContext context, DiagnosticDescriptor descriptor) =>

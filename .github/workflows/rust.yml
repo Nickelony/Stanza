@@ -1,0 +1,64 @@
+name: Rust
+
+# The workspace is built, tested and linted from rust/ and reads no file outside it,
+# so a change to that directory or to the gate scripts runs it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - 'verify.ps1'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'verify.ps1'
+      - '.github/workflows/rust.yml'
+  workflow_dispatch:
+
+# A new push to a pull request supersedes its running build.
+# Each push to main gets a group of its own, so no commit of main goes unverified.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The token is read-only by default.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  STANZA_STYLUA_VERSION: '2.6.0'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # With no argument, rustup installs the toolchain and the components that rust/rust-toolchain.toml names.
+      - name: Install the pinned toolchain
+        working-directory: rust
+        run: rustup toolchain install
+
+      # Caches the registry, the git checkouts and the built dependencies, keyed on the compiler and Cargo.lock.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+
+      - name: Install the pinned StyLua
+        working-directory: rust
+        run: |
+          cargo install stylua --locked --version "=$STANZA_STYLUA_VERSION"
+          stylua --version
+
+      - name: Verify Stanza for Rust and Lua
+        shell: pwsh
+        run: ./verify.ps1 -Only rust

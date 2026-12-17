@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -11,16 +10,9 @@ namespace Nickelony.Stanza.Analyzers.Tests.Harness;
 
 internal static partial class RoslynTestHarness
 {
-	/// <summary>
-	/// The timeout of a run-rule matrix, in milliseconds, which outlasts TestTimeout under load.
-	/// </summary>
-	internal const int RunRuleMatrixTimeout = 600_000;
-
-	/// <summary>Asserts that every state of the toggled rules settles on one text.</summary>
-	// The states between all off and all on run one line ending, which keeps a large matrix affordable.
-	// The inspect callback runs first in each state, for the checks that only some matrices make.
-	internal static async Task AssertEveryStateSettlesAsync(
+	internal static async Task AssertStateSettlesAsync(
 		string source,
+		(string Enabled, bool CrLf) selection,
 		DiagnosticDescriptor[] toggled,
 		DiagnosticDescriptor[]? alwaysOn = null,
 		ImmutableArray<DiagnosticAnalyzer> analyzers = default,
@@ -28,63 +20,62 @@ internal static partial class RoslynTestHarness
 		Func<MatrixState, Task>? inspect = null
 	)
 	{
-		int states = 1 << toggled.Length;
+		(string enabled, bool crlf) = selection;
+		source = source.ReplaceLineEndings(crlf ? "\r\n" : "\n");
 
-		for (int state = 0; state < states; state++)
+		DiagnosticDescriptor[] rulesOn =
+		[
+			.. alwaysOn ?? [],
+			.. RuleStates.ReadEnabled(toggled, enabled),
+		];
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingOthersOf(
+			rulesOn,
+			toggled
+		);
+
+		RunOptions run = new(analyzers.IsDefault ? AllAnalyzers : analyzers)
 		{
-			HarnessBudget.Restart();
+			DiagnosticOptions = rules,
+			AnalyzerConfigOptions = analyzerConfigOptions,
+			BothEndings = false,
+		};
 
-			DiagnosticDescriptor[] rulesOn =
-			[
-				.. alwaysOn ?? [],
-				.. toggled.Where((_, position) => (state & (1 << position)) != 0),
-			];
-
-			Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingOthersOf(
-				rulesOn,
-				toggled
-			);
-
-			string label = string.Join(",", rulesOn.Select(static rule => rule.Id));
-
-			RunOptions run = new(analyzers.IsDefault ? AllAnalyzers : analyzers)
-			{
-				DiagnosticOptions = rules,
-				AnalyzerConfigOptions = analyzerConfigOptions,
-				BothEndings = state == 0 || state == states - 1,
-			};
-
-			if (inspect is not null)
-			{
-				await inspect(
-						new MatrixState(RulesOn: rulesOn, Rules: rules, Label: label, Run: run)
+		if (inspect is not null)
+		{
+			await inspect(
+					new MatrixState(
+						Source: source,
+						RulesOn: rulesOn,
+						Rules: rules,
+						Label: enabled,
+						Run: run
 					)
-					.ConfigureAwait(false);
-			}
-
-			AnalyzerRunResult topFirst = await RunIterativelyAsync(source, run)
-				.ConfigureAwait(false);
-
-			AnalyzerRunResult bottomFirst = await RunIterativelyAsync(
-					source,
-
-					run with
-					{
-						FixesBottomFirst = true,
-					}
-				)
-				.ConfigureAwait(false);
-
-			Assert.AreEqual(topFirst.FixedText, bottomFirst.FixedText, label);
-
-			await AssertFixAllPerIdSettlesAsync(
-					expected: topFirst.FixedText,
-					source,
-					options: run,
-					message: label
 				)
 				.ConfigureAwait(false);
 		}
+
+		AnalyzerRunResult topFirst = await RunIterativelyAsync(source, run).ConfigureAwait(false);
+
+		AnalyzerRunResult bottomFirst = await RunIterativelyAsync(
+				source,
+
+				run with
+				{
+					FixesBottomFirst = true,
+				}
+			)
+			.ConfigureAwait(false);
+
+		Assert.AreEqual(topFirst.FixedText, bottomFirst.FixedText, enabled);
+
+		await AssertFixAllPerIdSettlesAsync(
+				expected: topFirst.FixedText,
+				source,
+				options: run,
+				message: enabled
+			)
+			.ConfigureAwait(false);
 	}
 
 	/// <summary>Asserts that each fix order and a Fix All per ID write the text.</summary>

@@ -1,23 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { Linter } from 'eslint';
-
-import { fix, lines, lintWithPreset, readPresetRules } from '../helpers.ts';
+import { lines, readPresetRules, reporters, stable } from '../helpers.ts';
 
 describe('the list rules', () => {
-	it('leave a pair of elements to one rule: the multi-line pair adds a blank line and the single-line pair removes it', () => {
-		const code = lines('const o = {', '  a: 1,', '', '  b: 2,', '  c: {', '    d: 1,', '  },', '};');
-		const rules = { 'separate-multi-line-elements': 'error', 'keep-single-line-elements-together': 'error' } as const;
-
-		assert.equal(fix(code, rules), lines('const o = {', '  a: 1,', '  b: 2,', '', '  c: {', '    d: 1,', '  },', '};'));
-		assert.equal(fix(fix(code, rules), rules), fix(code, rules));
-	});
-
 	// Each sample holds a blank line between two single-line elements, then a multi-line element right after them.
 	const samples = [
 		{
-			option: 'objectMembers',
+			kind: 'object-members',
 			joined: lines('const o = {', '  a: 1,', '  b: 2,', '', '  c: {', '    d: 1,', '  },', '};'),
 			code: lines('const o = {', '  a: 1,', '', '  b: 2,', '  c: {', '    d: 1,', '  },', '};'),
 			tight: lines('const o = {', '  a: 1,', '  b: 2,', '  c: {', '    d: 1,', '  },', '};'),
@@ -25,7 +15,7 @@ describe('the list rules', () => {
 		},
 
 		{
-			option: 'arrayElements',
+			kind: 'array-elements',
 			joined: lines('const a = [', '  1,', '  2,', '', '  [', '    3,', '  ],', '];'),
 			code: lines('const a = [', '  1,', '', '  2,', '  [', '    3,', '  ],', '];'),
 			tight: lines('const a = [', '  1,', '  2,', '  [', '    3,', '  ],', '];'),
@@ -33,7 +23,7 @@ describe('the list rules', () => {
 		},
 
 		{
-			option: 'enumMembers',
+			kind: 'enum-members',
 			joined: lines('enum E {', '  A = 1,', '  B = 2,', '', '  C = f(', '    3,', '  ),', '}'),
 			code: lines('enum E {', '  A = 1,', '', '  B = 2,', '  C = f(', '    3,', '  ),', '}'),
 			tight: lines('enum E {', '  A = 1,', '  B = 2,', '  C = f(', '    3,', '  ),', '}'),
@@ -41,7 +31,7 @@ describe('the list rules', () => {
 		},
 
 		{
-			option: 'callArguments',
+			kind: 'arguments',
 			joined: lines('create(', '  a,', '  b,', '', '  (key) => {', '    warn(key);', '  },', ');'),
 			code: lines('create(', '  a,', '', '  b,', '  (key) => {', '    warn(key);', '  },', ');'),
 			tight: lines('create(', '  a,', '  b,', '  (key) => {', '    warn(key);', '  },', ');'),
@@ -49,7 +39,7 @@ describe('the list rules', () => {
 		},
 
 		{
-			option: 'parameters',
+			kind: 'parameters',
 			joined: lines('function make(', '  a: string,', '  b: string,', '', '  c: {', '    d: number;', '  },', ') {}'),
 			code: lines('function make(', '  a: string,', '', '  b: string,', '  c: {', '    d: number;', '  },', ') {}'),
 			tight: lines('function make(', '  a: string,', '  b: string,', '  c: {', '    d: number;', '  },', ') {}'),
@@ -57,56 +47,38 @@ describe('the list rules', () => {
 		},
 	] as const;
 
-	for (const { option, code, joined, tight, apart } of samples) {
-		it(`lets ${option} turn one rule off while the other judges the same kind of list`, () => {
-			const both = { 'separate-multi-line-elements': 'error', 'keep-single-line-elements-together': 'error' } as const;
-			const off: Linter.RuleEntry = ['error', { [option]: false }];
+	for (const { kind, code, joined, tight, apart } of samples) {
+		const keep = `keep-single-line-${kind}-together`;
+		const separate = `separate-multi-line-${kind}`;
 
-			assert.equal(fix(code, both), joined);
-			assert.equal(fix(code, { ...both, 'keep-single-line-elements-together': off }), apart);
-			assert.equal(fix(code, { ...both, 'separate-multi-line-elements': off }), tight);
-			assert.equal(fix(code, { ...both, 'keep-single-line-elements-together': off, 'separate-multi-line-elements': off }), code);
+		it(`judges the gaps of ${kind} independently of the other lists`, () => {
+			const all = samples.map((sample) => sample.code).join('');
+
+			for (const [rules, expected] of [
+				[{ [keep]: 'error' }, tight],
+				[{ [separate]: 'error' }, apart],
+				[{ [keep]: 'error', [separate]: 'error' }, joined],
+			] as const) {
+				assert.equal(stable(all, rules), all.replace(code, expected));
+			}
+		});
+
+		it(`keeps single-line ${kind} together and separates multi-line ones only at Stanza`, () => {
+			assert.deepEqual(reporters(code, readPresetRules('none')), []);
+
+			for (const level of ['minimal', 'recommended'] as const) {
+				assert.deepEqual(reporters(code, readPresetRules(level)), []);
+			}
+
+			assert.deepEqual(reporters(code, readPresetRules('stanza')), [`stanza/${keep}`, `stanza/${separate}`]);
+			assert.equal(stable(code, { ...readPresetRules('stanza'), [keep]: 'off' }), apart);
 		});
 	}
 
-	it('leaves the other kinds of list to the rule when one option turns a kind off', () => {
-		const code = lines('const o = {', '  a: 1,', '', '  b: 2,', '};', 'const a = [', '  1,', '', '  2,', '];');
-		const rules: Record<string, Linter.RuleEntry> = { 'keep-single-line-elements-together': ['error', { objectMembers: false }] };
+	it('keeps the array tight while separating the arguments around it', () => {
+		const code = lines('run(', '  a,', '  [', '    b,', '', '    c,', '  ],', ');');
+		const rules = { 'keep-single-line-array-elements-together': 'warn', 'separate-multi-line-arguments': 'error' } as const;
 
-		assert.equal(fix(code, rules), lines('const o = {', '  a: 1,', '', '  b: 2,', '};', 'const a = [', '  1,', '  2,', '];'));
-	});
-
-	it('lets an entry over the minimal preset turn a kind off, and the strong preset keeps the other rule', () => {
-		for (const { option, code, tight, apart } of samples) {
-			const minimal = { ...readPresetRules('minimal'), 'keep-single-line-elements-together': ['error', { [option]: false }] } as Record<
-				string,
-				Linter.RuleEntry
-			>;
-
-			const strong = { ...readPresetRules('strong'), 'keep-single-line-elements-together': ['error', { [option]: false }] } as Record<
-				string,
-				Linter.RuleEntry
-			>;
-
-			assert.equal(fix(code, minimal), code, option);
-			assert.equal(fix(code, readPresetRules('minimal')), tight, option);
-			assert.equal(fix(code, strong), apart, option);
-		}
-	});
-
-	it('are off in the moderate preset and on in the strong preset', () => {
-		const code = lines('const o = {', '  a: 1,', '  b: {', '    c: 1,', '  },', '};');
-
-		assert.deepEqual(
-			lintWithPreset(code, 'moderate').map((message) => message.ruleId),
-			[],
-		);
-
-		assert.deepEqual(
-			lintWithPreset(code, 'strong').map((message) => message.ruleId),
-			['stanza/separate-multi-line-elements'],
-		);
-
-		assert.ok('separate-multi-line-elements' in readPresetRules('strong'));
+		assert.equal(stable(code, rules), lines('run(', '  a,', '', '  [', '    b,', '    c,', '  ],', ');'));
 	});
 });

@@ -6,6 +6,7 @@ import importlib.machinery
 import os
 import subprocess
 import sys
+
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, get_args
@@ -59,13 +60,12 @@ def _configured_formatter(directory: Path) -> Literal["ruff", "black"] | None:
         return "ruff"
 
     pyproject = directory / "pyproject.toml"
-
     if not pyproject.is_file():
         return None
 
     try:
         tables = read_tool_table(pyproject)
-    except (OSError, TOMLDecodeError):
+    except (OSError, TOMLDecodeError, UnicodeDecodeError):
         return None
 
     return next((name for name in _DETECTABLE if name in tables), None)
@@ -81,7 +81,6 @@ def detect_formatter(start: Path) -> Literal["ruff", "black"] | None:
 
     for candidate in (directory, *directory.parents):
         configured = _configured_formatter(candidate)
-
         if configured is not None:
             return configured
 
@@ -108,13 +107,11 @@ def _which(name: str) -> str | None:
 
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         directory = Path(entry.strip('"'))
-
         if not entry or not directory.is_absolute() or os.path.normcase(str(directory.resolve())) == current:
             continue
 
         for extension in extensions:
             candidate = directory / f"{name}{extension}"
-
             if candidate.is_file() and os.access(candidate, os.X_OK):
                 return str(candidate)
 
@@ -149,7 +146,6 @@ def _module_command(name: str) -> tuple[str, ...]:
 
 def _locate(name: str) -> Formatter | None:
     executable = _which(name)
-
     if executable is not None:
         return Formatter(name, (executable,))
 
@@ -161,7 +157,6 @@ def _locate(name: str) -> Formatter | None:
 
 def _require(name: str) -> Formatter:
     formatter = _locate(name)
-
     if formatter is None:
         raise FormatterError(
             f'{name} is not installed. Install it, or set formatter to a formatter you have, or to "none".'
@@ -172,13 +167,11 @@ def _require(name: str) -> Formatter:
 
 def _find_automatically(start: Path) -> Formatter:
     configured = detect_formatter(start)
-
     if configured is not None:
         return _require(configured)
 
     for name in _DETECTABLE:
         formatter = _locate(name)
-
         if formatter is not None:
             return formatter
 

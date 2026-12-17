@@ -1,10 +1,11 @@
+using System.Linq;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
-/// <summary>Base of a rule that removes the blank line between a pair of statements it keeps together.</summary>
+/// <summary>Base of a rule that removes the blank line between a pair of siblings it keeps together.</summary>
 /// <remarks>
-/// Separating rules leave a claimed gap alone, and a gap ZA0052, ZA0054 or ZA0055 reports is theirs.
+/// Separating rules leave a claimed gap alone, and a gap a two-unit or run rule reports is theirs.
 /// </remarks>
 internal abstract class KeptPairAnalyzer(StanzaRule rule) : StanzaRuleAnalyzer(rule)
 {
@@ -12,18 +13,30 @@ internal abstract class KeptPairAnalyzer(StanzaRule rule) : StanzaRuleAnalyzer(r
 	{
 		var container = ContainerContext.From(context);
 
-		if (container.Siblings.Length < 2 || BlankLineOwnership.IsGapOwnedByTwoUnitRule(container, Rule))
+		bool members = Rule == StanzaRules.KeepBackingFieldWithProperty;
+
+		if (
+			container.Siblings.Length < 2
+			|| (
+				BlankLineOwnership.IsGapOwnedByTwoUnitRule(container, Rule)
+				&& !container.Siblings.Any(static sibling => StanzaSyntax.IsMultiLine(sibling))
+			)
+		)
+		{
 			return;
+		}
 
 		RemovableBlankLineAnalysis.ReportClaimedBoundaries(
 			container,
 			rule: Rule,
 
-			// An anchoring keeper reads the runs without its own claims, and the run rules report from a read with them, so both stand.
+			// A keeper that checks an opening skips its own claims when reading runs. The run rules report with those claims.
 			readRunBoundaries: () =>
-				BlankLineKeptPairs.ReadRunBoundaries(container, Rule).Union(BlankLineKeptPairs.ReadReportedRunBoundaries(container, Rule)),
+				members
+					? BlankLineKeptPairs.ReadReportedRunBoundaries(container, Rule)
+					: BlankLineKeptPairs.ReadRunBoundaries(container, Rule).Union(BlankLineKeptPairs.ReadReportedRunBoundaries(container, Rule)),
 
-			connectedBoundaries: BlankLineCheckedStanzas.ReadConnectedBindingGaps(container, Rule)
+			connectedBoundaries: members ? [] : BlankLineCheckedStanzas.ReadConnectedBindingGaps(container, Rule)
 		);
 	}
 }

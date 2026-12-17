@@ -8,5 +8,6 @@ export function tokenize(query: string): string[] {
 
 /** Tells whether a row is listed under the filter: the words are in its text, and a changed row only when Changed only is on. */
 export function matchesFilter(haystack: string, tokens: readonly string[], changedOnly: boolean, changed: boolean): boolean {
-	return tokens.every((token) => haystack.includes(token)) && (!changedOnly || changed);
+	const lower = haystack.toLowerCase();
+	return tokens.every((token) => lower.includes(token)) && (!changedOnly || changed);
 }

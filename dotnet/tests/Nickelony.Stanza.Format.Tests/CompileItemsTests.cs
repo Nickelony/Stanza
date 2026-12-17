@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -16,6 +17,25 @@ public sealed class CompileItemsTests
 	private static readonly string s_root = Path.GetFullPath(
 		Path.Combine(Path.GetTempPath(), "repo")
 	);
+
+	[TestMethod]
+	public void AWindowsSourceKeepsItsIdentityAcrossSpellingsButNotAcrossFiles()
+	{
+		if (!OperatingSystem.IsWindows())
+			ExpectedSkip.Skip("Only Windows compares sources by file ID.");
+
+		using TempDirectory directory = new();
+
+		string first = directory.Write("Source.cs", "class S { }");
+		string second = directory.Write("Other.cs", "class S { }");
+		string alias = Path.Combine(directory.Root, "SOURCE.cs");
+
+		Assert.AreNotEqual(SourceIdentity.Find(first), SourceIdentity.Find(second));
+		Assert.IsNull(SourceIdentity.Find(Path.Combine(directory.Root, "missing.cs")));
+
+		if (File.Exists(alias))
+			Assert.AreEqual(SourceIdentity.Find(first), SourceIdentity.Find(alias));
+	}
 
 	[TestMethod]
 	public void TheSolutionListingIsReadAfterItsLineOfDashesForItsCSharpAndBasicProjects()
@@ -154,7 +174,7 @@ public sealed class CompileItemsTests
 			"""
 		);
 
-		ImmutableArray<CompiledFile> files = CompileItems.Collect(
+		ImmutableArray<CompiledFile> files = CollectFromSolution(
 			directory.Root,
 			"App.slnx",
 			CancellationToken.None
@@ -203,7 +223,7 @@ public sealed class CompileItemsTests
 			"""<Solution><Project Path="src/A/A.csproj" /><Project Path="src/B/B.csproj" /></Solution>"""
 		);
 
-		ImmutableArray<CompiledFile> files = CompileItems.Collect(
+		ImmutableArray<CompiledFile> files = CollectFromSolution(
 			directory.Root,
 			"App.slnx",
 			CancellationToken.None
@@ -263,7 +283,7 @@ public sealed class CompileItemsTests
 
 		CompiledFile[] files =
 		[
-			.. CompileItems.Collect(directory.Root, "App.slnx", CancellationToken.None),
+			.. CollectFromSolution(directory.Root, "App.slnx", CancellationToken.None),
 		];
 
 		Assert.AreSequenceEqual(
@@ -301,7 +321,7 @@ public sealed class CompileItemsTests
 
 		CompiledFile[] files =
 		[
-			.. CompileItems.Collect(directory.Root, "@App.slnx", CancellationToken.None),
+			.. CollectFromSolution(directory.Root, "@App.slnx", CancellationToken.None),
 		];
 
 		Assert.AreSequenceEqual(
@@ -347,7 +367,7 @@ public sealed class CompileItemsTests
 
 		CompiledFile[] files =
 		[
-			.. CompileItems.Collect(directory.Root, "App.slnx", CancellationToken.None),
+			.. CollectFromSolution(directory.Root, "App.slnx", CancellationToken.None),
 		];
 
 		Assert.AreSequenceEqual(
@@ -386,7 +406,7 @@ public sealed class CompileItemsTests
 
 		CompiledFile[] files =
 		[
-			.. CompileItems.Collect(directory.Root, "App.slnx", CancellationToken.None),
+			.. CollectFromSolution(directory.Root, "App.slnx", CancellationToken.None),
 		];
 
 		Assert.AreSequenceEqual(
@@ -464,7 +484,7 @@ public sealed class CompileItemsTests
 			"""<Solution><Project Path="src/A/A.csproj" /><Project Path="src/B/B.csproj" /></Solution>"""
 		);
 
-		return CompileItems.Collect(directory.Root, "App.slnx", CancellationToken.None);
+		return CollectFromSolution(directory.Root, "App.slnx", CancellationToken.None);
 	}
 
 	private static string BuildMultiTargeted(string extra)
@@ -534,4 +554,17 @@ public sealed class CompileItemsTests
 	}
 
 	private static string Quote(string value) => System.Text.Json.JsonSerializer.Serialize(value);
+
+	private static ImmutableArray<CompiledFile> CollectFromSolution(
+		string root,
+		string solution,
+		CancellationToken cancellationToken
+	)
+	{
+		return CompileItems.Collect(
+			root,
+			CompileItems.ReadSolutionProjects(root, solution, cancellationToken),
+			cancellationToken
+		);
+	}
 }

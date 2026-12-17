@@ -8,7 +8,7 @@ type Node = TSESTree.Node;
 const typeKeys: ReadonlySet<string> = new Set(['typeAnnotation', 'typeArguments', 'typeParameters', 'returnType']);
 
 /** Reads the child nodes of a node, leaving out its parent and its types. */
-function readChildren(node: Node): Node[] {
+export function readChildren(node: Node): Node[] {
 	const children: Node[] = [];
 
 	for (const [key, value] of Object.entries(node)) {
@@ -125,9 +125,28 @@ function readBoundIdentifiers(statement: Node): ReadonlySet<TSESTree.Identifier>
 }
 
 type Binding = object | string;
+type Resolved = TSESLint.Scope.Variable | string;
+
+/** A parser can merge a type parameter and a local. Only a runtime parameter makes that name visible in a default initializer. */
+function isVisibleAt(variable: TSESLint.Scope.Variable, node: Node): boolean {
+	const { scope, defs } = variable;
+
+	if (scope.type !== 'function' || scope.block.type === 'Program' || defs.length === 0) {
+		return true;
+	}
+
+	const start = scope.block.body?.range[0];
+
+	return (
+		start === undefined ||
+		node.range[0] >= start ||
+		defs.some((definition) => definition.isVariableDefinition !== false && definition.name.range[0] < start)
+	);
+}
 
 export interface ValueReferences {
 	readonly bindingOf: (node: Node) => Binding | undefined;
+	readonly returnBindingOf: (node: TSESTree.Identifier | TSESTree.JSXIdentifier, includeWrites: boolean) => Binding | undefined;
 	readonly boundOf: (statement: Node) => ReadonlySet<Binding>;
 	readonly readsOf: (expression: Node) => ReadonlySet<Binding>;
 	readonly readsBinding: (statement: Node, expression: Node) => boolean;
@@ -138,13 +157,13 @@ export interface ValueReferences {
 
 /** Indexes native binding identities and value-read flags once per file, caching each queried expression and binding statement. */
 export function readValueReferences(sourceCode: Readonly<TSESLint.SourceCode>): ValueReferences {
-	let bindings: Map<Node, Binding> | undefined;
+	let bindings: Map<Node, Resolved> | undefined;
 
 	const readIdentifiers = new Set<Node>();
 	const bound = new WeakMap<Node, ReadonlySet<Binding>>();
 	const reads = new WeakMap<Node, ReadonlySet<Binding>>();
 
-	const bindingOf = (node: Node): Binding | undefined => {
+	const bindingOf = (node: Node): Resolved | undefined => {
 		if (bindings === undefined) {
 			bindings = new Map();
 
@@ -166,6 +185,38 @@ export function readValueReferences(sourceCode: Readonly<TSESLint.SourceCode>): 
 		}
 
 		return bindings.get(unwrapExpression(node));
+	};
+
+	const returnBindingOf = (node: TSESTree.Identifier | TSESTree.JSXIdentifier, includeWrites: boolean): Binding | undefined => {
+		const binding = bindingOf(node);
+
+		if (node.type === 'Identifier') {
+			// The same identifier declares the outer class and its inner self-reference. Only the outer binding reaches the return.
+			if (includeWrites && node.parent.type === 'ClassDeclaration' && node.parent.id === node) {
+				return sourceCode.getDeclaredVariables(node.parent).find((variable) => variable.scope.block !== node.parent);
+			}
+
+			if (binding === undefined || (!includeWrites && !readIdentifiers.has(node))) {
+				return undefined;
+			}
+		} else if (!isJsxValueName(node, node.parent)) {
+			return undefined;
+		}
+
+		if (typeof binding === 'string' || (binding !== undefined && isVisibleAt(binding, node))) {
+			return binding;
+		}
+
+		// Espree leaves component tags out of the references. A hidden local also sends the lookup to the enclosing scope.
+		for (let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node); scope !== null; scope = scope.upper) {
+			const variable = scope.set.get(node.name);
+
+			if (variable !== undefined && variable.isValueVariable !== false && isVisibleAt(variable, node)) {
+				return variable;
+			}
+		}
+
+		return node.name;
 	};
 
 	const boundOf = (statement: Node): ReadonlySet<Binding> => {
@@ -237,6 +288,7 @@ export function readValueReferences(sourceCode: Readonly<TSESLint.SourceCode>): 
 
 	return {
 		bindingOf,
+		returnBindingOf,
 		boundOf,
 		readsOf,
 		readsBinding: (statement, expression) => [...boundOf(statement)].some((binding) => readsOf(expression).has(binding)),
@@ -265,8 +317,8 @@ function writesBinding(node: Node, isBound: (node: Node) => boolean): boolean {
  * Tells whether a JSX name reads a variable that a parser without JSX references leaves unresolved:
  * a capitalized element name, or the object of a member element name.
  */
-function isJsxValueName(node: Node, parent: Node | undefined, names: ReadonlySet<string>): boolean {
-	if (node.type !== 'JSXIdentifier' || !names.has(node.name)) {
+function isJsxValueName(node: Node, parent: Node | undefined, names?: ReadonlySet<string>): boolean {
+	if (node.type !== 'JSXIdentifier' || names?.has(node.name) === false) {
 		return false;
 	}
 

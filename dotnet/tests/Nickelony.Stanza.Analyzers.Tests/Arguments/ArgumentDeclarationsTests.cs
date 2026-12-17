@@ -13,6 +13,34 @@ namespace Nickelony.Stanza.Analyzers.Tests.Arguments;
 public sealed class ArgumentDeclarationsTests
 {
 	[TestMethod]
+	public void AnOverloadInDisabledTextIsReadOncePerTree()
+	{
+		const string source = """
+			class C
+			{
+				void M(long width) { }
+			#if A
+				void M(int left) { }
+			#endif
+			}
+			""";
+
+		SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
+		SemanticModel model = CreateModel(tree);
+
+		IMethodSymbol member = model.GetDeclaredSymbol(
+			tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single()
+		)!;
+
+		HiddenDeclarations.PiecesRead = 0;
+
+		for (int index = 0; index < 512; index++)
+			Assert.IsTrue(ArgumentDeclarations.IsUnderAConditional(member, CancellationToken.None));
+
+		Assert.AreEqual(1, HiddenDeclarations.PiecesRead);
+	}
+
+	[TestMethod]
 	public void ABlockThatClosesBeforeTheDeclarationDoesNotHoldIt()
 	{
 		const string source = """
@@ -217,6 +245,50 @@ public sealed class ArgumentDeclarationsTests
 			ConditionalBlockTree.StepsTaken,
 			"Each of the 2 markers of a block should be read once."
 		);
+	}
+
+	[TestMethod]
+	public void InferredOutVariablesShareTheScansOfTheCallAndItsInput()
+	{
+		const string source = """
+			class C
+			{
+				long Copy(long input) => input;
+				void Read(long input, out long first, out long second) => first = second = input;
+				long Run()
+				{
+					var n = Copy(1L);
+					Read(
+			#pragma warning disable CS0618
+						n, out var a, out var b);
+					return a + b;
+				}
+			}
+			""";
+
+		SemanticModel model = ConditionalSnippet.Compile(source, extra: false);
+
+		ReturnStatementSyntax result = model
+			.SyntaxTree.GetRoot()
+			.DescendantNodes()
+			.OfType<ReturnStatementSyntax>()
+			.Single();
+
+		ConditionalCalls.ArgumentsRead = 0;
+		ConditionalCalls.DirectivesRead = 0;
+
+		foreach (
+			IdentifierNameSyntax name in result.DescendantNodes().OfType<IdentifierNameSyntax>()
+		)
+		{
+			Assert.IsFalse(
+				ConditionalTypes.HasConditionalSource(model, name, CancellationToken.None)
+			);
+		}
+
+		// The three arguments to Read and the argument to Copy each count once.
+		Assert.AreEqual(4, ConditionalCalls.ArgumentsRead);
+		Assert.AreEqual(1, ConditionalCalls.DirectivesRead);
 	}
 
 	private static bool IsUnderAConditional(string source, string memberName = "M")

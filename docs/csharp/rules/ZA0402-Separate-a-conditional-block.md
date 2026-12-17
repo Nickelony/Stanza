@@ -1,6 +1,6 @@
 # ZA0402 - Separate a conditional block
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Writes a blank line above an `#if` directive and below its `#endif`,
 except beside a brace of the block that holds it, or another directive.
 

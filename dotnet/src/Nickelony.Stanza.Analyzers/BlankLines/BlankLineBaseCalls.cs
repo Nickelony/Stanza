@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nickelony.Stanza.Markup.Core.Options;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
@@ -10,7 +11,7 @@ namespace Nickelony.Stanza.Analyzers.BlankLines;
 /// </remarks>
 internal static class BlankLineBaseCalls
 {
-	/// <summary>Finds the boundary below the opening base call and the one above the closing base call.</summary>
+	/// <summary>Finds the selected boundaries below an opening base call or above a closing one.</summary>
 	/// <remarks>
 	/// The opening call is the first statement below the guards, and no rule's state moves either boundary.
 	/// </remarks>
@@ -24,8 +25,10 @@ internal static class BlankLineBaseCalls
 		int opening = BlankLineGuards.ReadLeadingGuardCount(siblings, container.Options);
 		int closing = siblings.Length - 1;
 
-		bool opens = opening < closing && IsBaseCall(siblings[opening]);
-		bool closes = closing >= opening && IsBaseCall(siblings[closing]);
+		BaseCallGaps gaps = container.Options.BaseCallGaps;
+
+		bool opens = gaps != BaseCallGaps.Closing && opening < closing && IsBaseCall(siblings[opening]);
+		bool closes = gaps != BaseCallGaps.Opening && closing >= opening && IsBaseCall(siblings[closing]);
 
 		// Calls with a statement between them ask for two gaps, and adjacent calls share the gap between them.
 		if (opens && closes && opening + 1 < closing)

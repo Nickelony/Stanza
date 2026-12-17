@@ -12,11 +12,28 @@ internal static class OptionValues
 	/// <summary>The switch names of <see cref="OptionKeys.MarkupEnabled"/>, <c>root</c> and <c>csharp_*</c>.</summary>
 	public static readonly OptionChoice<bool> Boolean = new(("true", true), ("false", false));
 
+	public static readonly (string Name, MarkupPolicy Value) XmlProfile = ("xml", new MarkupPolicy(ContainersOnly: false, KeepsHtmlEndTags: true));
+	public static readonly (string Name, MarkupPolicy Value) MsBuildProfile = ("msbuild", new MarkupPolicy(ContainersOnly: true));
+	public static readonly (string Name, MarkupPolicy Value) SlnxProfile = ("slnx", new MarkupPolicy(ContainersOnly: true));
+
+	public static readonly (string Name, MarkupPolicy Value) XamlProfile = (
+		"xaml",
+		new MarkupPolicy(ContainersOnly: true, SkipsPropertyElements: true)
+	);
+
+	public static readonly OptionChoice<MarkupPolicy> MarkupProfile = new(XmlProfile, MsBuildProfile, SlnxProfile, XamlProfile);
+
 	/// <summary>Whether <see cref="OptionKeys.MarkupScope"/> limits the rules to containers.</summary>
 	public static readonly OptionChoice<bool> MarkupScope = new(("containers", true), ("all", false));
 
-	/// <summary>Whether <see cref="OptionKeys.MarkupDocReprint"/> reprints the members.</summary>
-	public static readonly OptionChoice<bool> MarkupDocReprint = new(("members", true), ("off", false));
+	/// <summary>
+	/// Whether <see cref="OptionKeys.MarkupDocReprint"/> reprints the members, and with which clean-ups.
+	/// </summary>
+	public static readonly OptionChoice<DocReprint> MarkupDocReprint = new(
+		("members", DocReprint.Members),
+		("cleanup", DocReprint.Cleanup),
+		("off", DocReprint.Off)
+	);
 
 	/// <summary>Which documentation elements <see cref="OptionKeys.DocBlockElements"/> gives a block form.</summary>
 	public static readonly OptionChoice<DocBlockElements> DocBlockElements = new(
@@ -72,6 +89,19 @@ internal static class OptionValues
 
 	/// <summary>Whether <see cref="OptionKeys.ReceiverComparison"/> compares the whole direct receiver path.</summary>
 	public static readonly OptionChoice<bool> ReceiverComparison = new(("root", false), ("path", true));
+
+	/// <summary>Which gaps beside base calls <see cref="OptionKeys.BaseCallGaps"/> separates.</summary>
+	public static readonly OptionChoice<BaseCallGaps> BaseCallGaps = new(
+		("both", Options.BaseCallGaps.Both),
+		("opening", Options.BaseCallGaps.Opening),
+		("closing", Options.BaseCallGaps.Closing)
+	);
+
+	public static readonly OptionChoice<ReturnGaps> ReturnGaps = new(
+		("multiline", Options.ReturnGaps.MultiLine),
+		("multiline_or_unrelated", Options.ReturnGaps.MultiLineOrUnrelated),
+		("unrelated", Options.ReturnGaps.Unrelated)
+	);
 
 	/// <summary>Whether <see cref="OptionKeys.RegionPadding"/> pads a region.</summary>
 	public static readonly OptionChoice<bool> RegionPadding = new(("padded", true), ("tight", false));

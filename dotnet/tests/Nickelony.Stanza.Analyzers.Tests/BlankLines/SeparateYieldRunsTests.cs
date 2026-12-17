@@ -554,9 +554,22 @@ public sealed class SeparateYieldRunsTests
 		Assert.IsEmpty(result.Diagnostics, $"View [{view.Trim()}].");
 	}
 
+	// The source holds no await and no local function, so the rules of those kinds would only repeat each state.
+	private static readonly DiagnosticDescriptor[] s_gapRules =
+	[
+		.. TestRuleSets.RunRules.Except([
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateLocalFunctionRuns,
+		]),
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf)> GapStates =>
+		RuleStates.BuildRows(s_gapRules);
+
 	[TestMethod]
-	[Timeout(RoslynTestHarness.RunRuleMatrixTimeout)]
-	public async Task EveryStateOfTheRunRulesSettlesOnOneTextInEveryFixOrder()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GapStates))]
+	public async Task TheRunRulesSettleOnOneTextInEveryFixOrder(string enabled, bool crlf)
 	{
 		string source = Method(
 			"""
@@ -583,17 +596,10 @@ public sealed class SeparateYieldRunsTests
 			"""
 		);
 
-		// The source holds no await and no local function, so the rules of those kinds would only repeat each state.
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
-
-			toggled:
-			[
-				.. TestRuleSets.RunRules.Except([
-					DiagnosticDescriptors.SeparateAwaitRuns,
-					DiagnosticDescriptors.SeparateLocalFunctionRuns,
-				]),
-			]
+			(enabled, crlf),
+			toggled: s_gapRules
 		);
 	}
 

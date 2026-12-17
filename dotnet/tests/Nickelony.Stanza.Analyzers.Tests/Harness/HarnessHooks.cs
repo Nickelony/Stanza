@@ -2,7 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Harness;
 
-/// <summary>Starts and ends the record and the time budget of every test.</summary>
+/// <summary>Tracks each test and links the harness to its cancellation token.</summary>
 [TestClass]
 public static class HarnessHooks
 {

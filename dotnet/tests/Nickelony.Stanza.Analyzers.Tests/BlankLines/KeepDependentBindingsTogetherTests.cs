@@ -16,6 +16,105 @@ namespace Nickelony.Stanza.Analyzers.Tests.BlankLines;
 public sealed class KeepDependentBindingsTogetherTests
 {
 	[TestMethod]
+	[CrossCutting]
+	[DataRow("if (c == d) return;")]
+	[DataRow("System.Diagnostics.Debug.Assert(c != null && d != null);")]
+	public async Task JoiningCheckedBindingsCannotCreateASectionInADependentChain(string check)
+	{
+		const string first = "string a = \"a\";\nstring b = a.Trim();";
+		const string third = "string c = b.Trim();";
+		const string last = "string d = c.Trim();";
+
+		string source = $"{first}\n\n{third}\n\n{last}\n{check}";
+		string fixedSource = $"{first}\n{third}\n{last}\n{check}";
+		string sections = $"{first}\n\n{third}\n{last}\n{check}";
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.KeepDependentBindingsTogether,
+			DiagnosticDescriptors.KeepGuardWithBinding,
+			DiagnosticDescriptors.KeepNarrowingAssertionWithBinding,
+		]);
+
+		AnalyzerRunResult reported = await RoslynTestHarness.ReportAllAsync(source, rules);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.KeepDependentBindingsTogether.Id,
+			reported.Diagnostics.Single().Id
+		);
+
+		string upperJoined = $"{first}\n{third}\n\n{last}\n{check}";
+
+		RoslynTestHarness.AssertFixedText(
+			upperJoined,
+			await RoslynTestHarness.RunUnsettledAsync(source, rules)
+		);
+
+		RoslynTestHarness.AssertFixedText(
+			fixedSource,
+			await RoslynTestHarness.RunAllAsync(upperJoined, rules)
+		);
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			fixedSource,
+			source,
+			new RunOptions(RoslynTestHarness.AllAnalyzers) { DiagnosticOptions = rules }
+		);
+
+		Assert.IsEmpty((await RoslynTestHarness.ReportAllAsync(sections, rules)).Diagnostics);
+
+		Dictionary<string, ReportDiagnostic> grouping = new(rules)
+		{
+			[DiagnosticDescriptors.SeparateDeclarationRuns.Id] = ReportDiagnostic.Warn,
+			[DiagnosticDescriptors.KeepRunOfStatementsTogether.Id] = ReportDiagnostic.Warn,
+			[DiagnosticDescriptors.SeparateCheckedStanza.Id] = ReportDiagnostic.Warn,
+			[DiagnosticDescriptors.SeparateNarrowingAssertionStanza.Id] = ReportDiagnostic.Warn,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			fixedSource,
+			source,
+			new RunOptions(RoslynTestHarness.AllAnalyzers) { DiagnosticOptions = grouping }
+		);
+
+		const string pragma = "#pragma warning disable ZA0061\n";
+
+		RoslynTestHarness.AssertFixedText(
+			pragma + sections,
+			await RoslynTestHarness.RunAllAsync(pragma + source, rules)
+		);
+
+		rules[DiagnosticDescriptors.KeepDependentBindingsTogether.Id] = ReportDiagnostic.Suppress;
+
+		RoslynTestHarness.AssertFixedText(
+			sections,
+			await RoslynTestHarness.RunAllAsync(source, rules)
+		);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	[DataRow("int a = 1;\nint b = a + 1;", true)]
+	[DataRow("int b = 1;", false)]
+	[DataRow("int x = 1;\nint a = x + 1;\n\nint b = a + 1;", true)]
+	[DataRow("int a = 1;\nint b = 2;", false)]
+	[DataRow("#if DEBUG\nint n = 0;\n#endif\nint a = 1;\nint b = a + 1;", false)]
+	public async Task OnlyASectionThatWouldHideAReportedGapDelaysTheGuard(string start, bool waits)
+	{
+		const string end = "int c = b + 1;\n\nint d = c + 1;\nif (c > d) return;";
+		string source = $"{start}\n\n{end}";
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.KeepDependentBindingsTogether,
+			DiagnosticDescriptors.KeepGuardWithBinding,
+		]);
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<KeepGuardWithBindingAnalyzer>(source, rules);
+
+		Assert.HasCount(waits ? 0 : 1, result.Diagnostics);
+	}
+
+	[TestMethod]
 	public async Task AnAwaitedBindingPipelineKeepsItsDifferentTypesTogether()
 	{
 		const string source = """
@@ -349,7 +448,7 @@ public sealed class KeepDependentBindingsTogetherTests
 			TestRuleSets.OnSuppressingAllOthers([
 				DiagnosticDescriptors.KeepDependentBindingsTogether,
 				DiagnosticDescriptors.KeepNarrowingAssertionWithBinding,
-				DiagnosticDescriptors.SeparateCheckedStanza,
+				DiagnosticDescriptors.SeparateNarrowingAssertionStanza,
 				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 				DiagnosticDescriptors.KeepRunOfStatementsTogether,
 			])
@@ -528,7 +627,7 @@ public sealed class KeepDependentBindingsTogetherTests
 		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
 			DiagnosticDescriptors.KeepDependentBindingsTogether,
 			DiagnosticDescriptors.KeepNarrowingAssertionWithBinding,
-			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateNarrowingAssertionStanza,
 			DiagnosticDescriptors.SeparateJumpStatement,
 			DiagnosticDescriptors.KeepJumpWithBinding,
 			DiagnosticDescriptors.KeepInitializationWithCalls,

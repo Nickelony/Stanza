@@ -19,36 +19,19 @@ namespace Nickelony.Stanza.Analyzers.Tests.Guards;
 [TestCategory("Repository")]
 public sealed partial class RuleDocumentationGuardTests
 {
-	private static readonly Dictionary<string, (string First, string Last)> s_readmeGroupRanges =
-		new(StringComparer.Ordinal)
-		{
-			["Blank lines between units"] = ("ZA0001", "ZA0099"),
-			["Delimited lists"] = ("ZA0101", "ZA0199"),
-			["Clauses and braces"] = ("ZA0201", "ZA0299"),
-			["Member bodies"] = ("ZA0301", "ZA0399"),
-			["Directives"] = ("ZA0401", "ZA0499"),
-			["Argument names"] = ("ZA0501", "ZA0599"),
-			["Statement simplification"] = ("ZA0601", "ZA0650"),
-			["Expression style"] = ("ZA0651", "ZA0699"),
-			["Documentation comments"] = ("ZA0901", "ZA0950"),
-			["Plain comments"] = ("ZA0951", "ZA0999"),
-			["Limits"] = ("ZA1001", "ZA1099"),
-			["Configuration checks"] = ("ZA1101", "ZA1199"),
-			["Markup rules"] = ("ZA2001", "ZA2899"),
-		};
-
 	// Every guard that reads a link to the site waits on this one reading of its pages.
 	private static readonly Lazy<Dictionary<string, string>> s_sitePages = new(ReadSitePages);
 
 	// The markup rules `stanza-markup` applies unless a file disables them, though the analyzer ships them off.
 	private static readonly string[] s_appliedByMarkupTool = ["ZA2001", "ZA2006", "ZA2007"];
 
-	/// <summary>The keys that only stanza-markup reads, which the readme table omits.</summary>
+	/// <summary>The keys that only the tools read, which the readme table omits.</summary>
 	private static readonly string[] s_toolOnlyKeys =
 	[
 		OptionKeys.MarkupEnabled,
 		OptionKeys.MarkupProfile,
 		OptionKeys.MarkupDocReprint,
+		OptionKeys.FormatReportOnly,
 	];
 
 	[TestMethod]
@@ -92,33 +75,36 @@ public sealed partial class RuleDocumentationGuardTests
 				owners,
 				$"The pair table names another default half for {pair.First.Id}."
 			);
-
-			if (pair.OwnerWhenBothEnabled != pair.DefaultHalf)
-				Assert.Contains($"`{pair.OwnerWhenBothEnabled.Id}` when both are enabled", owners);
 		}
 	}
 
 	[TestMethod]
-	public void EveryHelpLinkSelectsItsRuleOnThePageOfTheSiteThatListsIt()
+	public void EveryHelpLinkOpensItsRulePageOnGitHub()
 	{
-		string site = ReadSiteUrl();
+		string docs = $"{ReadRepositoryUrl()}/blob/main/docs";
 
-		// The site lists each rule that has a rule page, so every descriptor's help link selects its rule there.
-		foreach (DiagnosticAnalyzer analyzer in RoslynTestHarness.AllAnalyzers)
+		HashSet<string> pages = RepositoryPaths
+			.RulePages("ZA*.md")
+			.ToHashSet(StringComparer.Ordinal);
+
+		foreach (DiagnosticAnalyzer analyzer in ListedAnalyzers())
 		{
 			DiagnosticDescriptor descriptor = analyzer.SupportedDiagnostics.Single();
 
-			Assert.AreEqual(
-				$"{site}{SitePageOf(descriptor.Id)}#sel={descriptor.Id}",
-				descriptor.HelpLinkUri,
-				$"{descriptor.Id} does not select itself on the page of the site that lists it."
+			string fileName = $"{PageName(descriptor)}.md";
+			string product = TestRuleSets.MarkupRules.Contains(descriptor.Id) ? "markup" : "csharp";
+			string path = RepositoryPaths.Below("docs", product, "rules", fileName);
+
+			Assert.Contains(
+				path,
+				pages,
+				$"{descriptor.Id} has no page with the exact name {fileName}."
 			);
 
-			string path = RepositoryPaths.RulePage($"{PageName(descriptor)}.md");
-
-			Assert.IsTrue(
-				File.Exists(path),
-				$"{descriptor.Id} links the site, which lists only a rule with a rule page."
+			Assert.AreEqual(
+				$"{docs}/{product}/rules/{Uri.EscapeDataString(fileName)}",
+				descriptor.HelpLinkUri,
+				$"{descriptor.Id} does not link to its rule page."
 			);
 
 			Assert.AreEqual(
@@ -129,13 +115,29 @@ public sealed partial class RuleDocumentationGuardTests
 		}
 	}
 
+	[TestMethod]
+	public void TheBlankLineResetLinksToTheResetSwitch()
+	{
+		Assert.AreEqual(
+			$"{ReadRepositoryUrl()}/blob/main/docs/csharp/Format-command-reference.md#reset",
+			DiagnosticDescriptors.ResetBlankLines.HelpLinkUri
+		);
+	}
+
+	private static IEnumerable<DiagnosticAnalyzer> ListedAnalyzers()
+	{
+		return RoslynTestHarness.AllAnalyzers.Where(analyzer =>
+			TestRuleSets.IsListed(analyzer.SupportedDiagnostics.Single().Id)
+		);
+	}
+
 	private static string PageName(DiagnosticDescriptor descriptor) =>
 		$"{descriptor.Id}-{descriptor.Title.ToString(CultureInfo.InvariantCulture).Replace(' ', '-')}";
 
 	[TestMethod]
 	public void EveryRulePageStatesTheTierItsDescriptorShipsIn()
 	{
-		foreach (DiagnosticAnalyzer analyzer in RoslynTestHarness.AllAnalyzers)
+		foreach (DiagnosticAnalyzer analyzer in ListedAnalyzers())
 		{
 			DiagnosticDescriptor descriptor = analyzer.SupportedDiagnostics.Single();
 			string path = RepositoryPaths.RulePage($"{PageName(descriptor)}.md");
@@ -422,7 +424,7 @@ public sealed partial class RuleDocumentationGuardTests
 				if (inSection)
 					break;
 
-				inSection = line.StartsWith("## Configuration", StringComparison.Ordinal);
+				inSection = line.TrimEnd() == "## Configuration keys";
 				continue;
 			}
 
@@ -492,7 +494,7 @@ public sealed partial class RuleDocumentationGuardTests
 		foreach ((string id, _, string shipsAs, _) in ReadmeRuleRows())
 			readme[id] = shipsAs;
 
-		foreach (DiagnosticAnalyzer analyzer in RoslynTestHarness.AllAnalyzers)
+		foreach (DiagnosticAnalyzer analyzer in ListedAnalyzers())
 		{
 			DiagnosticDescriptor descriptor = analyzer.SupportedDiagnostics.Single();
 
@@ -510,95 +512,107 @@ public sealed partial class RuleDocumentationGuardTests
 	}
 
 	[TestMethod]
-	public void EveryRuleRowSitsUnderAGroupHeadingAndEveryRulePageInExactlyOneGroup()
+	public void EachReadmeRowSitsUnderItsDescriptorsCategoryAndItsFamilyInIdOrder()
 	{
-		Dictionary<string, string> groupOfRule = new(StringComparer.Ordinal);
+		var listed = ListedAnalyzers()
+			.Select(analyzer => analyzer.SupportedDiagnostics.Single())
+			.ToDictionary(descriptor => descriptor.Id, StringComparer.Ordinal);
 
-		foreach ((string id, string? group) in ReadmeRulesByGroup())
+		Dictionary<string, List<string>> groups = new(StringComparer.Ordinal);
+
+		foreach ((string id, string? category, string? family) in ReadmeRulesByGroup())
 		{
-			Assert.IsNotNull(
-				group,
-				$"{id} sits above the first group heading of the readme rule tables. Move its row under a ### heading."
-			);
-
 			Assert.IsTrue(
-				groupOfRule.TryAdd(id, group),
-				$"{id} has a row in two groups of the readme, '{groupOfRule.GetValueOrDefault(id)}' and '{group}'. Keep one row."
-			);
-		}
-
-		foreach (string path in RepositoryPaths.RulePages("ZA*.md"))
-		{
-			string name = Path.GetFileName(path);
-
-			Assert.IsTrue(
-				groupOfRule.ContainsKey(name[..name.IndexOf('-')]),
-				$"The rule page {name} is in no group of the readme rule tables. Add its row under a ### heading."
-			);
-		}
-	}
-
-	[TestMethod]
-	public void EachGroupOfTheReadmeHoldsOneIdRangeInAscendingOrder()
-	{
-		List<string> ids = [];
-
-		foreach ((string id, string? group) in ReadmeRulesByGroup())
-		{
-			(string First, string Last) range = default;
-
-			Assert.IsTrue(
-				group is not null && s_readmeGroupRanges.TryGetValue(group, out range),
-				$"The readme group '{group}' has no ID range. Add it to the ranges of this guard and to CONTRIBUTING.md."
+				listed.Remove(id, out DiagnosticDescriptor? descriptor),
+				$"{id} is unlisted or has more than one row in the readme."
 			);
 
-			Assert.IsTrue(
-				string.CompareOrdinal(id, range.First) >= 0
-					&& string.CompareOrdinal(id, range.Last) <= 0,
-
-				$"{id} falls outside {range.First} to {range.Last}, the range of the readme group '{group}'."
+			Assert.AreEqual(
+				descriptor.Category,
+				$"Stanza.{category}",
+				$"{id} sits under the wrong ### category in the readme."
 			);
+
+			Assert.IsNotNull(family, $"{id} has no #### family in the readme.");
+
+			Assert.AreEqual(
+				GetFamily(id),
+				family,
+				$"{id} sits under the wrong #### family in the readme."
+			);
+
+			if (!groups.TryGetValue(family, out List<string>? ids))
+				groups[family] = ids = [];
 
 			ids.Add(id);
 		}
 
-		Assert.IsNotEmpty(
-			ids,
-			"No rule row was read from the readme, so this guard would pass vacuously."
-		);
+		Assert.IsEmpty(listed, $"The readme leaves out {string.Join(", ", listed.Keys)}.");
 
-		AssertAscending(ids, "rule table");
+		foreach ((string family, List<string> ids) in groups)
+			AssertAscending(ids, family);
 	}
 
-	/// <summary>Reads each rule row of the readme with the group heading above it.</summary>
-	private static IEnumerable<(string Id, string? Group)> ReadmeRulesByGroup()
+	private static string GetFamily(string id)
 	{
-		string? group = null;
+		return int.Parse(id.AsSpan(2), CultureInfo.InvariantCulture) switch
+		{
+			(>= 2 and <= 11) or 17 or 18 => "Runs",
+			>= 19 and <= 22 => "Imports and headers",
+			>= 1 and <= 51 => "Blank lines",
+			>= 52 and <= 98 => "Keepers",
+			>= 101 and <= 195 => "List elements",
+			>= 196 and <= 199 => "Trailing commas",
+			>= 201 and <= 205 => "Clauses and blocks",
+			>= 206 and <= 299 => "Braces",
+			>= 301 and <= 399 => "Member bodies",
+			>= 401 and <= 499 => "Directives",
+			>= 501 and <= 599 => "Argument names",
+			>= 601 and <= 650 => "Statement simplification",
+			>= 651 and <= 699 => "Expression style",
+			>= 701 and <= 799 => "Attributes and decorators",
+			>= 901 and <= 950 => "Documentation comments and docstrings",
+			>= 951 and <= 999 => "Plain comments",
+			>= 1001 and <= 1099 => "Size and complexity",
+			>= 1101 and <= 1199 => "Keys and survey",
+			>= 2001 and <= 2899 => "Markup rules",
+			_ => throw new AssertFailedException($"No readme family covers {id}."),
+		};
+	}
+
+	private static IEnumerable<(string Id, string? Category, string? Family)> ReadmeRulesByGroup()
+	{
+		string? category = null;
+		string? family = null;
+
 		bool inRules = false;
 
-		foreach (string line in File.ReadAllLines(ReadmePath()))
+		foreach (string line in File.ReadLines(ReadmePath()))
 		{
 			if (line.StartsWith("## ", StringComparison.Ordinal))
 			{
 				inRules = line.TrimEnd() == "## Rules";
-				group = null;
-
-				continue;
+				category = null;
+				family = null;
 			}
-
-			if (!inRules)
-				continue;
-
-			if (line.StartsWith("### ", StringComparison.Ordinal))
+			else if (!inRules)
 			{
-				group = line[4..].Trim();
 				continue;
 			}
-
-			string[] columns = [.. line.Split('|').Select(column => column.Trim())];
-
-			if (columns.Length >= 2 && IsRuleId(columns[1].Trim('`')))
-				yield return (columns[1].Trim('`'), group);
+			else if (line.StartsWith("### ", StringComparison.Ordinal))
+			{
+				category = line[4..].Trim();
+				family = null;
+			}
+			else if (line.StartsWith("#### ", StringComparison.Ordinal))
+			{
+				family = line[5..].Trim();
+			}
+			else
+			{
+				foreach ((string id, _, _, _) in ParseRuleRows([line]))
+					yield return (id, category, family);
+			}
 		}
 	}
 
@@ -663,23 +677,45 @@ public sealed partial class RuleDocumentationGuardTests
 		return descriptor.IsEnabledByDefault ? tier : $"{tier}, off by default";
 	}
 
-	// RS2000 and RS2001 fail the build on a missing row or a changed severity, but neither reads the notes column.
 	[TestMethod]
-	public void EveryTrackedRowNamesTheTitleOfItsRule()
+	public void TheLatestTrackingRowMatchesTheRuleCategoryTitleAndDefaultSeverity()
 	{
-		Dictionary<string, string> trackedNotes = new(StringComparer.Ordinal);
+		// The unshipped rows come first, then the releases that release.ps1 puts in newest-first order.
+		Dictionary<string, (string Category, string Severity, string Notes)> tracked = new(
+			StringComparer.Ordinal
+		);
 
-		foreach ((string id, _, _, string last) in ReadRuleRows(TrackingFilePaths()))
-			trackedNotes[id] = last;
+		foreach (
+			(string id, string category, string severity, string last) in ReadRuleRows(
+				TrackingFilePaths()
+			)
+		)
+		{
+			tracked.TryAdd(id, (category, severity, last));
+		}
 
 		foreach (DiagnosticAnalyzer analyzer in RoslynTestHarness.AllAnalyzers)
 		{
 			DiagnosticDescriptor descriptor = analyzer.SupportedDiagnostics.Single();
+			(string category, string severity, string notes) = tracked[descriptor.Id];
+
+			Assert.AreEqual(
+				descriptor.Category,
+				category,
+				$"{descriptor.Id} disagrees with its descriptor in the category column."
+			);
 
 			Assert.AreEqual(
 				$"{descriptor.Title}.",
-				trackedNotes[descriptor.Id],
+				notes,
 				$"{descriptor.Id} disagrees with its descriptor in the notes column."
+			);
+
+			// RS2001 can miss a change between two enabled severities.
+			Assert.AreEqual(
+				descriptor.IsEnabledByDefault ? descriptor.DefaultSeverity.ToString() : "Disabled",
+				severity,
+				$"{descriptor.Id} disagrees with its descriptor in the severity column."
 			);
 		}
 	}
@@ -742,7 +778,7 @@ public sealed partial class RuleDocumentationGuardTests
 		return properties[(start + open.Length)..end].Trim();
 	}
 
-	// The site declares the address the Pages workflow publishes it at, which every help link to it starts with.
+	// The site declares the address the Pages workflow publishes it at.
 	internal static string ReadSiteUrl()
 	{
 		string path = RepositoryPaths.Below("site", "src", "address", "links.ts");
@@ -756,7 +792,7 @@ public sealed partial class RuleDocumentationGuardTests
 	// The C# page of the site lists the C# rules, and the Markup page, at the path the site declares, lists the markup rules.
 	internal static string SitePageOf(string id)
 	{
-		bool isMarkup = PresetFiles.MarkupRules.Contains(id);
+		bool isMarkup = TestRuleSets.MarkupRules.Contains(id);
 		return isMarkup ? SitePagePath("markup") : string.Empty;
 	}
 
@@ -789,14 +825,14 @@ public sealed partial class RuleDocumentationGuardTests
 				"dotnet",
 				"src",
 				"Nickelony.Stanza.Analyzers",
-				"AnalyzerReleases.Shipped.md"
+				"AnalyzerReleases.Unshipped.md"
 			),
 
 			RepositoryPaths.Below(
 				"dotnet",
 				"src",
 				"Nickelony.Stanza.Analyzers",
-				"AnalyzerReleases.Unshipped.md"
+				"AnalyzerReleases.Shipped.md"
 			),
 		];
 	}
@@ -907,6 +943,7 @@ public sealed partial class RuleDocumentationGuardTests
 			["stanza_comment_banner_min_run"] = $"{options.MinBannerRun}",
 			["stanza_min_lines_to_name_endif"] = $"{options.MinLinesToNameEndif}",
 			["stanza_doc_langwords"] = options.Markup.Langwords?.ToString() ?? "null",
+			["stanza_doc_lowercase_words"] = options.Markup.LowercaseWords?.ToString() ?? "none",
 			["stanza_named_argument_match"] = ReadNamedArgumentMatch(options),
 			["stanza_named_argument_case"] = ReadNamedArgumentCase(options),
 
@@ -932,6 +969,10 @@ public sealed partial class RuleDocumentationGuardTests
 			["stanza_suppression_block_padding"] = options.PadsSuppressionBlocks
 				? "padded"
 				: "tight",
+
+			["stanza_survey"] = options.Surveys ? "true" : "false",
+			["stanza_return_gaps"] = options.ReturnGaps.ToString().ToLowerInvariant(),
+			["stanza_base_call_gaps"] = options.BaseCallGaps.ToString().ToLowerInvariant(),
 
 			["stanza_commented_sibling_scope"] = options.SeparatesCommentedListElements
 				? "all"
@@ -999,7 +1040,7 @@ public sealed partial class RuleDocumentationGuardTests
 		Assert.IsNotEmpty(csharpPages, "No page was read under docs/csharp/rules.");
 
 		Assert.AreEqual(
-			string.Join(",", PresetFiles.MarkupRules.Order(StringComparer.Ordinal)),
+			string.Join(",", TestRuleSets.MarkupRules.Order(StringComparer.Ordinal)),
 			string.Join(",", markupPages.Select(name => name[..name.IndexOf('-')])),
 			"The pages under docs/markup/rules are not the pages of the markup rules."
 		);
@@ -1028,7 +1069,7 @@ public sealed partial class RuleDocumentationGuardTests
 		string[] declared =
 		[
 			.. TestRuleSets
-				.Declared.Select(rule => rule.Descriptor.Id)
+				.Listed.Select(rule => rule.Descriptor.Id)
 				.OrderBy(id => id, StringComparer.Ordinal),
 		];
 

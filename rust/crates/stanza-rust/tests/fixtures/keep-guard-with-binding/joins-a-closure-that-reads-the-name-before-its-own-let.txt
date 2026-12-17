@@ -1,0 +1,19 @@
+=== before ===
+fn check(xs: &[i32]) -> bool {
+    audit();
+    let x = limit();
+
+    if xs.iter().any(|v| { let x = x + v; x > 0 }) {
+        return false;
+    }
+    x > 0
+}
+=== after ===
+fn check(xs: &[i32]) -> bool {
+    audit();
+    let x = limit();
+    if xs.iter().any(|v| { let x = x + v; x > 0 }) {
+        return false;
+    }
+    x > 0
+}

@@ -13,17 +13,20 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
         return False
 
     previous, following = container.units[index], container.units[index + 1]
-
     if previous.is_multi_line or following.is_multi_line:
         return False
 
-    return any(not is_tool_directive(comment.text) for comment in container.gaps[index].lead_comments)
+    # A region marker leads nothing while ZA3401 judges it, so the gap beside it is that rule's.
+    return any(
+        not is_tool_directive(comment.text) and not context.is_region_marker(comment.line)
+        for comment in container.gaps[index].lead_comments
+    )
 
 
 RULE = Rule(
     code="ZA3016",
     name="separate-commented-siblings",
-    level="strong",
+    level="stanza",
     message="Add a blank line above this comment.",
     description="Separate a comment that leads a single-line statement from the sibling above it.",
     claim=_claim,

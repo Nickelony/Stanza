@@ -1,0 +1,17 @@
+=== before ===
+fn names(cart: &Cart) -> Vec<String> {
+    let mut names = Vec::new();
+
+    for item in &cart.items {
+        names.push(item.name.clone());
+    }
+    names
+}
+=== after ===
+fn names(cart: &Cart) -> Vec<String> {
+    let mut names = Vec::new();
+    for item in &cart.items {
+        names.push(item.name.clone());
+    }
+    names
+}

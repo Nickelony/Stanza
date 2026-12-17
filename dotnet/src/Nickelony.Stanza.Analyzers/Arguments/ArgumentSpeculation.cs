@@ -32,14 +32,20 @@ internal static class ArgumentSpeculation
 		if (semanticModel.GetSymbolInfo(call, cancellationToken).Symbol is not { } bound)
 			return false;
 
-		var boundOuters = new List<(SyntaxAnnotation Mark, ISymbol Symbol)>();
-
-		foreach ((SyntaxAnnotation mark, SyntaxNode outer) in speculation.Outers)
+		foreach ((_, SyntaxNode outer) in speculation.Outers)
 		{
-			if (semanticModel.GetSymbolInfo(outer, cancellationToken).Symbol is not { } outerSymbol)
-				return false;
+			if (outer is QueryExpressionSyntax)
+				continue;
 
-			boundOuters.Add((mark, outerSymbol));
+			// A branch in a sibling argument can change the parameter types a lambda receives.
+			if (
+				!ArgumentBinding.CanCheckOwner(outer, cancellationToken)
+				|| semanticModel.GetSymbolInfo(outer, cancellationToken).Symbol is not { } outerSymbol
+				|| ArgumentDeclarations.MayVary(semanticModel, call: outer, member: outerSymbol, cancellationToken)
+			)
+			{
+				return false;
+			}
 		}
 
 		// Alone, a target-typed creation has no target to take its type from, so it is spelled with the type it creates.
@@ -64,7 +70,7 @@ internal static class ArgumentSpeculation
 		if (edited is ExpressionSyntax outermostAccess)
 			edited = SyntaxFactory.ExpressionStatement(outermostAccess);
 
-		if (BuildSpeculativeModel(semanticModel, scope.SpanStart, edited) is not { } speculativeModel)
+		if (SpeculativeBinding.BuildModel(semanticModel, scope.SpanStart, edited) is not { } speculativeModel)
 			return false;
 
 		SyntaxNode editedCall = edited.GetAnnotatedNodes(marker).Single();
@@ -72,15 +78,78 @@ internal static class ArgumentSpeculation
 		if (!SymbolEqualityComparer.Default.Equals(bound, speculativeModel.GetSymbolInfo(editedCall, cancellationToken).Symbol))
 			return false;
 
-		foreach ((SyntaxAnnotation mark, ISymbol outerSymbol) in boundOuters)
+		foreach ((SyntaxAnnotation mark, SyntaxNode outer) in speculation.Outers)
 		{
 			SyntaxNode editedOuter = edited.GetAnnotatedNodes(mark).Single();
 
-			if (!SymbolEqualityComparer.Default.Equals(outerSymbol, speculativeModel.GetSymbolInfo(editedOuter, cancellationToken).Symbol))
+			if (!SpeculativeBinding.KeepsBinding(semanticModel: speculativeModel, original: outer, edited: editedOuter, cancellationToken))
 				return false;
 		}
 
 		return true;
+	}
+
+	/// <summary>Rebinds the shared call or operator once with every edit in its lambdas applied together.</summary>
+	internal static bool KeepsCombinedBindings(
+		SemanticModel semanticModel,
+		SyntaxNode outermost,
+		HashSet<SyntaxNode> calls,
+		Dictionary<SyntaxNode, string> names,
+		bool namesThem,
+		CancellationToken cancellationToken
+	)
+	{
+		if (FindSpeculationScope(outermost, allowsTheCallAlone: false) is not { } scope)
+			return false;
+
+		const string kind = nameof(ArgumentSpeculation);
+
+		var marks = new Dictionary<SyntaxNode, SyntaxAnnotation>();
+		var bound = new Dictionary<SyntaxAnnotation, SyntaxNode>();
+
+		foreach (SyntaxNode call in calls)
+		{
+			if (call is not QueryExpressionSyntax && semanticModel.GetSymbolInfo(call, cancellationToken).Symbol is null)
+				return false;
+
+			var mark = new SyntaxAnnotation(kind);
+
+			marks.Add(call, mark);
+			bound.Add(mark, call);
+		}
+
+		HashSet<SyntaxNode> path = [];
+
+		foreach (SyntaxNode argument in names.Keys)
+		{
+			for (SyntaxNode? node = argument; node is not null && node != scope.Parent; node = node.Parent)
+			{
+				if (!path.Add(node))
+					break;
+			}
+		}
+
+		// The batch pays for the complete lambda once. Cutting beside any one path could drop a sibling edit.
+		SyntaxNode edited = new SpeculationRewriter(marks, path, cut: [], retained: [], names, namesThem).Visit(scope)!;
+
+		if (edited is ExpressionSyntax expression)
+			edited = SyntaxFactory.ExpressionStatement(expression);
+
+		if (SpeculativeBinding.BuildModel(semanticModel, scope.SpanStart, edited) is not { } model)
+			return false;
+
+		// Read all marks in one walk instead of searching the lambda again for each edited call.
+		foreach (SyntaxNode call in edited.GetAnnotatedNodes(kind))
+		{
+			SyntaxAnnotation mark = call.GetAnnotations(kind).Single();
+
+			if (!SpeculativeBinding.KeepsBinding(semanticModel: model, original: bound[mark], edited: call, cancellationToken))
+				return false;
+
+			bound.Remove(mark);
+		}
+
+		return bound.Count == 0;
 	}
 
 	/// <summary>Cuts the scope down to the path to the call, or <see langword="null"/> without a scope.</summary>
@@ -89,9 +158,8 @@ internal static class ArgumentSpeculation
 	/// </remarks>
 	internal static Speculation? BuildSpeculation(SyntaxNode call, List<(ArgumentSyntax Argument, string Name)> arguments, bool namesThem)
 	{
-		// Names added or removed can change which candidates of a call that takes the lambda around it apply,
-		// so each such call is checked too.
-		List<SyntaxNode> outers = FindCallsTakingTheLambdaAround(call);
+		// A name in the lambda can rule out a candidate for a call or operator that takes the lambda.
+		List<SyntaxNode> outers = FindLambdaOwners(call);
 
 		SyntaxNode? scope = outers.Count > 0 ? FindSpeculationScope(outers[outers.Count - 1], allowsTheCallAlone: false) : FindSpeculationScope(call);
 
@@ -120,9 +188,8 @@ internal static class ArgumentSpeculation
 			path.UnionWith(argument.AncestorsAndSelf().TakeWhile(node => node != call));
 		}
 
-		// A statement or a clause holds the statements beside the path to the call, so they are emptied,
-		// and each speculation costs the length of the path, however many calls a lambda holds.
-		// A call that binds alone has no statements in its scope.
+		// A speculation keeps the path to the call and statements that can affect its binding.
+		// When every declaration can matter, each speculation still needs the whole block.
 		SyntaxNode outermost = outers.Count > 0 ? outers[outers.Count - 1] : call;
 		HashSet<SyntaxNode> cut = [];
 		Dictionary<BlockSyntax, List<StatementSyntax>> retained = [];
@@ -213,20 +280,38 @@ internal static class ArgumentSpeculation
 		return node is EqualsValueClauseSyntax && node.FirstAncestorOrSelf<StatementSyntax>() is null ? node : null;
 	}
 
-	/// <summary>Finds each call, inside out, that takes a lambda argument which holds the call.</summary>
-	private static List<SyntaxNode> FindCallsTakingTheLambdaAround(SyntaxNode call)
+	/// <summary>Finds each call or operator that can choose a delegate type for an enclosing lambda.</summary>
+	internal static List<SyntaxNode> FindLambdaOwners(SyntaxNode call)
 	{
 		List<SyntaxNode> outers = [];
+		bool insideLambda = false;
 
+		// A target type can reach the lambda through a conditional, a switch arm or another expression.
+		// Once the path crosses a lambda, check every call and operator above it.
 		for (SyntaxNode? node = call.Parent; node is not null; node = node.Parent)
 		{
-			if (
-				node is AnonymousFunctionExpressionSyntax
-				&& node.Parent is ArgumentSyntax { Parent: BaseArgumentListSyntax { Parent: { } owner } }
-				&& ArgumentBinding.FindArgumentList(owner) is not null
-			)
+			// The query methods choose delegate types for the clauses, even without a written lambda.
+			if (node is QueryExpressionSyntax)
+				outers.Add(node);
+
+			insideLambda |= node is AnonymousFunctionExpressionSyntax;
+
+			if (!insideLambda)
+				continue;
+
+			// A conditional indexer or an implicit Add can also choose a delegate.
+			// Keep unsupported owners so the binding check declines the edit when it finds no argument list.
+			if (node is ArgumentSyntax { Parent: BaseArgumentListSyntax { Parent: { } owner } })
 			{
 				outers.Add(owner);
+			}
+			else if (
+				node is BinaryExpressionSyntax
+				|| (node is AssignmentExpressionSyntax && !node.IsKind(SyntaxKind.SimpleAssignmentExpression))
+				|| node.IsKind(SyntaxKind.CollectionInitializerExpression)
+			)
+			{
+				outers.Add(node);
 			}
 		}
 
@@ -235,7 +320,7 @@ internal static class ArgumentSpeculation
 
 	/// <summary>Finds what stands beside the path to the call, which the call's binding cannot see.</summary>
 	/// <remarks>
-	/// Declarations, local functions and expression variables stay, as later statements see them.
+	/// Locals the block reads, local functions and expression variables stay, as later statements see them.
 	/// </remarks>
 	private static void CollectCuts(
 		SyntaxNode scope,
@@ -297,23 +382,6 @@ internal static class ArgumentSpeculation
 		// An initializer plays no part in choosing the constructor, so it is left out of the speculation.
 		TypeSyntax typeName = SyntaxFactory.ParseTypeName(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
 		return SyntaxFactory.ObjectCreationExpression(typeName, creation.ArgumentList, initializer: null);
-	}
-
-	private static SemanticModel? BuildSpeculativeModel(SemanticModel semanticModel, int position, SyntaxNode edited)
-	{
-		SemanticModel? speculativeModel = null;
-
-		bool found = edited switch
-		{
-			StatementSyntax statement => semanticModel.TryGetSpeculativeSemanticModel(position, statement, out speculativeModel),
-			ArrowExpressionClauseSyntax arrow => semanticModel.TryGetSpeculativeSemanticModel(position, arrow, out speculativeModel),
-			EqualsValueClauseSyntax value => semanticModel.TryGetSpeculativeSemanticModel(position, value, out speculativeModel),
-			ConstructorInitializerSyntax initializer => semanticModel.TryGetSpeculativeSemanticModel(position, initializer, out speculativeModel),
-			PrimaryConstructorBaseTypeSyntax primary => semanticModel.TryGetSpeculativeSemanticModel(position, primary, out speculativeModel),
-			_ => false,
-		};
-
-		return found ? speculativeModel : null;
 	}
 
 	private static NameColonSyntax BuildNameColon(string name)

@@ -1,0 +1,36 @@
+=== before ===
+if ready then
+
+  -- nothing to do yet
+
+end
+
+while busy do
+  -- wait
+
+  -- and wait again
+
+
+end
+
+local function idle()
+
+  --[[ the body is empty on purpose ]]
+
+end
+=== after ===
+if ready then
+
+  -- nothing to do yet
+end
+
+while busy do
+  -- wait
+
+  -- and wait again
+end
+
+local function idle()
+
+  --[[ the body is empty on purpose ]]
+end

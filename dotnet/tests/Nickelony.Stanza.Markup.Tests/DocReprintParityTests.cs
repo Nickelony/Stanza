@@ -11,8 +11,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Core;
 using Nickelony.Stanza.Markup.Core.DocComments;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Core.Xml;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Tests.Shared;
 
 using AnalyzerCore = stanza::Nickelony.Stanza.Markup.Core;
@@ -97,6 +97,11 @@ public sealed partial class DocReprintParityTests
 			],
 
 			[
+				"a Markdown table beside a summary that wraps",
+				"<summary>The margin | takes itself when its text view, visual lines, or scroll offset change | and after it toggles a bookmark.</summary>\n<remarks>\nThe   names:\n\nName | Purpose\n:--- | ---\n<c>id</c>   | Identifier\n</remarks>",
+			],
+
+			[
 				"a code block in the text of an element",
 				"<summary>The margin invalidates itself when its text view, visual lines, or scroll offset change and after it toggles a bookmark.</summary>\n<example>Binds   <code>var  x = 1;</code> here.</example>",
 			],
@@ -130,6 +135,16 @@ public sealed partial class DocReprintParityTests
 			[
 				"a blank line inside a nested element",
 				"<summary>Text that mentions <c>one\n\ntwo</c> and more after it.</summary>",
+			],
+
+			[
+				"a Markdown list outside every element",
+				"- first   mode\n- second mode\n<summary>Reads   it.</summary>",
+			],
+
+			[
+				"a Markdown table outside every element",
+				"Name   | Purpose\n--- | ---\nid | Identifier\n<summary>Reads   it.</summary>",
 			],
 
 			[
@@ -251,6 +266,16 @@ public sealed partial class DocReprintParityTests
 
 	[TestMethod]
 	[DataRow("<remarks>Prose <code>x</code> and more</remarks>")]
+	[DataRow("<remarks>\nModes:\n- first   mode\n- second mode\n</remarks>")]
+	[DataRow("<remarks>\n\nName   | Purpose\n--- | ---\nid | Identifier\n\n</remarks>")]
+	[DataRow("<remarks>\n\n- first   mode\n- second mode\n\n</remarks>\n\n<returns>Beta</returns>")]
+	[DataRow(
+		"<summary>\n\nBinds   it.\n</summary>\n\n<remarks>\n\n- first   mode\n- second mode\n</remarks>\n\n<returns>\nBeta\n\n</returns>"
+	)]
+	[DataRow(
+		"<summary>\n\nBinds   it.\n</summary>\n<remarks>\n- first   mode\n- second mode\n<list type=\"bullet\">\n<item><description>One.</description></item>\n</list>\n\n</remarks>"
+	)]
+	[DataRow("<remarks>\nSample:\n```csharp\n  var   x = 1;\n```\n</remarks>")]
 	[DataRow("<remarks>Prose <include file=\"a.xml\" path=\"x\"/> and more</remarks>")]
 	[DataRow("<remarks>Prose <inheritdoc cref=\"Y\"/> and more</remarks>")]
 	[DataRow(
@@ -351,6 +376,9 @@ public sealed partial class DocReprintParityTests
 	[DataRow("<summary>true if found.</summary>\n<returns>appsettings.json is read.</returns>")]
 	[DataRow(
 		"<summary>reads.</summary>\n<remarks>reads <code>x</code> more.</remarks>\n<returns>writes.</returns>"
+	)]
+	[DataRow(
+		"<remarks>\n<para>\nthe modes:\n- one\n- two\n</para>\n<para>other text.</para>\n</remarks>\n<returns>writes.</returns>"
 	)]
 	[DataRow(
 		"<summary>\nreads the options.\n<list type=\"bullet\">\n<item><description>one.</description></item>\n</list>\n</summary>"

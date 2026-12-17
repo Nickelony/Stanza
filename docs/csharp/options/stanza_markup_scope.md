@@ -42,6 +42,8 @@ The two values part ways on a wrapped leaf, a leaf that spans more than one line
 
 - A gap counts as multi-line when either of its two neighboring elements does.
 - The [pair](../../Terms.md) [`ZA2001`](../../markup/rules/ZA2001-Separate-multi-line-markup-elements.md) (separating) and [`ZA2002`](../../markup/rules/ZA2002-Keep-multi-line-markup-elements-together.md) (tight) owns a multi-line gap.
+- Between single-line elements, [`ZA2004`](../../markup/rules/ZA2004-Separate-a-commented-markup-element.md)
+  owns the gap above a leading comment or processing instruction where the rule is on.
 - Any other gap falls to [`ZA2003`](../../markup/rules/ZA2003-Keep-single-line-markup-elements-together.md),
   the [single-line tight rule](../../Terms.md), unless one of its elements spans more than one line.
 - A gap that no rule owns keeps its blank lines,

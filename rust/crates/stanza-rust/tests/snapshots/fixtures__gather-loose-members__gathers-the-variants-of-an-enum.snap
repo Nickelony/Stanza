@@ -1,0 +1,7 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: gather-loose-members (DeleteLines { lines: 2..3 })
+line 5: gather-loose-members (DeleteLines { lines: 4..5 })
+line 7: gather-loose-members (DeleteLines { lines: 6..7 })

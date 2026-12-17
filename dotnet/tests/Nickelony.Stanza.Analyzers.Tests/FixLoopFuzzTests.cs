@@ -26,7 +26,7 @@ public sealed class FixLoopFuzzTests
 	private static readonly DiagnosticDescriptor[] s_pool =
 	[
 		.. TestRuleSets
-			.Declared.Select(rule => rule.Descriptor)
+			.Listed.Select(rule => rule.Descriptor)
 			.Where(descriptor =>
 				!TestRuleSets.TokenRules.Contains(descriptor.Id)
 				&& !TestRuleSets.ReportOnly.Contains(descriptor.Id)
@@ -153,7 +153,6 @@ public sealed class FixLoopFuzzTests
 
 		for (int seed = first; seed < first + count; seed++)
 		{
-			// Each seed gets the budget of a whole test, so the soak's time grows with its seed count.
 			HarnessBudget.Restart();
 
 			try

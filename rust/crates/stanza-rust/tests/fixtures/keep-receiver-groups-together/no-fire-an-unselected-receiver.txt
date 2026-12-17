@@ -1,0 +1,9 @@
+=== receiver-roots ===
+db
+=== before ===
+fn save(cache: &mut Cache, cart: Cart) {
+    check(&cart);
+    cache.add(&cart);
+
+    cache.flush();
+}

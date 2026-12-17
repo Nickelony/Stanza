@@ -1,0 +1,17 @@
+=== before ===
+local M = {}
+
+---@type number
+
+M.size = 1
+---@class Point
+---@field x number
+local Point = {}
+=== after ===
+local M = {}
+
+---@type number
+M.size = 1
+---@class Point
+---@field x number
+local Point = {}

@@ -9,8 +9,6 @@ namespace Nickelony.Stanza.Markup.Core.Xml;
 /// <summary>Parses a markup document into its element tree and comments, bounded against hostile input.</summary>
 internal static class MarkupParser
 {
-	private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
-
 	private const char ByteOrderMark = (char)0xFEFF;
 
 	/// <summary>
@@ -291,9 +289,14 @@ internal static class MarkupParser
 		int tagStart = GetTagStart(sourceText, lineInfo);
 		int tagEnd = GetTagEnd(sourceText, tagStart);
 
+		// xml:space="default" can end inherited XML preservation, but a preformatted sample still needs its line breaks.
+		bool inXhtmlPre =
+			(open.Count > 0 && open.Peek().IsInXhtmlPre) || (reader.LocalName == "pre" && reader.NamespaceURI == "http://www.w3.org/1999/xhtml");
+
 		MarkupElement element = new(reader.Name, lineInfo.LineNumber - 1)
 		{
-			IsSpacePreserved = ResolveSpacePreserved(reader, open.Count > 0 && open.Peek().IsSpacePreserved),
+			IsInXhtmlPre = inXhtmlPre,
+			IsSpacePreserved = inXhtmlPre || reader.XmlSpace == XmlSpace.Preserve,
 			SourceText = sourceText,
 			OpenTagStart = tagStart,
 			OpenTagEnd = tagEnd + 1,
@@ -413,18 +416,6 @@ internal static class MarkupParser
 		}
 
 		return false;
-	}
-
-	private static bool ResolveSpacePreserved(XmlReader reader, bool inherited)
-	{
-		string? value = reader.GetAttribute("space", XmlNamespace);
-
-		return value switch
-		{
-			"preserve" => true,
-			"default" => false,
-			_ => inherited,
-		};
 	}
 
 	private static int GetTagStart(MarkupSourceText sourceText, IXmlLineInfo lineInfo)

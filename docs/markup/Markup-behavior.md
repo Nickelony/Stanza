@@ -13,7 +13,7 @@ and the [Markup](Markup.md) page opens the rest of the tool's pages.
 A profile is the whole per-file-type policy.
 
 - `--profile` forces one for the whole run.
-- Otherwise a `stanza_markup_profile` entry decides, and the extension mapping is the last resort.
+- Otherwise a valid `stanza_markup_profile` entry decides, and the extension mapping is the last resort.
 - A profile lays out well formed XML only.
   A document with no root element is accepted only when it holds nothing but comments, processing instructions and whitespace,
   and its comment markers are still laid out.
@@ -54,17 +54,17 @@ stanza_markup_scope = all
 
 Overriding the scope changes only how a wrapped leaf counts;
 `xaml` still skips property elements, and `xml` still keeps HTML end tags.
-`stanza_markup_profile` swaps the profile for a glob section,
-but a `stanza_markup_scope` entry still overrides that profile's scope.
-`--profile` swaps the profile for a whole run and keeps that profile's scope,
-so no `stanza_markup_scope` entry applies to the run.
+A valid [`stanza_markup_scope`](../csharp/options/stanza_markup_scope.md) overrides the profile's scope
+whether `--profile`, [`stanza_markup_profile`](../csharp/options/stanza_markup_profile.md) or the extension picks the profile.
 
 ## What it changes
 
 The tool applies the markup rules `ZA2001` to `ZA2010`, which the C# analyzers share, and has no C# levels.
 A `dotnet_diagnostic.<id>.severity` line enables or disables a rule in the tool and in the analyzer alike,
 and the tool reads no other key for that.
+
 Each rule below says whether the tool applies it unless a file disables it or only where a file enables it.
+A severity of `default` asks for the rule's setting in the tool, so it keeps on a rule the tool applies unless a file disables it.
 
 The analyzer applies the rules to multi-line raw string literals that a C# file marks as XML only,
 with `[StringSyntax("xml")]` on the target or a `// language=xml` comment above the literal,
@@ -76,23 +76,25 @@ and [`ZA2902`](tool/ZA2902-Reprint-the-body-of-a-documentation-member.md).
 - The [separating rule](../Terms.md), [`ZA2001`](rules/ZA2001-Separate-multi-line-markup-elements.md),
   and its [tight rule](../Terms.md), [`ZA2002`](rules/ZA2002-Keep-multi-line-markup-elements-together.md), are a pair;
   [the pair table](../csharp/Which-rule-owns-which-gap.md#pairs-and-their-default-halves) says which half a file gets.
+  A file that enables both from one source gets `ZA2001`.
 - The single-line tight rule, [`ZA2003`](rules/ZA2003-Keep-single-line-markup-elements-together.md), applies only where a file enables it.
-- The blank line above a commented single-line element, [`ZA2004`](rules/ZA2004-Separate-a-commented-markup-element.md), applies only where a file enables it.
+- Where a file enables [`ZA2004`](rules/ZA2004-Separate-a-commented-markup-element.md), it adds a blank line above a leading comment
+  or processing instruction between single-line elements, even with `ZA2003` on.
 - The padding rule, [`ZA2005`](rules/ZA2005-Remove-markup-element-padding.md),
   removes the blank lines beside the tags of an element and applies only where a file enables it.
 - The blank-line cap, [`ZA2006`](rules/ZA2006-Collapse-extra-blank-lines-between-markup-elements.md), applies unless a file disables it.
 - The comment-marker space, [`ZA2007`](rules/ZA2007-Separate-a-markup-comment-marker-from-its-text.md), applies unless a file disables it.
 - The slash [pair](../Terms.md), [`ZA2008`](rules/ZA2008-Separate-the-slash-of-a-self-closing-markup-element.md) and [`ZA2009`](rules/ZA2009-Keep-the-slash-of-a-self-closing-markup-element-tight.md),
-  applies neither half unless a file enables one. A file that enables both gets `ZA2008`.
+  applies neither half unless a file enables one. A file that enables both from one source gets `ZA2008`.
 - The empty-element rule, [`ZA2010`](rules/ZA2010-Write-an-empty-markup-element-as-a-self-closing-tag.md), applies only where a file enables it, and takes the slash shape of the pair above.
 - `xml:space="preserve"` does not stop the empty-element rule, because the element holds no whitespace.
 - In the `xml` profile, the empty-element rule leaves a lowercase HTML element that needs an end tag as written,
   such as `div`, `span` or `script`.
-- A reprint also applies the documentation clean-ups, each only where its rule is enabled.
-  [`stanza_markup_doc_reprint`](../csharp/options/stanza_markup_doc_reprint.md) decides whether the member bodies are rewritten.
-- While a reprint is on, no gap, padding, slash or empty-element edit lands inside any `<member>`, whether the reprint rewrites its body or not,
-  so `format --reprint` followed by a plain `check` can report files.
-  Setting `stanza_markup_doc_reprint` in `.editorconfig` keeps the two consistent.
+- A reprint also applies the documentation clean-ups, those of [`ZA0903`](../csharp/rules/ZA0903-Remove-documentation-padding.md) and [`ZA0907`](../csharp/rules/ZA0907-Separate-the-slash-of-a-self-closing-tag.md) to [`ZA0914`](../csharp/rules/ZA0914-Order-the-elements-of-a-documentation-list.md).
+  [`stanza_markup_doc_reprint`](../csharp/options/stanza_markup_doc_reprint.md) decides whether the member bodies are rewritten,
+  and whether each clean-up applies only where its rule is enabled or as at the `stanza` level.
+- At the `stanza` level a clean-up applies unless its own line sets it to `none` or `default`.
+- While a reprint is on, no gap, padding, slash or empty-element edit lands inside any `<member>`, even if the reprint leaves its body as written.
 
 ## What it never touches
 
@@ -117,6 +119,9 @@ so it changes more than the line breaks:
 
 - **Mixed content and preserved space.** The blank line rules skip a container with text of its own;
   `xml:space="preserve"` disables them, and the slash pair, for a subtree until `xml:space="default"`.
+  The tool follows the XML reader even when the value has leading or trailing spaces.
+- **Preformatted XHTML.** In the XHTML namespace (`http://www.w3.org/1999/xhtml`), a `<pre>` element preserves whitespace throughout its contents.
+  Even under `xml:space="default"`, the tool and the C# analyzer leave blank lines, comment markers and slash spacing alone.
 - **Links.** A file that is a symlink is skipped with the warning "is a link and was left alone",
   because a write would replace the link.
   Only a link to a file that a profile claims and `.editorconfig` enables is reported, named or found by a scan.
@@ -145,11 +150,17 @@ so it changes more than the line breaks:
 A [reprint](../csharp/options/stanza_markup_doc_reprint.md) leaves a member body as written when one of these holds:
 
 - The body holds `&`, a CDATA section, a comment or a processing instruction.
-- The member, or an element inside it, is under `xml:space="preserve"`.
-- A line of an element that holds a `<code>`, `<include>` or `<inheritdoc>` element stands left of the body's indentation.
+- Its own text, outside every child, is [Markdown whose lines carry meaning](../csharp/Limitations.md), such as a list.
+- The member or an element inside it preserves whitespace through `xml:space="preserve"` or an [XHTML `<pre>`](#what-it-leaves-alone).
+- Under the `xaml` [profile](#profiles), the member sits inside a property element or contains one.
+- A nonblank line of a [child copied as written](#bodies-a-reprint-leaves-as-written) stands left of the body's indentation.
 - The start tag does not end its line, or the end tag does not stand on a line of its own.
 - An element sits 32 levels or more below the member.
-- A blank line sits inside a nested element other than a `<para>`.
+- A blank line sits inside a nested element other than a `<para>` or a child copied as written.
+- Flattening a nested `<para>` would drop an attribute or a namespace prefix.
+- A split would take text out of the scope of an `xml:` attribute or a default namespace,
+  or move an element outside a paragraph that declares a namespace prefix.
+- The document type can supply attributes through an attribute list or a parameter entity.
 - An inline element that is a direct child of the member holds a list or more than one paragraph,
   or a `<para>` holds a list.
 - A `<list>` holds text outside its items, an empty item, a `<para>` inside an item, or a blank line inside an item.
@@ -157,18 +168,28 @@ A [reprint](../csharp/options/stanza_markup_doc_reprint.md) leaves a member body
 - The body is empty.
 - The file breaks its lines with a bare carriage return and no line feed.
 
-A direct child of the member that holds a `<code>`, `<include>` or `<inheritdoc>` element is copied as written, line by line,
-and the children beside it are laid out.
+The reprint copies a direct child that holds `<code>`, `<include>`, `<inheritdoc>`
+or [Markdown whose lines carry meaning](../csharp/Limitations.md) as written,
+including whitespace on blank lines and the line endings inside the child.
+It lays out the children beside it.
 The keyword clean-up skips such a child as well.
 
+When the reprint leaves a member as written, it still checks nested members outside those copied children.
+It never enters a copied child to reprint a member inside it.
+
 ## Writing back
+
+Before writing a file with a reprinted member, the tool parses the proposed XML under the same limits as the original.
+If the parse fails, the tool reports an error and leaves the whole file alone.
 
 A write goes through a sibling temp file that replaces the original,
 so an interrupted run cannot leave half a document behind.
 That needs write access to the *directory*, not only to the file.
 On Windows the replace keeps the original's access list and alternate streams.
-A read-only file is never replaced, and neither is a file that changed after the run read it, on any system.
-The run reports either as not written, as [Failures and warnings](#failures-and-warnings) describes.
+
+Before replacing a file, the tool checks its length, last write time and bytes against what it read.
+It [reports a failure](#failures-and-warnings) if they differ or the file is read-only.
+Another program can still save between the final check and the replacement, and that save can be lost.
 
 A hard kill between the write and the replace leaves the temp file beside the original, with the extension `.stanza-tmp`.
 No profile claims that extension, so a scan passes it by unless a profile key, or a glob given with `--profile`, claims it.
@@ -208,5 +229,5 @@ These problems fail the run in every mode:
 - A defect of the tool, a layout it would write broken, is an error in every mode, and the file is left as it was.
 - A file whose write fails with an I/O error fails the run in every mode.
   The error is a plain `error: <path>: could not be written: <reason>` line that carries no code,
-  because `--format msbuild` applies only to `check`, which never writes.
+  because `--format msbuild` applies only to checks, which never write.
 

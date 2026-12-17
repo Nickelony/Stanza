@@ -3,3 +3,6 @@
 
 # The `*` above beats the root `.gitattributes`, so its binary line is repeated here.
 *.png binary
+
+# The site copies each logo byte for byte, so the copies follow the checkout endings of assets/icons.
+src/icons/*.svg text=auto !eol

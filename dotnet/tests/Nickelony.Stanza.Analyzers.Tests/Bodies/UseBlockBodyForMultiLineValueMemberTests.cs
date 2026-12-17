@@ -495,7 +495,10 @@ public sealed class UseBlockBodyForMultiLineValueMemberTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.ReportAsync<UseBlockBodyForMultiLineValueMemberAnalyzer>(
 				source,
-				TestRuleSets.OnSuppressingAllOthers([DiagnosticDescriptors.UseBlockBodyForMultiLineValueMember])
+
+				TestRuleSets.OnSuppressingAllOthers([
+					DiagnosticDescriptors.UseBlockBodyForMultiLineValueMember,
+				])
 			);
 
 		Assert.HasCount(1, result.Diagnostics);

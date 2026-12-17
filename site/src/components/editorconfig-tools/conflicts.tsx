@@ -23,6 +23,7 @@ function linked(message: string, pages: ReadonlyMap<string, string>) {
 export function Conflicts() {
 	const catalog = useCatalog();
 	const { config } = useAppState();
+
 	const conflicts = findConflicts(catalog, config);
 	const pages = new Map(catalog.rules.map((rule) => [rule.id, rule.pageUrl]));
 

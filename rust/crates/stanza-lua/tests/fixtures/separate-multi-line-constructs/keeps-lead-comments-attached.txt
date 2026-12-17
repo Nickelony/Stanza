@@ -1,0 +1,26 @@
+=== before ===
+local a = 1
+-- Starts the server.
+-- Stops on error.
+local function start()
+  run()
+end
+--[[ A long comment
+that leads the loop. ]]
+while true do
+  tick()
+end
+=== after ===
+local a = 1
+
+-- Starts the server.
+-- Stops on error.
+local function start()
+  run()
+end
+
+--[[ A long comment
+that leads the loop. ]]
+while true do
+  tick()
+end

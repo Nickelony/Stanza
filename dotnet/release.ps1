@@ -8,9 +8,10 @@
 	The changelog gets the new section under an empty `## [Unreleased]` heading, and the link references of both versions.
 	A prerelease leaves the release tracking files alone, because the release tracking analyzer refuses a suffix in a release heading.
 	Fails when a file is missing, -Version or -Date is invalid, a write fails, or any of these holds:
-	- AnalyzerReleases.Shipped.md already has a section for the version.
-	- AnalyzerReleases.Unshipped.md has no `###` section.
-	- AnalyzerReleases.Unshipped.md has no rule rows, unless `-AllowNoRules` is set.
+	- For a stable version, AnalyzerReleases.Shipped.md already has a section for it.
+	- For a stable version, AnalyzerReleases.Unshipped.md has no `###` section.
+	- For a stable version, AnalyzerReleases.Unshipped.md has no rule rows, unless `-AllowNoRules` is set.
+	- The version section contains only headings, blank lines or link references.
 	- CHANGELOG.md has neither a section for the version nor a `## [Unreleased]` heading.
 	- CHANGELOG.md has no `[Unreleased]:` link reference to build the version links from.
 	- CHANGELOG.md already has a section for the version, but not the empty `## [Unreleased]` heading above it and the link references the release workflow checks.
@@ -20,10 +21,10 @@
 	Release version used in the output headings, in the form x.y.z with an optional `-` suffix and no leading `v`.
 
 .PARAMETER Date
-	Changelog date in yyyy-MM-dd form; defaults to today.
+	Calendar date for the changelog in yyyy-MM-dd form. Defaults to today.
 
 .PARAMETER AllowNoRules
-	Allows an empty analyzer release section.
+	Allows an empty analyzer release section for a stable version. A prerelease moves no rule rows, so it needs no switch.
 
 .EXAMPLE
 	./dotnet/release.ps1 -Version 0.9.0
@@ -33,7 +34,7 @@ param(
 	[Parameter(Mandatory = $true)]
 	[string] $Version,
 
-	[string] $Date = (Get-Date -Format 'yyyy-MM-dd'),
+	[string] $Date = [datetime]::Today.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture),
 
 	[switch] $AllowNoRules
 )
@@ -168,9 +169,7 @@ catch {
 	throw "'$Version' is not a version. Pass the version of the tag that will be pushed, for example 0.9.0."
 }
 
-if ($Date -notmatch '^\d{4}-\d{2}-\d{2}$') {
-	throw "'$Date' is not a date in yyyy-MM-dd form."
-}
+Assert-ChangelogDate $Date
 
 foreach ($path in @($shippedPath, $unshippedPath, $changelogPath)) {
 	if (-not (Test-Path -LiteralPath $path)) {
@@ -281,7 +280,7 @@ if (-not $prerelease) {
 $writeChangelog = $false
 
 if (@($changelog.Lines | Where-Object { $_ -match (Get-ChangelogHeadingPattern -Version $Version) }).Count -gt 0) {
-	# Nothing has been written yet, so a section the release workflow would refuse stops the release here.
+	# Check the links of an existing section before writing the tracking files.
 	try {
 		& (Join-Path $repoRoot '.github/scripts/Assert-ChangelogReleased.ps1') -Version $Version -Path $changelogPath
 	}
@@ -314,10 +313,11 @@ try {
 
 	if ($writeChangelog) {
 		Write-TextLines -Path $changelogPath -Lines $changelog.Lines -NewLine $changelog.NewLine
-
-		# The workflow runs the same script once the tag is pushed, so a file that passes here passes there.
 		& (Join-Path $repoRoot '.github/scripts/Assert-ChangelogReleased.ps1') -Version $Version -Path $changelogPath
 	}
+
+	# A dated heading with valid links can still have no release notes.
+	$null = & (Join-Path $repoRoot '.github/scripts/Get-ChangelogNotes.ps1') -Version $Version -Path $changelogPath
 }
 catch {
 	[System.IO.File]::WriteAllBytes($shippedPath, $shippedBefore)

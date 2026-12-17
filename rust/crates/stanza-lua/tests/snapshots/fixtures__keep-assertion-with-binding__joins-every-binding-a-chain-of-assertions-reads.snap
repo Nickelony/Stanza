@@ -1,0 +1,6 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: keep-assertion-with-binding (DeleteLines { lines: 3..4 })
+line 6: keep-assertion-with-binding (DeleteLines { lines: 5..6 })

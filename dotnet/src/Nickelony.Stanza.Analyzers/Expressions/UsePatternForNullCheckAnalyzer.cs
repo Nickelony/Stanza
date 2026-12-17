@@ -45,8 +45,14 @@ internal sealed class UsePatternForNullCheckAnalyzer() : StanzaRuleAnalyzer(Stan
 		// An operator the declarations do not show, such as an extension operator, still decides what `==` calls.
 		ISymbol? called = semanticModel.GetSymbolInfo(comparison, context.CancellationToken).Symbol;
 
-		if (!NullChecks.IsNullTestingOperator(called, operandType) || ExpressionTrees.IsInside(semanticModel, comparison, context.CancellationToken))
+		if (
+			!NullChecks.IsNullTestingOperator(called, operandType, nullOnLeft: comparison.Right == operand)
+			|| ExpressionTrees.IsInside(semanticModel, comparison, context.CancellationToken)
+			|| NullCheckBinding.CanChangeTarget(semanticModel, comparison, context.CancellationToken)
+		)
+		{
 			return;
+		}
 
 		context.ReportDiagnostic(Diagnostic.Create(Descriptor, comparison.GetLocation()));
 	}

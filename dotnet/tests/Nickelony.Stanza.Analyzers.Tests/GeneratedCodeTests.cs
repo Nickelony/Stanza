@@ -154,6 +154,7 @@ public sealed class GeneratedCodeTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
 			source,
+			TestRuleSets.GroupingRules,
 			analyzerConfigOptions: new Dictionary<string, string> { ["generated_code"] = "true" }
 		);
 
@@ -163,7 +164,10 @@ public sealed class GeneratedCodeTests
 		);
 
 		Assert.IsNotEmpty(
-			(await RoslynTestHarness.ReportAllAsync(source)).Diagnostics,
+			(
+				await RoslynTestHarness.ReportAllAsync(source, TestRuleSets.GroupingRules)
+			).Diagnostics,
+
 			"the same body reports while the option is not set."
 		);
 	}

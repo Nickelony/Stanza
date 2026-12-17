@@ -1,0 +1,16 @@
+=== before ===
+local function ship(id, ready)
+  audit(id)
+  if not ready then return false end
+  send(id)
+  return true
+end
+=== after ===
+local function ship(id, ready)
+  audit(id)
+
+  if not ready then return false end
+
+  send(id)
+  return true
+end

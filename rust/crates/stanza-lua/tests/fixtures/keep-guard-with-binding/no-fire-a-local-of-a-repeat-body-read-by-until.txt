@@ -1,0 +1,6 @@
+=== before ===
+local x = compute()
+
+if not run(function() repeat local x = step() until x end) then
+  return
+end

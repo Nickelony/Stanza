@@ -1,0 +1,23 @@
+=== before ===
+local function ship(id)
+  send(id)
+  -- The order is sent.
+  local done = check(id)
+  if not done then return false end
+  -- A closed order stops here.
+  if closed(id) then return false end
+  return true
+end
+=== after ===
+local function ship(id)
+  send(id)
+
+  -- The order is sent.
+  local done = check(id)
+  if not done then return false end
+
+  -- A closed order stops here.
+  if closed(id) then return false end
+
+  return true
+end

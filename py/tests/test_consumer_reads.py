@@ -94,7 +94,7 @@ def test_consumers_use_the_preceding_binding_only_for_an_outer_value_read(
         source = f"def f(values):\n    audit()\n    x = load()\n    {check}\n    use(x)\n"
         expected = source.replace("audit()\n", "audit()\n\n") if reads else source.replace("load()\n", "load()\n\n")
         expected = expected.replace("    use(x)", "\n    use(x)")
-        codes = ["ZA3012"]
+        codes = ["ZA3023"]
 
     config = Config.create("none", enable=codes, options=Options(guard_roots=("check",)))
 

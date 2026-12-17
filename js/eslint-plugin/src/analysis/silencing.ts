@@ -1,5 +1,7 @@
 import type { TSESLint, TSESTree } from '@typescript-eslint/utils';
 
+import { readDirectiveRuleIds } from './comments.ts';
+
 type SourceCode = Readonly<TSESLint.SourceCode>;
 
 /** A directive comment as `SourceCode#getDisableDirectives` gives it. */
@@ -22,6 +24,9 @@ export interface Silencing {
 	/** Tells whether a directive silences a rule's report at a position. */
 	readonly silences: (ruleId: string, position: TSESTree.Position) => boolean;
 
+	/** Tells whether an insertion would separate a next-line directive from the line it covers. */
+	readonly protectsInsertionAt: (index: number) => boolean;
+
 	/** Tells whether a comment is an ESLint disable or enable directive. */
 	readonly isEslintDirective: (comment: TSESTree.Comment) => boolean;
 }
@@ -32,11 +37,7 @@ function compareSwitches(first: Switch, second: Switch): number {
 
 /** Reads the switches of one directive the way ESLint places them: a line directive covers its line, or the line below the comment. */
 function readSwitches(directive: DisableDirective): { block: Switch[]; line: Switch[] } {
-	const ruleIds = directive.value
-		.split(',')
-		.map((ruleId) => ruleId.trim())
-		.filter((ruleId) => ruleId !== '');
-
+	const ruleIds = readDirectiveRuleIds(directive.value);
 	const { start, end } = directive.node.loc;
 
 	switch (directive.type) {
@@ -103,8 +104,12 @@ export function readSilencing(sourceCode: SourceCode): Silencing {
 	const directives = source.getDisableDirectives?.().directives ?? [];
 
 	if (directives.length === 0) {
-		return { silences: () => false, isEslintDirective: () => false };
+		return { silences: () => false, protectsInsertionAt: () => false, isEslintDirective: () => false };
 	}
+
+	const protectedLines = new Set(
+		directives.filter((directive) => directive.type === 'disable-next-line').map((directive) => directive.node.loc.end.line + 1),
+	);
 
 	const switches = directives.map(readSwitches);
 	const block = switches.flatMap((entry) => entry.block).toSorted(compareSwitches);
@@ -129,6 +134,7 @@ export function readSilencing(sourceCode: SourceCode): Silencing {
 			return isSilencedBy(entry.block, position) || isSilencedBy(entry.line, position);
 		},
 
+		protectsInsertionAt: (index) => protectedLines.size > 0 && protectedLines.has(sourceCode.getLocFromIndex(index).line),
 		isEslintDirective: (comment) => starts.has(comment.range[0]),
 	};
 }

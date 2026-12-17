@@ -35,7 +35,10 @@ internal sealed class UseEqualityOperatorForNullCheckAnalyzer() : StanzaRuleAnal
 
 		ISymbol? called = semanticModel.GetSpeculativeSymbolInfo(check.SpanStart, comparison, SpeculativeBindingOption.BindAsExpression).Symbol;
 
-		if (!NullChecks.IsNullTestingOperator(called, semanticModel.GetTypeInfo(operand, context.CancellationToken).Type!))
+		if (!NullChecks.IsNullTestingOperator(called, semanticModel.GetTypeInfo(operand, context.CancellationToken).Type!, nullOnLeft: false))
+			return;
+
+		if (NullCheckBinding.CanChangeTarget(semanticModel, check, context.CancellationToken))
 			return;
 
 		context.ReportDiagnostic(Diagnostic.Create(Descriptor, check.GetLocation()));

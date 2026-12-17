@@ -1,6 +1,6 @@
 {
 	"name": "eslint-plugin-stanza",
-	"version": "0.9.0",
+	"version": "1.0.0-rc.1",
 	"private": true,
 	"type": "module",
 	"description": "ESLint rules that lay out the blank lines of JavaScript and TypeScript code, the sibling of the Stanza C# analyzers.",
@@ -38,11 +38,12 @@
 		"dist"
 	],
 	"scripts": {
-		"build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json",
+		"build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json && node dist/metadata.js",
+		"prepack": "npm run build",
 		"typecheck": "tsc --noEmit",
 		"test": "node --test \"test/**/*.test.ts\"",
-		"format": "prettier --write .",
-		"format:check": "prettier --check .",
+		"format": "node ../format.mjs \"eslint --fix --fix-type layout src test\"",
+		"format:check": "node ../format.mjs --check \"eslint --fix --fix-type layout src test\"",
 		"lint": "eslint src test"
 	},
 	"peerDependencies": {

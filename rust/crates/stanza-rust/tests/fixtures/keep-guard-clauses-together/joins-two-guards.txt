@@ -1,0 +1,23 @@
+=== before ===
+fn ship(order: Option<Order>) {
+    load();
+    let Some(order) = order else {
+        return;
+    };
+
+    if order.shipped {
+        return;
+    }
+    send(order);
+}
+=== after ===
+fn ship(order: Option<Order>) {
+    load();
+    let Some(order) = order else {
+        return;
+    };
+    if order.shipped {
+        return;
+    }
+    send(order);
+}

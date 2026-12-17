@@ -16,8 +16,8 @@ describe('the oxlint configuration', () => {
 		expect(config.jsPlugins).toEqual([{ name: 'stanza', specifier: 'eslint-plugin-stanza' }]);
 	});
 
-	it('enables the strong preset with its options and the selected opt-in run rules', () => {
-		const optIn = Object.keys(stanza.rules).filter((name) => !(`stanza/${name}` in (stanza.configs.strong.rules ?? {})));
+	it('enables the Stanza preset with its options and the selected opt-in run rules', () => {
+		const optIn = Object.keys(stanza.rules).filter((name) => !(`stanza/${name}` in (stanza.configs.stanza.rules ?? {})));
 		const rules = Object.entries(config.rules).filter(([name]) => name.startsWith('stanza/'));
 		const selected = ['keep-member-runs-together', 'keep-statement-runs-together'];
 
@@ -26,7 +26,7 @@ describe('the oxlint configuration', () => {
 		}
 
 		expect(Object.fromEntries(rules)).toEqual({
-			...stanza.configs.strong.rules,
+			...stanza.configs.stanza.rules,
 			...Object.fromEntries(selected.map((name) => [`stanza/${name}`, 'error'])),
 		});
 	});

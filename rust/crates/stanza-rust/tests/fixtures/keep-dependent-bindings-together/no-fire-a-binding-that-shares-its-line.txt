@@ -1,0 +1,14 @@
+=== before ===
+fn f(id: u32) -> u8 {
+    audit(); let a = find(id);
+
+    let b = parse(a);
+    b
+}
+
+fn g(id: u32) -> u8 {
+    let a = find(id);
+
+    let b = parse(a); audit();
+    b
+}

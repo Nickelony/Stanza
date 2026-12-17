@@ -1,0 +1,33 @@
+[workspace]
+members = ["crates/stanza-core", "crates/stanza-lua", "crates/stanza-rust"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# StyLua 2.6.0 builds on exactly this parser version.
+# The features are the dialects the Lua corpus needs: Lua 5.2 to 5.4, LuaJIT and Luau (`luau` enables `roblox`).
+# Its default `serde` feature stays on, because full_moon 3.0.0 does not build without it.
+full_moon = { version = "=3.0.0", features = ["lua54", "luajit", "luau"] }
+stanza-core = { path = "crates/stanza-core" }
+# rust-analyzer releases this crate about weekly as 0.0.N and treats every bump as breaking, so the version is exact.
+ra_ap_syntax = "=0.0.369"
+same-file = "=1.0.6"
+thiserror = "2"
+# Reads the stanza.toml of a project. Pinned exactly, as the parsers are, so a release cannot change what a file means.
+toml = "=1.2.3"
+insta = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# The default groups, spelled out so the policy is visible.
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }

@@ -1,0 +1,6 @@
+=== before ===
+//! Totals.
+
+// Copyright (c) Acme.
+
+use std::fmt;

@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: keep-guard-with-binding (DeleteLines { lines: 3..4 })
+line 6: keep-guard-with-binding (DeleteLines { lines: 5..6 })

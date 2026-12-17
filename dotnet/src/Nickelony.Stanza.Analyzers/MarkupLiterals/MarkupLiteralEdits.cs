@@ -42,7 +42,7 @@ internal static class MarkupLiteralEdits
 	}
 
 	/// <summary>
-	/// Writes the gap before a slash, or returns <see langword="null"/> when the slash stands as the shape asks.
+	/// Writes the gap before a <c>/&gt;</c>, or returns <see langword="null"/> when the slash stands as the shape asks.
 	/// </summary>
 	public static TextChange? CreateSlashGap(SourceText sourceText, TextSpan slash, bool spaced)
 	{
@@ -79,7 +79,8 @@ internal static class MarkupLiteralEdits
 	}
 
 	/// <summary>
-	/// Writes the space after a comment marker, or returns <see langword="null"/> when the marker has one.
+	/// Writes the space after a comment opener or before a comment closer, or returns <see langword="null"/> when
+	/// it stands.
 	/// </summary>
 	public static TextChange? CreateCommentMarkerSpace(SourceText sourceText, TextSpan marker)
 	{

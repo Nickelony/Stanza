@@ -1,0 +1,11 @@
+=== before ===
+const FIRST: u8 = 1;
+// stanza: ignore remove-block-padding
+/// The size of the buffer.
+const SIZE: u8 = 2;
+=== after ===
+const FIRST: u8 = 1;
+
+// stanza: ignore remove-block-padding
+/// The size of the buffer.
+const SIZE: u8 = 2;

@@ -46,7 +46,7 @@
 	</PropertyGroup>
 
 	<!--
-		The tools and the tests target net8.0 on purpose, and the floor job of verify.yml proves the tools run there,
+		The tools and the ordinary tests target net8.0 on purpose, and the floor job of verify.yml proves the tools run there,
 		so the SDK's end-of-support warning (NETSDK1138) would only fail the build under TreatWarningsAsErrors.
 	-->
 	<PropertyGroup>
@@ -76,6 +76,15 @@
 	<ItemGroup Condition="'$(StanzaRunAnalyzers)' != 'false'">
 		<ProjectReference Include="$(StanzaAnalyzerProject)" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
 		<ProjectReference Include="$(StanzaFixProject)" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<EditorConfigFiles Include="$(MSBuildThisFileDirectory)src\Nickelony.Stanza.Analyzers.Package\build\presets\stanza.warning.globalconfig" />
+	</ItemGroup>
+
+	<!-- The package's targets add the same file, which enables ZA0099 for the reset pass of stanza-format alone. -->
+	<ItemGroup Condition="'$(StanzaRunAnalyzers)' != 'false' and '$(StanzaResetBlankLines)' == 'true'">
+		<EditorConfigFiles Include="$(MSBuildThisFileDirectory)src\Nickelony.Stanza.Analyzers.Package\build\reset.globalconfig" />
 	</ItemGroup>
 
 	<!--

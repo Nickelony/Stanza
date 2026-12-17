@@ -33,6 +33,7 @@ export function parseMarkupProfiles(file: string, text: string): { names: string
 	return withFile(file, () => {
 		const lines = normalize(text).split('\n');
 		const { from, to } = sectionOf(file, lines, 'Profiles');
+
 		const names: string[] = [];
 		const extensions: string[] = [];
 
@@ -120,9 +121,8 @@ function readPairTable(file: string, text: string, heading: string, readRow: Pai
 
 /**
  * Returns the pairs of the pair table on the gap owners page.
- * A row holds the two halves as links in its second cell, plain or in backticks, and the default half in backticks in its third,
- * which also names the half that owns the gap when both are enabled.
- * A fourth cell, as the Python table has, names that owner on its own.
+ * A row holds the two halves as links in its second cell, plain or in backticks, and the default half in backticks in its third.
+ * A fourth cell, as the Python table has, names the half that owns the gap when both are enabled; without one, the default half owns it.
  */
 export function parsePairs(file: string, text: string): RulePair[] {
 	return readPairTable(file, text, 'Pairs and their default halves', (cells, lineNumber) => {
@@ -138,8 +138,7 @@ export function parsePairs(file: string, text: string): RulePair[] {
 		}
 
 		const defaultHalf = named[0]!;
-		const bothOwner = /`(ZA\d{4})` when both are enabled/.exec(cells[2] ?? '')?.[1];
-		const ownerWhenBothEnabled = /`(ZA\d{4})`/.exec(cells[3] ?? '')?.[1] ?? bothOwner ?? defaultHalf;
+		const ownerWhenBothEnabled = /`(ZA\d{4})`/.exec(cells[3] ?? '')?.[1] ?? defaultHalf;
 
 		for (const id of [defaultHalf, ownerWhenBothEnabled]) {
 			if (!halves.includes(id)) {
@@ -174,7 +173,10 @@ export function parseTightPairs(file: string, text: string): RulePair[] {
 /** What a rule page links when CSharpier undoes the rule: the section of the formatters page, by the end of its path. */
 export const csharpierAnchor = 'Working-with-formatters.md#layout-that-csharpier-undoes';
 
-/** Returns the IDs of the rules the section on layout that CSharpier undoes links, on the formatters page. */
+/**
+ * Returns the IDs of the rules the section on layout that CSharpier undoes links, on the formatters page.
+ * The section links only the rules the `csharpier` formatter disables; an ID in backticks with no link, such as `ZA0402`, only has its fix undone, so it is left out.
+ */
 export function parseUndoneByCSharpier(file: string, text: string): string[] {
 	const lines = normalize(text).split('\n');
 	const { from, to } = sectionOf(file, lines, 'Layout that CSharpier undoes');

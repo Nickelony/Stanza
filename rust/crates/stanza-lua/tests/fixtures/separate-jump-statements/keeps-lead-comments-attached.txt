@@ -1,0 +1,15 @@
+=== before ===
+local function f(x)
+  local y = x + 1
+  local z = y + 1
+  -- The result.
+  return z
+end
+=== after ===
+local function f(x)
+  local y = x + 1
+  local z = y + 1
+
+  -- The result.
+  return z
+end

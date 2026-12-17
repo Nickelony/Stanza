@@ -1,0 +1,8 @@
+=== before ===
+--#region Notes
+-- Nothing yet.
+--#endregion
+
+--#region Code
+local a = 1
+--#endregion

@@ -1,0 +1,8 @@
+=== before ===
+-- stylua: ignore
+local config = {
+  name = "x",
+  options = {
+    debug = true,
+  },
+}

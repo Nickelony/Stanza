@@ -1,0 +1,39 @@
+=== before ===
+local config = require("config")
+function setup(opts)
+  opts = opts or {}
+  return opts
+end
+local defaults = {
+  width = 80,
+  height = 24,
+}
+if config then
+  setup(defaults)
+end
+for index = 1, 3 do
+  print(index)
+end
+print("done")
+=== after ===
+local config = require("config")
+
+function setup(opts)
+  opts = opts or {}
+  return opts
+end
+
+local defaults = {
+  width = 80,
+  height = 24,
+}
+
+if config then
+  setup(defaults)
+end
+
+for index = 1, 3 do
+  print(index)
+end
+
+print("done")

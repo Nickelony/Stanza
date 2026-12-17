@@ -1,0 +1,19 @@
+=== before ===
+fn m(id: u32) -> Option<u8> {
+    audit();
+    let a = find(id);
+
+    let mut b = a + 1;
+    let mut c = 2;
+    None
+}
+=== after ===
+fn m(id: u32) -> Option<u8> {
+    audit();
+
+    let a = find(id);
+    let mut b = a + 1;
+    let mut c = 2;
+
+    None
+}

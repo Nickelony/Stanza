@@ -1,0 +1,86 @@
+=== before ===
+#!/usr/bin/env lua
+-- Copyright 2026.
+local util = require("util")
+local log = require("log")
+local M = {}
+--- Options of a run.
+
+
+---@type table
+local Options = {}
+log.info("a")
+log.info("b")
+assert(M)
+assert(Options)
+--#region Helpers
+local function helper()
+
+  --#region Empty
+  --#endregion
+  return util
+
+
+end
+--#endregion
+--- The count.
+
+local count = 0
+assert(count)
+assert(M)
+local t = {
+  a = 1,
+
+  b = 2,
+}
+-- stylua: ignore start
+
+local grid = { 1,0,
+               0,1 }
+
+-- stylua: ignore end
+return M
+
+
+
+-- The end.
+=== after ===
+#!/usr/bin/env lua
+-- Copyright 2026.
+local util = require("util")
+local log = require("log")
+
+local M = {}
+--- Options of a run.
+
+---@type table
+local Options = {}
+log.info("a")
+log.info("b")
+assert(M)
+assert(Options)
+--#region Helpers
+local function helper()
+  --#region Empty
+  --#endregion
+  return util
+end
+--#endregion
+--- The count.
+local count = 0
+assert(count)
+assert(M)
+local t = {
+  a = 1,
+
+  b = 2,
+}
+-- stylua: ignore start
+
+local grid = { 1,0,
+               0,1 }
+
+-- stylua: ignore end
+return M
+
+-- The end.

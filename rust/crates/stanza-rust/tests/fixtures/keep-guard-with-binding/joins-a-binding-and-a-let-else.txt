@@ -1,0 +1,19 @@
+=== before ===
+fn show(id: u32) -> String {
+    audit(id);
+    let found = find(id);
+
+    let Some(customer) = found else {
+        return String::new();
+    };
+    customer.name
+}
+=== after ===
+fn show(id: u32) -> String {
+    audit(id);
+    let found = find(id);
+    let Some(customer) = found else {
+        return String::new();
+    };
+    customer.name
+}

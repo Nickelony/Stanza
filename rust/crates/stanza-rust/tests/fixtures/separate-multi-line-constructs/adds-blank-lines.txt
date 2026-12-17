@@ -1,0 +1,30 @@
+=== before ===
+fn main() {
+    let a = 1;
+    if a > 0 {
+        println!("positive");
+    }
+    let b = 2;
+    total(
+        a,
+        b,
+    );
+    done();
+}
+=== after ===
+fn main() {
+    let a = 1;
+
+    if a > 0 {
+        println!("positive");
+    }
+
+    let b = 2;
+
+    total(
+        a,
+        b,
+    );
+
+    done();
+}

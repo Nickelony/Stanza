@@ -48,10 +48,14 @@ public sealed class FixAllTests
 			}
 			""";
 
-		AnalyzerRunResult plain = await RoslynTestHarness.RunFixAllAsync(source);
+		AnalyzerRunResult plain = await RoslynTestHarness.RunFixAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		AnalyzerRunResult withForeign = await RoslynTestHarness.RunFixAllAsync(
 			source,
+			TestRuleSets.GroupingRules,
 			foreign: DiagnosticDescriptors.RemoveRedundantArgumentName
 		);
 
@@ -103,8 +107,15 @@ public sealed class FixAllTests
 			}
 			""";
 
-		AnalyzerRunResult fixAll = await RoslynTestHarness.RunFixAllAsync(source);
-		AnalyzerRunResult oneByOne = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult fixAll = await RoslynTestHarness.RunFixAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
+
+		AnalyzerRunResult oneByOne = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(2, fixAll.Diagnostics);
 
@@ -173,7 +184,10 @@ public sealed class FixAllTests
 			}
 			""";
 
-		AnalyzerRunResult oneByOne = await RoslynTestHarness.RunIterativelyAsync(source);
+		AnalyzerRunResult oneByOne = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		// A fix-all gathers one rule's diagnostics, so each rule takes a pass of its own.
 		string text = source;
@@ -182,10 +196,15 @@ public sealed class FixAllTests
 		for (
 			AnalyzerRunResult pass = await RoslynTestHarness.RunFixAllAsync(
 				text,
+				TestRuleSets.GroupingRules,
 				assertFixedPoint: false
 			);
 			pass.Diagnostics.Length > 0;
-			pass = await RoslynTestHarness.RunFixAllAsync(text, assertFixedPoint: false)
+			pass = await RoslynTestHarness.RunFixAllAsync(
+					text,
+					TestRuleSets.GroupingRules,
+					assertFixedPoint: false
+				)
 		)
 		{
 			Assert.IsLessThan(10, ++passes, "the fix-all passes never settled.");

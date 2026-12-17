@@ -791,10 +791,24 @@ internal static class SourceGenerators
 		("db.Write({1});", false),
 		("var {0} = new Svc();|{0}.Write(id);|{0}.Close();", false),
 		("int {0} = 0;|foreach (char item in {1})\n\t{0} += item;", false),
-		("int {0} = 0;|int {0}m = 1;|foreach (char item in {1})\n{\n\t{0} += item;\n\t{0}m += {0};\n}", false),
-		("var {0} = Find({1});|int {0}n = 0;|int {0}m = 1;|foreach (char item in {0})\n{\n\t{0}n += item;\n\t{0}m += {0}n;\n}", true),
-		("string {0} = {1} + text;|var {0}a = Find({1});|var {0}b = Parse({0}a);|if ({0}b == null)\n{\n\treturn null;\n}", true),
+
+		(
+			"int {0} = 0;|int {0}m = 1;|foreach (char item in {1})\n{\n\t{0} += item;\n\t{0}m += {0};\n}",
+			false
+		),
+
+		(
+			"var {0} = Find({1});|int {0}n = 0;|int {0}m = 1;|foreach (char item in {0})\n{\n\t{0}n += item;\n\t{0}m += {0}n;\n}",
+			true
+		),
+
+		(
+			"string {0} = {1} + text;|var {0}a = Find({1});|var {0}b = Parse({0}a);|if ({0}b == null)\n{\n\treturn null;\n}",
+			true
+		),
+
 		("_total = {1};", false),
+		("var {0} = new Svc();|{0}.Open().Write(id);|{0}.Close();", false),
 	];
 
 	// Bindings, guards, assertions, calls through receivers, accumulator loops and lone declarations above kept groups,
@@ -811,7 +825,9 @@ internal static class SourceGenerators
 			string name = $"v{index}";
 
 			(string template, bool bindsText) =
-				index == count ? ("return {1};", false) : s_keptGroupSteps[random.Next(s_keptGroupSteps.Length)];
+				index == count
+					? ("return {1};", false)
+					: s_keptGroupSteps[random.Next(s_keptGroupSteps.Length)];
 
 			foreach (string line in template.Replace("{0}", name).Replace("{1}", text).Split('|'))
 			{
@@ -838,6 +854,6 @@ internal static class SourceGenerators
 
 		return "using System.Diagnostics;\n\nclass C\n{\n\tstring _total;\n\tSvc db = new();\n\n\tobject M(string id, string text)\n\t{\n"
 			+ indented
-			+ "\n\t}\n\n\tvoid Audit() { }\n\tstring Find(string id) => id;\n\tstring Parse(string text) => text;\n}\n\nclass Svc\n{\n\tpublic int Count { get; set; }\n\n\tpublic void Write(string id) { }\n\tpublic void Close() { }\n}\n";
+			+ "\n\t}\n\n\tvoid Audit() { }\n\tstring Find(string id) => id;\n\tstring Parse(string text) => text;\n}\n\nclass Svc\n{\n\tpublic int Count { get; set; }\n\n\tpublic Svc Open() => this;\n\tpublic void Write(string id) { }\n\tpublic void Close() { }\n}\n";
 	}
 }

@@ -1,6 +1,6 @@
 # ZA3006 - separate-await-runs
 
-**Level: strong.**
+**Level: stanza.**
 Separates a run of two or more neighboring await statements from the statements beside it.
 
 ```python
@@ -31,3 +31,7 @@ log(first)
 ## JS counterpart
 
 [`separate-await-runs`](../../js/rules/separate-await-runs.md).
+
+## Rust counterpart
+
+[`separate-await-runs`](../../rust/rules/separate-await-runs.md).

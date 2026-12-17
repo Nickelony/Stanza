@@ -41,6 +41,20 @@ export interface ReceiverGroups {
 	readonly sections: ReadonlySet<number>;
 }
 
+/** Both operations must have a line to themselves, even on the side away from the gap. */
+export function canJoinReceivers(container: Container, index: number): boolean {
+	const gap = container.gaps[index];
+	const { units } = container;
+
+	return (
+		gap !== undefined &&
+		!gap.hasComment &&
+		!gap.isJoined &&
+		units[index - 1]?.lastLine !== units[index]?.firstLine &&
+		units[index + 1]?.lastLine !== units[index + 2]?.firstLine
+	);
+}
+
 /** Reads contiguous selected receiver groups and their outer boundaries, preserving comment and multiline barriers. */
 export function readReceiverGroups(container: Container, environment: Environment): ReceiverGroups {
 	const keys = container.units.map((unit) =>
@@ -54,11 +68,7 @@ export function readReceiverGroups(container: Container, environment: Environmen
 		const previous = starts[index - 1];
 
 		starts[index] =
-			keys[index] !== undefined &&
-			previous !== undefined &&
-			keys[index] === keys[index - 1] &&
-			container.gaps[index - 1]?.hasComment === false &&
-			!container.gaps[index - 1]?.isJoined
+			keys[index] !== undefined && previous !== undefined && keys[index] === keys[index - 1] && canJoinReceivers(container, index - 1)
 				? previous
 				: index;
 	}

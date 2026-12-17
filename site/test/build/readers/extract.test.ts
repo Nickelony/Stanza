@@ -60,6 +60,10 @@ describe('the real pages', () => {
 		const groups = realCombined.rules.map((rule) => rule.group).filter((group, index, all) => group !== all[index - 1]);
 
 		expect(groups).toEqual(realCombined.groups);
+		expect(ruleOf('ZA0001').group).toBe('Layout - Blank lines');
+		expect(ruleOf('ZA0002').group).toBe('Layout - Runs');
+		expect(ruleOf('ZA0101').group).toBe('Layout - List elements');
+		expect(ruleOf('ZA0198').group).toBe('Style - Trailing commas');
 
 		for (const group of realCombined.groups) {
 			const ids = realCombined.rules.filter((rule) => rule.group === group).map((rule) => rule.id);
@@ -78,9 +82,10 @@ describe('the real pages', () => {
 	});
 
 	it('read the tier and the markup default of a rule from its page', () => {
-		expect(ruleOf('ZA0002')).toMatchObject({ tier: 'suggestion', onByDefault: true, csharp: { markupOnByDefault: false } });
+		expect(ruleOf('ZA0019')).toMatchObject({ tier: 'suggestion', onByDefault: true, csharp: { markupOnByDefault: false } });
 		expect(ruleOf('ZA0018')).toMatchObject({ tier: 'suggestion', onByDefault: false });
 		expect(ruleOf('ZA0202')).toMatchObject({ tier: 'suggestion', onByDefault: true });
+		expect(ruleOf('ZA1102')).toMatchObject({ tier: 'warning', onByDefault: true, csharp: { readByMarkup: false } });
 		expect(ruleOf('ZA2001')).toMatchObject({ tier: 'suggestion', onByDefault: false, csharp: { markupOnByDefault: true } });
 		expect(ruleOf('ZA2002')).toMatchObject({ onByDefault: false, csharp: { markupOnByDefault: false } });
 	});
@@ -131,6 +136,12 @@ describe('the real pages', () => {
 		expect(optionOf('stanza_doc_max_overflow_columns')).toMatchObject({ kind: 'number', min: 0, max: 1000, defaultValue: '4' });
 		expect(optionOf('stanza_doc_indent_size')).toMatchObject({ kind: 'number', min: 0, max: 64, defaultValue: '0', csharp: { words: ['tab'] } });
 
+		expect(optionOf('stanza_return_gaps')).toMatchObject({
+			kind: 'enum',
+			choices: ['multiline', 'multiline_or_unrelated', 'unrelated'],
+			defaultValue: 'multiline',
+		});
+
 		expect(optionOf('stanza_multi_line_member_part')).toMatchObject({
 			kind: 'enum',
 			choices: ['body', 'signature', 'either', 'both'],
@@ -159,6 +170,13 @@ describe('the real pages', () => {
 			defaultValue: 'keywords',
 		});
 
+		expect(optionOf('stanza_declaration_shapes')).toMatchObject({
+			kind: 'enum',
+			choices: ['split', 'merge'],
+			defaultValue: 'split',
+			rules: ['ZA0002', 'ZA0003', 'ZA0052', 'ZA0055'],
+		});
+
 		expect(optionOf('stanza_assignment_targets')).toMatchObject({
 			kind: 'enum',
 			choices: ['merge', 'split'],
@@ -167,6 +185,9 @@ describe('the real pages', () => {
 		});
 
 		expect(optionOf('stanza_doc_weak_line_end_words')).toMatchObject({ kind: 'list', defaultValue: 'none' });
+		expect(optionOf('stanza_doc_lowercase_words')).toMatchObject({ kind: 'list', choices: [], defaultValue: 'none', csharp: { audience: 'both' } });
+		expect(optionOf('stanza_format_report_only')).toMatchObject({ kind: 'list', defaultValue: 'none', csharp: { audience: 'analyzer' } });
+		expect(optionOf('stanza_format_report_only').readByHtml).toContain('stanza-format');
 		expect(optionOf('stanza_markup_separated_elements')).toMatchObject({ kind: 'list', defaultValue: 'none', csharp: { audience: 'both' } });
 
 		expect(optionOf('stanza_markup_profile')).toMatchObject({
@@ -238,7 +259,7 @@ describe('the real pages', () => {
 	it('tie rules and options together from both sides', () => {
 		expect(ruleOf('ZA0305').options).toEqual(expect.arrayContaining(['stanza_max_line_length', 'stanza_multi_line_member_part']));
 		expect(optionOf('stanza_assertion_roots').rules).toContain('ZA0005');
-		expect(optionOf('stanza_guard_roots').rules).toContain('ZA0011');
+		expect(optionOf('stanza_guard_roots').rules).toContain('ZA0012');
 		expect(optionOf('stanza_named_argument_literals').rules).toContain('ZA0502');
 		expect(optionOf('stanza_assignment_targets').rules).toContain('ZA0009');
 		expect(optionOf('stanza_max_line_length').rules).toContain('ZA0305');
@@ -281,19 +302,19 @@ describe('a new rule page', () => {
 			(text) =>
 				text.replace(
 					/^(\| `ZA0953` .*\n)/m,
-					'$1| `ZA0900` | [Adds a blank line above a comment](https://nickelony.github.io/Stanza/#sel=ZA0900) | Suggestion, off by default | Strong |\n',
+					'$1| `ZA0900` | [Adds a blank line above a comment](https://nickelony.github.io/Stanza/#sel=ZA0900) | Suggestion, off by default | Stanza |\n',
 				),
 		);
 
-		const withLevel = withText(withPage, levelsPath, (text) => `${text}ZA0900 strong csharpier-off\n`);
+		const withLevel = withText(withPage, levelsPath, (text) => `${text}ZA0900 stanza csharpier-off\n`);
 		const added = extractFromSources(withLevel).rules.find((rule) => rule.id === 'ZA0900')!;
 
 		expect(added).toMatchObject({
 			title: 'A new rule',
-			group: 'Plain comments',
+			group: 'Layout - Plain comments',
 			tier: 'suggestion',
 			onByDefault: false,
-			level: 'strong',
+			level: 'stanza',
 			csharp: { csharpier: 'off' },
 		});
 
@@ -360,12 +381,12 @@ describe('the value column of an option page', () => {
 });
 
 describe('a page that does not parse', () => {
-	const rulePath = 'docs/csharp/rules/ZA0002-Separate-declaration-runs.md';
+	const rulePath = 'docs/csharp/rules/ZA0019-Separate-the-import-section.md';
 	const optionPath = 'docs/csharp/options/stanza_doc_max_overflow_columns.md';
 	const readmePath = 'dotnet/src/Nickelony.Stanza.Analyzers/README.md';
 
 	it('fails the build when the heading names another rule', () => {
-		failsOn(rulePath, (text) => text.replace('# ZA0002 - ', '# ZA0017 - '), /heading names ZA0017/);
+		failsOn(rulePath, (text) => text.replace('# ZA0019 - ', '# ZA0021 - '), /heading names ZA0021/);
 	});
 
 	it('fails the build when the tier line is missing', () => {
@@ -377,37 +398,37 @@ describe('a page that does not parse', () => {
 	});
 
 	it('fails the build when the level table has no row for a rule of the readme', () => {
-		failsOn(levelsPath, (text) => text.replace(/^ZA0017 .*\n/m, ''), /ZA0017 has a row in the rule table of the readme but none in the level table/);
+		failsOn(levelsPath, (text) => text.replace(/^ZA0021 .*\n/m, ''), /ZA0021 has a row in the rule table of the readme but none in the level table/);
 	});
 
 	it('fails the build when the level table has a row for a rule with no page', () => {
-		failsOn(levelsPath, (text) => `${text}ZA0999 strong\n`, /ZA0999 has a row in the level table but no page/);
+		failsOn(levelsPath, (text) => `${text}ZA0999 stanza\n`, /ZA0999 has a row in the level table but no page/);
 	});
 
 	it('fails the build when the Level column of the readme disagrees with the level table', () => {
 		failsOn(
 			readmePath,
-			(text) => text.replace(/^(\| `ZA0017` .*\| )Moderate( \|)$/m, '$1Strong$2'),
-			/the Level column gives ZA0017 strong, but the level table gives it moderate/,
+			(text) => text.replace(/^(\| `ZA0021` .*\| )Recommended( \|)$/m, '$1Stanza$2'),
+			/the Level column gives ZA0021 stanza, but the level table gives it recommended/,
 		);
 	});
 
 	it('fails the build when the readme row has no Level column', () => {
-		failsOn(readmePath, (text) => text.replace(/^(\| `ZA0017` .*) \| Moderate \|$/m, '$1 |'), /another number of cells/);
+		failsOn(readmePath, (text) => text.replace(/^(\| `ZA0021` .*) \| Recommended \|$/m, '$1 |'), /another number of cells/);
 	});
 
 	it('fails the build when the Level cell of a readme row is empty', () => {
-		failsOn(readmePath, (text) => text.replace(/^(\| `ZA0017` .*\| )Moderate( \|)$/m, '$1 $2'), /the level "" of ZA0017/);
+		failsOn(readmePath, (text) => text.replace(/^(\| `ZA0021` .*\| )Recommended( \|)$/m, '$1 $2'), /the level "" of ZA0021/);
 	});
 
 	it('fails the build when a rule ships on by its tier but its level does not', () => {
 		const sources = withText(
-			withText(realSources(), levelsPath, (text) => text.replace(/^ZA0017 moderate$/m, 'ZA0017 strong')),
+			withText(realSources(), levelsPath, (text) => text.replace(/^ZA0021 recommended$/m, 'ZA0021 stanza')),
 			readmePath,
-			(text) => text.replace(/^(\| `ZA0017` .*\| )Moderate( \|)$/m, '$1Strong$2'),
+			(text) => text.replace(/^(\| `ZA0021` .*\| )Recommended( \|)$/m, '$1Stanza$2'),
 		);
 
-		expect(() => extractFromSources(sources)).toThrowError(/levels\.txt: ZA0017 is strong there, so it ships off, but its readme row says on/);
+		expect(() => extractFromSources(sources)).toThrowError(/levels\.txt: ZA0021 is stanza there, so it ships off, but its readme row says on/);
 	});
 
 	it('reads No level in the Level column of a markup rule, which has no row in the level table', () => {
@@ -441,8 +462,8 @@ describe('a page that does not parse', () => {
 	it('fails the build when a rule that is no markup rule says No level', () => {
 		failsOn(
 			readmePath,
-			(text) => text.replace(/^(\| `ZA0017` .*\| )Moderate( \|)$/m, '$1No level$2'),
-			/the Level column gives ZA0017 No level, which only a markup rule \(ZA2001 to ZA2010\) has/,
+			(text) => text.replace(/^(\| `ZA0021` .*\| )Recommended( \|)$/m, '$1No level$2'),
+			/the Level column gives ZA0021 No level, which only a markup rule \(ZA2001 to ZA2010\) has/,
 		);
 	});
 
@@ -481,7 +502,7 @@ describe('a page that does not parse', () => {
 	it('fails the build when a key outside the readme table says stanza-markup ignores it', () => {
 		failsOn(
 			'docs/csharp/options/stanza_markup_enabled.md',
-			(text) => text.replace('Read by stanza-markup alone; the analyzer ignores it.', 'Read by nobody; stanza-markup ignores it.'),
+			(text) => text.replace('Read by stanza-markup alone.', 'Read by nobody; stanza-markup ignores it.'),
 			/its "Read by" text does not say stanza-markup reads it/,
 		);
 	});
@@ -502,12 +523,17 @@ describe('a page that does not parse', () => {
 		failsOn(rulePath, (text) => text.replace(/```csharp[\s\S]*?```\n/g, ''), /no "\/\/ Before"/);
 	});
 
+	it('requires a category and a family under Rules and clears the family at each category', () => {
+		failsOn(readmePath, (text) => text.replace('### Layout', ''), /ZA0001 is missing its ### category/);
+		failsOn(readmePath, (text) => text.replace('#### Trailing commas', ''), /ZA0196 is missing its ### category or #### family/);
+	});
+
 	it('fails the build when the readme has no row for the page', () => {
 		failsOn(readmePath, (text) => text.replace(/^\| `ZA0017` .*\n/m, ''), /ZA0017 has no row/, 'docs/csharp/rules/ZA0017-Separate-member-groups.md');
 	});
 
 	it('fails the build when a configuration check says a level', () => {
-		failsOn(readmePath, (text) => text.replace(/^(\| `ZA1101` .*\| )Every level \|$/m, '$1Strong |'), /ZA1101 is a configuration check/);
+		failsOn(readmePath, (text) => text.replace(/^(\| `ZA1101` .*\| )Every level \|$/m, '$1Stanza |'), /ZA1101 is a configuration check/);
 	});
 
 	it('fails the build when a rule that is no configuration check says Every level', () => {
@@ -521,7 +547,7 @@ describe('a page that does not parse', () => {
 			(text) =>
 				text.replace(
 					/^(\| `ZA0017` .*\n)/m,
-					'$1| `ZA0999` | [Adds a blank line](https://nickelony.github.io/Stanza/#sel=ZA0999) | Suggestion | Moderate |\n',
+					'$1| `ZA0999` | [Adds a blank line](https://nickelony.github.io/Stanza/#sel=ZA0999) | Suggestion | Recommended |\n',
 				),
 
 			/ZA0999/,
@@ -682,6 +708,14 @@ describe('a page that does not parse', () => {
 		);
 
 		expect(() => parseOptionPage('docs/csharp/options/stanza_x.md', '# stanza_y\n')).toThrowError(/docs\/csharp\/options\/stanza_x\.md/);
+	});
+
+	it('marks a key experimental when its page opens with the bold word, and no other key', () => {
+		const page = (opening: string) =>
+			`# stanza_x\n\n${opening} Turns on X.\nDefault: \`false\`.\nRead by ZA0001.\n\n| Value | Effect |\n| --- | --- |\n| \`true\` | on |\n| \`false\` | off |\n`;
+
+		expect(parseOptionPage('docs/csharp/options/stanza_x.md', page('**Experimental.**')).experimental).toBe(true);
+		expect(parseOptionPage('docs/csharp/options/stanza_x.md', page('Stable.')).experimental).toBeUndefined();
 	});
 
 	it('splits fences without losing the text between them', () => {

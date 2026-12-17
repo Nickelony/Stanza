@@ -1,0 +1,8 @@
+=== before ===
+async fn sync(store: &Store) -> Result<(), Error> {
+    let started = now();
+    store.save().await?;
+    log(started);
+    let _ = store.close().await;
+    Ok(())
+}

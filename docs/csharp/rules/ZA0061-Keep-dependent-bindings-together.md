@@ -34,7 +34,14 @@ var owner = ResolveOwner(catalog);
   and one fix removes every eligible blank line of its chain.
 - Inside a chain the rule wins over the splits by declaration kind and by written type, and it asks for no blank line around the chain.
 - A chain that ends in a binding a guard checks stays whole: this rule removes its inner blank lines,
-  and the upper blank line of [`ZA0012`](ZA0012-Separate-a-checked-stanza.md) goes above the whole chain.
+  and the upper blank line of [`ZA0023`](ZA0023-Separate-a-checked-stanza.md) or [`ZA0024`](ZA0024-Separate-a-narrowing-assertion-stanza.md) goes above the whole chain.
+- If joining checked bindings would turn a blank line this rule reports into a section break,
+  [`ZA0058`](ZA0058-Keep-a-guard-with-its-binding.md), [`ZA0060`](ZA0060-Keep-a-narrowing-assertion-with-its-binding.md)
+  or the run rule that owns the join waits for this fix.
+  With `dotnet format analyzers`, run a second pass for that join.
+- Selecting only the waiting rule leaves the gap in place.
+  If [`stanza_format_report_only`](../options/stanza_format_report_only.md) lists `ZA0061`, apply its fix by hand first.
 - The other keep rules judge their own pairs.
   A binding whose upper blank line this rule removes is not a lone binding for [`ZA0059`](ZA0059-Keep-a-jump-with-its-binding.md).
-- A boundary that a separating rule asks for inside the chain moves above it, as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.
+- A boundary that a separating rule asks for inside the chain is displaced above it,
+  as [The boundary of a kept group](../Which-rule-owns-which-gap.md#the-boundary-of-a-kept-group) says.

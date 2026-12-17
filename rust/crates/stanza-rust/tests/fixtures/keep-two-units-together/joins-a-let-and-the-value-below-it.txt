@@ -1,0 +1,11 @@
+=== before ===
+fn describe(data: &Data) -> String {
+    let result = give_result(data);
+
+    result.to_string()
+}
+=== after ===
+fn describe(data: &Data) -> String {
+    let result = give_result(data);
+    result.to_string()
+}

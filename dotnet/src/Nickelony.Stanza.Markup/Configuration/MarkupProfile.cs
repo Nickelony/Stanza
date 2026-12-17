@@ -7,11 +7,11 @@ namespace Nickelony.Stanza.Markup.Configuration;
 /// <summary>
 /// Each profile is an instance <see cref="MarkupProfiles"/> holds, so it is compared by identity, not by its lists.
 /// </summary>
-internal sealed class MarkupProfile(string name, IReadOnlyList<string> extensions, MarkupPolicy policy)
+internal sealed class MarkupProfile((string Name, MarkupPolicy Value) profile, IReadOnlyList<string> extensions)
 {
-	public string Name { get; } = name;
+	public string Name { get; } = profile.Name;
 	public IReadOnlyList<string> Extensions { get; } = extensions;
-	public MarkupPolicy Policy { get; } = policy;
+	public MarkupPolicy Policy { get; } = profile.Value;
 
 	public bool ClaimsExtension(string extension)
 	{

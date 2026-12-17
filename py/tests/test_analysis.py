@@ -3,16 +3,30 @@
 from __future__ import annotations
 
 import ast
+import gc
 import tokenize
+import weakref
+
 from pathlib import Path
 
 import pytest
 
-from nickelony_stanza import Config
+from nickelony_stanza import Config, fix, lint
 from nickelony_stanza.analysis.containers import collect_containers
 from nickelony_stanza.analysis.model import Container
-from nickelony_stanza.analysis.source import SourceFile, is_tool_directive
-from nickelony_stanza.rules import ALL_RULES, CALL_RULES, KEEP_ORDER, OWNER_ORDER, PAIR_RULE, rules_of_level
+from nickelony_stanza.analysis.session import _cached
+from nickelony_stanza.analysis.source import SourceFile, is_tool_directive, read_segment, split_lines
+from nickelony_stanza.rules import (
+    ALL_RULES,
+    CALL_RULES,
+    ELEMENT_RULES,
+    KEEP_ORDER,
+    LINE_RULES,
+    OWNER_ORDER,
+    PAIR_RULE,
+    REGION_RULES,
+    rules_of_level,
+)
 from tests.helpers import config_for, findings_with, fix_with
 
 ANALYSIS = Path(__file__).parent.parent / "src" / "nickelony_stanza" / "analysis"
@@ -68,6 +82,7 @@ def test_a_comment_at_a_lower_indent_makes_the_gap_unreadable() -> None:
 
 @pytest.mark.parametrize(
     ("text", "restriction"),
+
     [
         ("x = 1\ndef f():\n    pass\n", "definition"),
         ("def f():\n    pass\nx = 1\n", "definition"),
@@ -133,7 +148,6 @@ def test_only_a_statement_with_a_clause_keyword_has_a_clause_container() -> None
     clauses = _clauses("if a:\n    x()\nwith b:\n    pass\nwhile c:\n    pass\ntry:\n    a()\nfinally:\n    b()\n")
 
     assert [[(unit.first_line, unit.last_line) for unit in c.units] for c in clauses] == [[(8, 8), (9, 9)]]
-
     assert len(_clauses("if a:\n    x()\nelse:\n    y()\n")) == 1
 
 
@@ -154,39 +168,70 @@ def test_the_codes_are_unique_and_in_the_python_range() -> None:
 
     assert len(set(codes)) == len(codes)
     assert all(3001 <= int(code[2:]) <= 3999 for code in codes)
-    assert {rule.name for rule in ALL_RULES} == {rule.name for rule in (*OWNER_ORDER, *KEEP_ORDER, *CALL_RULES)}
+
+    assert {rule.name for rule in ALL_RULES} == {
+        rule.name for rule in (*OWNER_ORDER, *KEEP_ORDER, *CALL_RULES, *REGION_RULES, *ELEMENT_RULES, *LINE_RULES)
+    }
 
 
 def test_the_levels_hold_the_levels_below_them() -> None:
-    minimal, moderate, strong = (set(rules_of_level(level)) for level in ("minimal", "moderate", "strong"))
+    minimal, recommended, stanza = (set(rules_of_level(level)) for level in ("minimal", "recommended", "stanza"))
 
     assert rules_of_level("none") == ()
-    assert minimal < moderate < strong
-    assert {rule.code for rule in rules_of_level("minimal")} == {"ZA3019", "ZA3021", "ZA3113", "ZA3202", "ZA3203"}
-    assert PAIR_RULE in moderate
+    assert minimal < recommended < stanza
+
+    assert {rule.code for rule in minimal} == {
+        "ZA3051",
+        "ZA3143",
+        "ZA3153",
+        "ZA3163",
+        "ZA3202",
+        "ZA3203",
+        "ZA3701",
+        "ZA3802",
+    }
+
+    assert {rule.code for rule in recommended - minimal} == {"ZA3019", "ZA3905"}
+    assert PAIR_RULE in stanza - recommended
 
     assert {rule.code for rule in ALL_RULES if rule.level == "opt-in"} == {
         "ZA3055",
         "ZA3056",
         "ZA3057",
-        "ZA3058",
         "ZA3063",
         "ZA3059",
         "ZA3060",
         "ZA3062",
         "ZA3112",
+        "ZA3142",
+        "ZA3152",
+        "ZA3162",
         "ZA3201",
-        "ZA3012",
+        "ZA3023",
+        "ZA3024",
         "ZA3010",
         "ZA3064",
         "ZA3061",
+        "ZA3801",
     }
 
-    assert {rule.code for rule in ALL_RULES if rule.level != "opt-in"} == {rule.code for rule in strong}
+    assert {rule.code for rule in ALL_RULES if rule.level != "opt-in"} == {rule.code for rule in stanza}
 
 
-def test_the_default_level_is_moderate() -> None:
-    assert set(Config.create().rules) == set(rules_of_level("moderate"))
+def test_the_default_level_is_recommended() -> None:
+    assert set(Config.create().rules) == set(rules_of_level("recommended"))
+
+
+def test_the_stanza_level_keeps_a_guard_with_its_binding_unless_disabled() -> None:
+    tight = "def find():\n    cart = load()\n    if cart is None:\n        return\n\n    use(cart)\n"
+    apart = tight.replace("load()\n", "load()\n\n")
+    config = Config.create("stanza")
+
+    assert fix(apart, Config.create()).text == apart
+    assert [finding.code for finding in lint(apart, config)] == ["ZA3058"]
+    assert fix(apart, config).text == tight
+    assert lint(tight, config) == []
+    assert fix(tight, Config.create("stanza", disable=["ZA3058"])).text == apart
 
 
 def test_the_first_enabled_rule_in_the_owner_order_reports_a_gap() -> None:
@@ -245,6 +290,11 @@ def test_a_file_keeps_its_comments_when_the_tokenizer_fails(monkeypatch: pytest.
     assert [comment.text for comment in SourceFile("a = 1\n# note\nb = 2\n").comments] == ["# note"]
 
 
+def test_a_real_token_before_the_bracket_keeps_the_region_open_until_the_first_on() -> None:
+    source = SourceFile('x = [\n    # fmt: off\n    "]",\n    # fmt: off\n]\n# fmt: off # fmt: on\ny = 2')
+    assert source.fmt_regions == [(2, 6)]
+
+
 def test_a_line_is_in_a_format_region_after_its_off_comment_through_its_on_comment() -> None:
     source = SourceFile("a = 1\n# fmt: off\nb = 2\n# fmt: on\nc = 3\n# fmt: off\nd = 4\n")
 
@@ -254,6 +304,7 @@ def test_a_line_is_in_a_format_region_after_its_off_comment_through_its_on_comme
 
 @pytest.mark.parametrize(
     ("comment", "expected"),
+
     [
         ("# type: ignore[attr-defined]", True),
         ("#noqa", True),
@@ -323,6 +374,7 @@ def test_a_header_gap_with_a_comment_deletes_the_blank_lines_above_the_first_com
 
 @pytest.mark.parametrize(
     ("text", "index", "restriction"),
+
     [
         ("if a:\n\n    def g():\n        pass\n", 0, "definition"),
         ("try:\n    pass\nfinally:\n\n    class A:\n        pass\n", 1, "definition"),
@@ -342,3 +394,44 @@ def test_a_header_gap_is_joined_by_a_directive_or_a_comment_at_a_lower_indent() 
     assert _headers("def f():\n\n    # noqa\n    x = 1\n")[0].gaps[0].is_joined
     assert _headers("def f():\n\n# odd\n    x = 1\n")[0].gaps[0].is_joined
     assert not _headers("def f():\n\n    # note\n    x = 1\n")[0].gaps[0].is_joined
+
+
+def _empty_container() -> Container:
+    return Container(kind="module", node=ast.Module(body=[], type_ignores=[]), units=(), gaps=())
+
+
+def test_a_cache_by_container_identity_reads_no_value_of_another_container_under_the_same_key() -> None:
+    # A container made after another is collected can take its identity, so the cache checks the container it holds.
+    cache: dict[int, tuple[Container, str]] = {}
+    first, second = _empty_container(), _empty_container()
+
+    assert _cached(cache, 1, first, lambda: "first") == "first"
+    assert _cached(cache, 1, second, lambda: "second") == "second"
+    assert _cached(cache, 1, second, lambda: "again") == "second"
+
+
+def test_a_cache_by_container_identity_keeps_the_container_alive_while_it_holds_its_value() -> None:
+    cache: dict[int, tuple[Container, str]] = {}
+
+    container = _empty_container()
+    alive = weakref.ref(container)
+
+    _cached(cache, id(container), container, lambda: "value")
+    del container
+    gc.collect()
+
+    assert alive() is not None
+
+
+def test_reading_an_expression_uses_byte_offsets_and_needs_its_end() -> None:
+    text = "\u03b1 = (\n 1,\n 2)\n"
+    lines = split_lines(text)
+    node = ast.parse(text).body[0]
+
+    assert isinstance(node, ast.Assign)
+    assert read_segment(lines, node.value, prefix=b"(") == "(\n 1,\n 2)"
+    assert read_segment(lines, node.value, prefix=b"[") is None
+
+    node.value.end_col_offset = None
+
+    assert read_segment(lines, node.value) is None

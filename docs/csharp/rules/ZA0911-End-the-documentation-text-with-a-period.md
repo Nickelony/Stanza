@@ -20,6 +20,7 @@ Gives the text of an element the period it is missing when its last character is
 - Text that stands outside every element, such as a comment with no tags, is left alone.
 - An inline element, a `<code>` block, a `<list>` and a `<table>` are never judged.
 - A top-level element that holds a `<code>` block, an `<include>` or an `<inheritdoc>` is never judged, and the elements beside it are.
+  Neither is one with [Markdown whose lines carry meaning](../Limitations.md), such as a list.
 - Each `<para>` in a `<remarks>` block is judged on its own, so each paragraph needs its own period.
 - [Limitations](../Limitations.md) lists the documentation comments this rule leaves alone.
 - [`ZA0910`](ZA0910-Capitalize-the-documentation-text.md) capitalizes the start of the same text.

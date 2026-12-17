@@ -40,7 +40,7 @@ def test_start(client):
 - A run of asserts narrows only when each of its asserts narrows. A run that holds any other assert
   or an assertion helper is the assert phase of a test, and a comment or a directive ends the run.
 - A run of narrowing asserts keeps every binding directly above it whose names it narrows,
-  whether [`ZA3012`](ZA3012-separate-checked-stanzas.md) is on or off.
+  whether [`ZA3024`](ZA3024-separate-narrowing-assertion-stanzas.md) is on or off.
 - A narrowing assert that opens a chain of guards keeps every binding directly above it that the assert or the chain reads,
   and [`ZA3058`](ZA3058-keep-guard-with-binding.md) keeps none of them.
 - The binding may span several lines, but an assert that spans several lines keeps the blank line,
@@ -58,3 +58,7 @@ def test_start(client):
 ## JS counterpart
 
 [`keep-assertion-with-binding`](../../js/rules/keep-assertion-with-binding.md).
+
+## Lua counterpart
+
+[`keep-assertion-with-binding`](../../lua/rules/keep-assertion-with-binding.md).

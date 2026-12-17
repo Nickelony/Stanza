@@ -1,0 +1,8 @@
+=== before ===
+-- stylua: ignore start
+
+-- Aligned by hand.
+local a   = 1
+
+local b   = 2
+-- stylua: ignore end

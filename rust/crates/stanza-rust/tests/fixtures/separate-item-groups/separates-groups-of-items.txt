@@ -1,0 +1,24 @@
+=== before ===
+const MIN: u32 = 0;
+const MAX: u32 = 9;
+static NAME: &str = "a";
+type Count = u32;
+impl Total {
+    const ZERO: u32 = 0;
+    const ONE: u32 = 1;
+    fn new() -> Self { Self }
+    fn add() {}
+}
+=== after ===
+const MIN: u32 = 0;
+const MAX: u32 = 9;
+
+static NAME: &str = "a";
+type Count = u32;
+impl Total {
+    const ZERO: u32 = 0;
+    const ONE: u32 = 1;
+
+    fn new() -> Self { Self }
+    fn add() {}
+}

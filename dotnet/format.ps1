@@ -15,7 +15,7 @@
 
 .PARAMETER Check
 	Checks the whole solution and the markup files without writing, and fails when a step would change a file.
-	Both checks run whatever the first reports, and the exit code is the worse of the two.
+	Both checks run whatever the first reports. An unexpected exit code from either tool ends the check with code 2.
 
 .EXAMPLE
 	./dotnet/format.ps1
@@ -32,6 +32,17 @@ Set-StrictMode -Version Latest
 
 $format = Join-Path $PSScriptRoot 'src/Nickelony.Stanza.Format/Nickelony.Stanza.Format.csproj'
 $markup = Join-Path $PSScriptRoot 'src/Nickelony.Stanza.Markup/Nickelony.Stanza.Markup.csproj'
+
+# A crash on Windows can have a negative exit code, so normalize failures before taking the maximum.
+function Get-ToolExitCode {
+	param([int] $Code)
+
+	if ($Code -in 0, 1) {
+		return $Code
+	}
+
+	return 2
+}
 
 # Returns the exit code of the run, which the script exits with once it is back in the caller's directory.
 function Invoke-Format {
@@ -56,7 +67,7 @@ function Invoke-Format {
 	}
 
 	& dotnet run --project $format -c Debug --no-build -- @arguments $PSScriptRoot | Out-Host
-	$formatExitCode = $LASTEXITCODE
+	$formatExitCode = Get-ToolExitCode $LASTEXITCODE
 
 	# A write run that failed leaves the markup files for the next run, but a check reports what each tool finds.
 	if ($formatExitCode -ne 0 -and -not $Check) {
@@ -72,7 +83,7 @@ function Invoke-Format {
 
 	try {
 		& dotnet run --project $markup -c Debug --no-build -- @command | Out-Host
-		$markupExitCode = $LASTEXITCODE
+		$markupExitCode = Get-ToolExitCode $LASTEXITCODE
 	}
 	finally {
 		Pop-Location

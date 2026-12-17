@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,7 +19,8 @@ def read_tool_table(path: Path) -> dict[str, Any]:
     """
     Reads the `[tool]` table of a TOML file, or an empty table when it has none.
 
-    Raises `OSError` when the file cannot be read and `TOMLDecodeError` when it is no TOML.
+    Raises `OSError` when the file cannot be read,
+    `UnicodeDecodeError` for invalid UTF-8 and `TOMLDecodeError` when it is no TOML.
     """
     with path.open("rb") as handle:
         tool = tomllib.load(handle).get("tool", {})

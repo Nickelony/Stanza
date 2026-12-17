@@ -1,0 +1,12 @@
+=== before ===
+local a = 1
+---- A banner ----
+
+local b = 2
+-- A plain comment.
+
+local c = 3
+--- A doc comment above a plain one.
+-- Plain.
+
+local d = 4

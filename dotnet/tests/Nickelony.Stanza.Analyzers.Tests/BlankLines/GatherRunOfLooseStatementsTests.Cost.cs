@@ -230,7 +230,6 @@ public sealed partial class GatherRunOfLooseStatementsTests
 
 		for (int seed = 0; seed < blocks; seed++)
 		{
-			// Each block gets the budget of a run, so a loaded machine slows the test and does not cancel it.
 			HarnessBudget.Restart();
 
 			var random = new Random(seed);

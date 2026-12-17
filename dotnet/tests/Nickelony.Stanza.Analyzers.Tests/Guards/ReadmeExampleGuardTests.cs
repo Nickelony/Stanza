@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Tests.Shared;
 
@@ -47,7 +48,14 @@ public sealed class ReadmeExampleGuardTests
 	{
 		(string before, string after) = ReadExample(readme);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(Wrap(before));
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			Wrap(before),
+
+			PresetFiles
+				.ReadTable()
+				.ReadEnabled("stanza")
+				.ToDictionary(id => id, _ => ReportDiagnostic.Info, StringComparer.Ordinal)
+		);
 
 		return (Wrap(after), result.FixedText);
 	}

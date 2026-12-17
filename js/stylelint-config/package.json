@@ -1,6 +1,6 @@
 {
 	"name": "stylelint-config-stanza",
-	"version": "0.9.0",
+	"version": "1.0.0-rc.1",
 	"private": true,
 	"type": "module",
 	"description": "A Stylelint config that lays out the blank lines of CSS, SCSS and the CSS-in-JS of Emotion, the sibling of the Stanza analyzers.",
@@ -38,8 +38,8 @@
 	],
 	"scripts": {
 		"test": "node --test \"test/**/*.test.mjs\"",
-		"format": "prettier --write .",
-		"format:check": "prettier --check .",
+		"format": "node ../format.mjs \"eslint --fix --fix-type layout .\"",
+		"format:check": "node ../format.mjs --check \"eslint --fix --fix-type layout .\"",
 		"lint": "eslint ."
 	},
 	"peerDependencies": {

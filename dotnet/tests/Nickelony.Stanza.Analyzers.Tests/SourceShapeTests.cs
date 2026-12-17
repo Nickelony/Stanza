@@ -15,7 +15,10 @@ public sealed class SourceShapeTests
 		const string fixedSource =
 			"\uFEFF" + "using System;\n\nclass C\n{\n\tvoid M()\n\t{\n\t\tDoThing();\n\t}\n}\n";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -53,7 +56,10 @@ public sealed class SourceShapeTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -68,7 +74,10 @@ public sealed class SourceShapeTests
 		const string fixedSource =
 			"class C\n{\n\tvoid M()\n\t{\n\t\tDoThing();\n\t}\n\n\tvoid N()\n\t{\n\t\tDoThing();\n\t}\n}";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -83,7 +92,10 @@ public sealed class SourceShapeTests
 		const string fixedSource =
 			"class C\r\n{\r\n\tvoid M()\r\n\t{\r\n\t\tDoThing();\r\n\t}\r\n\r\n\tvoid N()\n\t{\n\t\tDoThing();\n\t}\n}\n";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);

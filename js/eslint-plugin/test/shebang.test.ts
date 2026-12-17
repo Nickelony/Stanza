@@ -7,6 +7,7 @@ import tseslint from 'typescript-eslint';
 import plugin from '../src/index.ts';
 import commentedSiblings from '../src/rules/separate-commented-siblings.ts';
 import directives from '../src/rules/separate-directives.ts';
+import fileHeader from '../src/rules/separate-file-header.ts';
 import importSection from '../src/rules/separate-import-section.ts';
 
 import { crlf, lines, readCorpus, readPresetRules } from './helpers.ts';
@@ -61,6 +62,22 @@ tester.run('separate-import-section with the default parser', importSection as n
 	],
 });
 
+tester.run('separate-file-header with the default parser', fileHeader as never, {
+	valid: [
+		{ code: lines('#!/usr/bin/env node', '', '// Copyright', '', "import a from 'a';") },
+		{ code: lines('#!/usr/bin/env node', '', '// the entry', 'run();') },
+		{ code: lines('#!/usr/bin/env node', "import a from 'a';") },
+	],
+
+	invalid: [
+		{
+			code: lines('#!/usr/bin/env node', '', '// Copyright', "import a from 'a';"),
+			output: lines('#!/usr/bin/env node', '', '// Copyright', '', "import a from 'a';"),
+			errors: 1,
+		},
+	],
+});
+
 tester.run('separate-commented-siblings with the default parser', commentedSiblings as never, {
 	valid: [{ code: lines('#!/usr/bin/env node', '', '// the entry', 'run();') }],
 
@@ -75,7 +92,7 @@ tester.run('separate-commented-siblings with the default parser', commentedSibli
 
 describe('a file with a shebang', () => {
 	/** Fixes a source with a preset, with the default parser or with the TypeScript parser. */
-	function fixWith(code: string, level: 'minimal' | 'moderate' | 'strong', parser?: Linter.Parser): string {
+	function fixWith(code: string, level: 'minimal' | 'recommended' | 'stanza', parser?: Linter.Parser): string {
 		const rules = Object.fromEntries(Object.entries(readPresetRules(level)).map(([name, entry]) => [`stanza/${name}`, entry]));
 
 		const config: Linter.Config[] = [
@@ -90,15 +107,15 @@ describe('a file with a shebang', () => {
 		return new Linter().verifyAndFix(code, config, { filename: 'cli.js' }).output;
 	}
 
-	for (const level of ['minimal', 'moderate', 'strong'] as const) {
+	for (const level of ['minimal', 'recommended', 'stanza'] as const) {
 		it(`is fixed alike by the default parser and the TypeScript parser at ${level}`, () => {
 			const script = readCorpus().find((file) => file.name === 'cli.js')?.text ?? '';
 
-			// The blank lines are dropped, so there is something to fix.
+			// The shebang and directives gain blank lines only at Stanza.
 			const packed = lines(...script.split(String.fromCharCode(10)).filter((line) => line !== ''));
 
 			assert.ok(packed.startsWith('#!'), 'the corpus has a script with a shebang');
-			assert.notEqual(fixWith(packed, level), packed);
+			assert.equal(fixWith(packed, level) !== packed, level === 'stanza');
 			assert.equal(fixWith(packed, level), fixWith(packed, level, tseslint.parser));
 		});
 	}

@@ -8,6 +8,7 @@ import { createConfig, fixOneByOne, readPresetRules, settingVariants } from './h
 /** The rules that keep or separate checked stanzas, accumulators, initializations, jumps, receiver groups and dependent bindings. */
 const pairRules = [
 	'separate-checked-stanzas',
+	'separate-narrowing-assertion-stanzas',
 	'keep-guard-clauses-together',
 	'keep-guard-with-binding',
 	'keep-accumulator-with-loop',
@@ -25,7 +26,7 @@ const bodySettings: Record<string, unknown>[] = [
 	{},
 	...settingVariants.map(([, settings]) => settings),
 	{ stanza: { guardRoots: ['invariant', 'check'] } },
-	{ stanza: { maxLooseRunSize: 2, declarationShapes: 'split' } },
+	{ stanza: { maxLooseRunSize: 2, declarationShapes: 'merge' } },
 ];
 
 const names = ['a', 'b', 'order', 'item', 'total', 'names'];
@@ -55,6 +56,7 @@ function writeStatement(random: () => number, name: string): string[] {
 			[`const ${name} = load(id);`, ...gap(), `const ${other} = build(${name});`, ...gap(), `assert(${other});`],
 			[`yield ${name};`, ...gap(), 'yield* list;', ...gap(), `yield ${other};`],
 			[`switch (${name}) {`, '\tcase 1:', ...gap(), '\tcase 2:', ...gap(), '\tdefault:', '\t\trun();', '}'],
+			[`const ${name} = new Item();`, ...gap(), `${name}.open().call();`, `${name}.call2();`],
 		];
 
 		return pairs[Math.floor(random() * pairs.length)] ?? [];
@@ -110,9 +112,9 @@ function writeBody(random: () => number): string {
 	return ['async function* f(id, list, data) {', ...(inLoop ? ['\tfor (const y of list) {', ...indented, '\t}'] : indented), '}', ''].join('\n');
 }
 
-/** Reads the strong preset with a random subset of the pair rules, and sometimes without `keep-two-units-together`. */
+/** Reads the Stanza preset with a random subset of the pair rules, and sometimes without `keep-two-units-together`. */
 function readRules(random: () => number): Record<string, Linter.RuleEntry> {
-	const rules: Record<string, Linter.RuleEntry> = { ...readPresetRules('strong') };
+	const rules: Record<string, Linter.RuleEntry> = { ...readPresetRules('stanza') };
 
 	for (const name of pairRules) {
 		if (random() < 0.5) {
@@ -127,7 +129,7 @@ function readRules(random: () => number): Record<string, Linter.RuleEntry> {
 	return rules;
 }
 
-describe('generated bodies at the strong level with the pair rules', () => {
+describe('generated bodies at the Stanza level with the pair rules', () => {
 	it('settle in one pass to one text in any fix order, with each gap reported by one rule', () => {
 		const linter = new Linter();
 		const filename = 'file.ts';

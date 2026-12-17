@@ -1,0 +1,11 @@
+=== before ===
+local a = require("a")
+-- stylua: ignore
+local   b = require("b")
+call()
+=== after ===
+local a = require("a")
+-- stylua: ignore
+local   b = require("b")
+
+call()

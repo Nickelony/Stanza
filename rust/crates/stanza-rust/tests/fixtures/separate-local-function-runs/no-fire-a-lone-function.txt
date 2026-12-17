@@ -1,0 +1,6 @@
+=== before ===
+fn outer() {
+    let a = 1;
+    fn helper() {}
+    helper();
+}

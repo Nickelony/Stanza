@@ -12,9 +12,9 @@ using Nickelony.Stanza.Markup.Core.Options;
 
 namespace Nickelony.Stanza.Analyzers;
 
-/// <summary>The options a diagnostic carries to its fix, which reads no analyzer options.</summary>
+/// <summary>A diagnostic carries the decisions its fix needs from analysis.</summary>
 /// <remarks>
-/// The constructor takes one parameter for each option a fix reads, since the one job is to carry them across.
+/// Each decision takes one parameter. A fix that rebuilds an edit may read the current document's settings.
 /// </remarks>
 internal sealed record FixOptions(
 	int TabColumns = StanzaText.DefaultTabColumns,
@@ -188,37 +188,60 @@ internal sealed record FixOptions(
 		return properties.ToImmutable();
 	}
 
+	/// <summary>Reports of one call or container share the serialized list of names or boundaries.</summary>
+	public readonly record struct SharedProperties(ImmutableDictionary<string, string?> Values)
+	{
+		public SharedProperties(FixOptions options)
+			: this(options.ToProperties()) { }
+
+		public SharedProperties WithBounds(int start, int end)
+		{
+			return new(
+				Values
+					.SetItem(RunStartKey, start.ToString(CultureInfo.InvariantCulture))
+					.SetItem(RunEndKey, end.ToString(CultureInfo.InvariantCulture))
+			);
+		}
+	}
+
 	/// <summary>Whether no earlier diagnostic claimed the same run or call, which this one then claims.</summary>
 	/// <remarks>
 	/// Every gap of a run and name of a call carries the whole fix, so the first claims it and the rest are skipped.
 	/// </remarks>
 	public static bool TryClaimRun(SyntaxNode root, Diagnostic diagnostic, HashSet<(string Id, int? Start, int? End, int Container)> claimedRuns)
 	{
-		FixOptions fixOptions = Parse(diagnostic);
+		ImmutableDictionary<string, string?> properties = diagnostic.Properties;
 
-		// A call carries one set of names for each rule, so its argument list is the key.
-		if (!fixOptions.ArgumentNames.IsDefaultOrEmpty)
+		// Only the first name needs to validate the list. A broken list leaves the call for the next report.
+		if (properties.TryGetValue(ArgumentNamesKey, out string? names))
 		{
 			int argumentList =
 				root.FindToken(diagnostic.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<BaseArgumentListSyntax>()?.SpanStart ?? -1;
 
-			return claimedRuns.Add((diagnostic.Id, null, null, argumentList));
+			(string, int?, int?, int) key = (diagnostic.Id, null, null, argumentList);
+
+			if (claimedRuns.Contains(key))
+				return false;
+
+			if (!ReadArgumentNames(names).IsDefaultOrEmpty)
+				return claimedRuns.Add(key);
 		}
 
-		// A diagnostic with no run bounds is not part of a run.
-		if (fixOptions.RunStart is null || diagnostic.AdditionalLocations.Count == 0)
+		// The run key needs no boundary list.
+		if (diagnostic.AdditionalLocations.Count == 0 || ReadCount(properties, RunStartKey) is not { } start)
 			return true;
 
 		// The bounds are indexes into a container, so the container, found from the previous sibling, joins the key.
 		int container = root.FindNode(diagnostic.AdditionalLocations[0].SourceSpan).Parent?.SpanStart ?? -1;
 
-		return claimedRuns.Add((diagnostic.Id, fixOptions.RunStart, fixOptions.RunEnd, container));
+		return claimedRuns.Add((diagnostic.Id, start, ReadCount(properties, RunEndKey), container));
 	}
 
 	/// <summary>Whether the diagnostic carries a kept count at all, a non-numeric one included.</summary>
 	public static bool CarriesKeptBlankLines(Diagnostic diagnostic) => diagnostic.Properties.ContainsKey(KeptBlankLinesKey);
 
-	public static FixOptions Parse(Diagnostic diagnostic)
+	/// <summary>Reads the options, skipping the boundaries already written by the first run in a Fix All.</summary>
+	public static FixOptions Parse(Diagnostic diagnostic, Diagnostic? firstRun = null)
 	{
 		ImmutableDictionary<string, string?> properties = diagnostic.Properties;
 
@@ -244,9 +267,31 @@ internal sealed record FixOptions(
 			JoinsNeighbors: properties.ContainsKey(JoinsNeighborsKey),
 			WritesGapAbove: properties.ContainsKey(WritesGapAboveKey),
 			SeparatedUnits: ReadCount(properties, SeparatedUnitsKey) ?? 0,
-			Boundaries: properties.TryGetValue(BoundariesKey, out string? boundaries) ? ReadBoundaries(boundaries) : default
+			Boundaries: ReadRunBoundaries(properties, firstRun)
 		);
 	}
+
+	private static ImmutableArray<int> ReadRunBoundaries(ImmutableDictionary<string, string?> properties, Diagnostic? firstRun)
+	{
+		if (!properties.TryGetValue(BoundariesKey, out string? boundaries))
+			return default;
+
+		if (
+			firstRun is not null
+			&& HasRunBounds(firstRun)
+			&& firstRun.Properties.TryGetValue(BoundariesKey, out string? written)
+			&& string.Equals(written, boundaries, StringComparison.Ordinal)
+			&& ReadCount(properties, IndentStepColumnsKey) == ReadCount(firstRun.Properties, IndentStepColumnsKey)
+		)
+		{
+			return default;
+		}
+
+		return ReadBoundaries(boundaries);
+	}
+
+	private static bool HasRunBounds(Diagnostic diagnostic) =>
+		ReadCount(diagnostic.Properties, RunStartKey) is not null && ReadCount(diagnostic.Properties, RunEndKey) is not null;
 
 	/// <summary>Drops the whole list at an entry that is not an index, so a fix writes none of it.</summary>
 	private static ImmutableArray<int> ReadBoundaries(string? boundaries)

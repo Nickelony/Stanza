@@ -1,0 +1,11 @@
+=== before ===
+/*! The crate. */
+
+// Copyright (c) Acme.
+mod total;
+=== after ===
+/*! The crate. */
+
+// Copyright (c) Acme.
+
+mod total;

@@ -110,8 +110,8 @@ internal static class BlankLineExpressions
 		InvocationExpressionSyntax current = invocation;
 
 		while (
-			UnwrapAwaitParenthesesAndSuppression(current.Expression) is MemberAccessExpressionSyntax memberAccess
-			&& UnwrapAwaitParenthesesAndSuppression(memberAccess.Expression) is InvocationExpressionSyntax nestedInvocation
+			FindMemberReceiver(UnwrapAwaitParenthesesAndSuppression(current.Expression)) is { } receiver
+			&& UnwrapConditionalAccess(UnwrapAwaitParenthesesAndSuppression(receiver)) is InvocationExpressionSyntax nestedInvocation
 		)
 		{
 			current = nestedInvocation;
@@ -173,24 +173,37 @@ internal static class BlankLineExpressions
 
 		expression = UnwrapAwaitParenthesesAndSuppression(expression);
 
-		// A receiver that is a single name has no chain to walk, so none is built for it.
-		if (expression is SimpleNameSyntax singleName)
+		// The matching name nearest the call wins.
+		while (FindMemberReceiver(expression) is { } receiver)
 		{
-			string single = singleName.Identifier.ValueText;
-			return roots.Contains(single) ? single : null;
-		}
-
-		// The chain is walked from the called name back to its receiver, so the matching name nearest the call wins.
-		while (expression is MemberAccessExpressionSyntax memberAccess)
-		{
-			string name = memberAccess.Name.Identifier.ValueText;
-
-			if (roots.Contains(name))
+			if (FindName(expression) is { } name && roots.Contains(name))
 				return name;
 
-			expression = UnwrapAwaitParenthesesAndSuppression(memberAccess.Expression);
+			expression = UnwrapAwaitParenthesesAndSuppression(receiver);
 		}
 
 		return expression is SimpleNameSyntax leaf && roots.Contains(leaf.Identifier.ValueText) ? leaf.Identifier.ValueText : null;
+	}
+
+	/// <summary>
+	/// The binding in <c>Assert?.True(value)</c> holds only <c>.True</c>, so its receiver comes from the
+	/// conditional access.
+	/// </summary>
+	public static ExpressionSyntax? FindMemberReceiver(ExpressionSyntax expression)
+	{
+		if (expression is MemberAccessExpressionSyntax member)
+			return member.Expression;
+
+		if (expression is not MemberBindingExpressionSyntax)
+			return null;
+
+		// In a?.b?.c, the binding .b is the receiver of the inner access and belongs to the outer one.
+		for (SyntaxNode node = expression; node.Parent is { } parent; node = parent)
+		{
+			if (parent is ConditionalAccessExpressionSyntax conditional && conditional.WhenNotNull == node)
+				return conditional.Expression;
+		}
+
+		return null;
 	}
 }

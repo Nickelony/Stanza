@@ -1,0 +1,15 @@
+=== before ===
+fn main() {
+    let a = 1;
+    let b = 2;
+    // Report what we read.
+    report(a, b);
+}
+=== after ===
+fn main() {
+    let a = 1;
+    let b = 2;
+
+    // Report what we read.
+    report(a, b);
+}

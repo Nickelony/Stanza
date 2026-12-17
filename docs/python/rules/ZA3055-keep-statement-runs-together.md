@@ -36,7 +36,7 @@ The examples run with [`ZA3004`](ZA3004-separate-invocation-runs.md) enabled, wh
   A lone statement beside a section is absorbed, and so are two lone statements.
 - A lone statement between two sections is a section of one, so both its blank lines stay.
 - Two statements on one line stand tight against each other, so two such lines with a blank line between are two sections.
-- The rule never removes a blank line that another rule would write back, such as the one [`ZA3011`](ZA3011-separate-guard-clauses.md) asks for below the guards.
+- The rule never removes a blank line that another rule would write back, such as the one [`ZA3012`](ZA3012-separate-guard-clauses.md) asks for below the guards.
 - Removing the blank lines inside a run moves none of the blank lines the other rules ask for at its ends,
   so one fix settles the run. The fix writes no blank line of its own.
 - A container of exactly two statements belongs to [`ZA3054`](ZA3054-keep-two-units-together.md).
@@ -51,3 +51,11 @@ The examples run with [`ZA3004`](ZA3004-separate-invocation-runs.md) enabled, wh
 ## JS counterpart
 
 [`keep-statement-runs-together`](../../js/rules/keep-statement-runs-together.md).
+
+## Rust counterpart
+
+[`keep-statement-runs-together`](../../rust/rules/keep-statement-runs-together.md).
+
+## Lua counterpart
+
+[`keep-statement-runs-together`](../../lua/rules/keep-statement-runs-together.md).

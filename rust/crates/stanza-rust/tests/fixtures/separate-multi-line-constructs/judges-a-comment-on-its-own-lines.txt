@@ -1,0 +1,19 @@
+=== before ===
+fn b() {
+    two(
+        x,
+    );
+    /* c
+     */
+    let y = 2;
+}
+=== after ===
+fn b() {
+    two(
+        x,
+    );
+
+    /* c
+     */
+    let y = 2;
+}

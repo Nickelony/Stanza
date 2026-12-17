@@ -20,6 +20,7 @@ internal sealed class SeparateSameTypeDeclarationRunsAnalyzer() : StanzaRuleAnal
 		ImmutableArray<int> boundaries = BlankLineGrouping.ReadBorderBoundaries(
 			borders: BlankLineGrouping.ReadSameTypeDeclarationBorders(
 				siblings: container.Siblings,
+				options: container.Options,
 
 				gapOwners: gapOwners with
 				{

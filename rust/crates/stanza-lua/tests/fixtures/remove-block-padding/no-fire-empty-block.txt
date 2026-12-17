@@ -1,0 +1,7 @@
+=== before ===
+function run() end
+do
+end
+while waiting do
+
+end

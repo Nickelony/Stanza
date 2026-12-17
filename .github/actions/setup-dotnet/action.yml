@@ -3,7 +3,7 @@ description: Installs the .NET SDKs the repository builds with, caches the NuGet
 
 inputs:
   test-runtime:
-    description: Whether to install the .NET 8 SDK, whose runtime the tests run on, beside the SDK that dotnet/global.json names.
+    description: Whether to install the .NET 8 SDK, whose runtime the ordinary tests run on, beside the SDK that dotnet/global.json names.
     default: 'true'
   cache:
     description: Whether to cache the NuGet packages between runs; a release restores them fresh.

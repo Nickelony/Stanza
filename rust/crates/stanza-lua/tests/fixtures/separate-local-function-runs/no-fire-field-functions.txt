@@ -1,0 +1,5 @@
+=== before ===
+local M = {}
+function M.a() end
+function M:b() end
+return M

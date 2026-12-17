@@ -15,8 +15,10 @@ Draw(width, height, smooth: true, path);
 - The rule reads the arguments in order and stops at the first one that is not at its parameter's own position,
   or that fills a `params` array.
 - A call that writes no name is left alone.
-- The exceptions for a conditional directive among the arguments, a member declared inside an `#if` block and names that bind another overload
-  are those of [`ZA0501`](ZA0501-Name-the-arguments-of-a-call.md), and a name that is redundant in one view could be needed in another.
+- An enclosing call can [capture the edited text](ZA0501-Name-the-arguments-of-a-call.md) with `CallerArgumentExpression`.
+- The rule follows [`ZA0501`](ZA0501-Name-the-arguments-of-a-call.md) for conditional directives in receivers or arguments,
+  conditional declarations and overload checks, including Fix All.
+  A name can disambiguate an overload in another view or after a sibling lambda loses a name.
 - The rule checks the names of a call together, and the fix for any one of them removes all of them,
   because one name removed alone can let another overload win.
 - A name that `#pragma warning disable` silences stays, and the rule judges the other names of the call without it.

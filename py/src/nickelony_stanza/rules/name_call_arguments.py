@@ -11,12 +11,10 @@ from nickelony_stanza.rules.base import Rule
 
 def _check(call: ast.Call, resolve: Resolve, options: Options) -> ArgumentNames | None:
     limit = options.named_argument_min_arguments
-
     if limit == 0 or not call.args or count_arguments(call) < limit:
         return None
 
     binding = resolve()
-
     if binding is None:
         return None
 
@@ -30,6 +28,7 @@ def _check(call: ast.Call, resolve: Resolve, options: Options) -> ArgumentNames 
             for index, (argument, name) in enumerate(zip(call.args, names, strict=True))
             if name is not None and not (allow and isinstance(argument, ast.Name) and argument.id == name)
         ),
+
         None,
     )
 
@@ -39,7 +38,7 @@ def _check(call: ast.Call, resolve: Resolve, options: Options) -> ArgumentNames 
 RULE = Rule(
     code="ZA3501",
     name="name-call-arguments",
-    level="strong",
+    level="stanza",
     message="Name the arguments of this call.",
     description="Name the arguments of a call that passes at least named-argument-min-arguments arguments.",
     claim=None,

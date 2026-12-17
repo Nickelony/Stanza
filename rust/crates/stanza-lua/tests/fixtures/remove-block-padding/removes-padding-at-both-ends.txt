@@ -1,0 +1,59 @@
+=== before ===
+do
+
+  work()
+
+end
+while running do
+
+  tick()
+
+end
+for index = 1, 3 do
+
+  print(index)
+
+end
+for name, value in pairs(t) do
+
+  print(name, value)
+
+end
+function run(arg)
+
+  return arg
+
+end
+local handler = function(event)
+
+  handle(event)
+
+end
+repeat
+
+  step()
+
+until done()
+=== after ===
+do
+  work()
+end
+while running do
+  tick()
+end
+for index = 1, 3 do
+  print(index)
+end
+for name, value in pairs(t) do
+  print(name, value)
+end
+function run(arg)
+  return arg
+end
+local handler = function(event)
+  handle(event)
+end
+repeat
+  step()
+
+until done()

@@ -1,0 +1,26 @@
+=== before ===
+fn total(items: &[u32]) -> Option<u32> {
+    let first = items.first()?;
+    let last = items.last()?;
+    let mut sum = 0;
+    let mut count = 0;
+    let Some(middle) = items.get(1) else { return None };
+    let _ = log(first);
+    sum += first + last + middle;
+    count += 1;
+    Some(sum / count)
+}
+=== after ===
+fn total(items: &[u32]) -> Option<u32> {
+    let first = items.first()?;
+    let last = items.last()?;
+
+    let mut sum = 0;
+    let mut count = 0;
+
+    let Some(middle) = items.get(1) else { return None };
+    let _ = log(first);
+    sum += first + last + middle;
+    count += 1;
+    Some(sum / count)
+}

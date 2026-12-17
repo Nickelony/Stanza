@@ -15,6 +15,8 @@ export const markup: Language = {
 	description:
 		'Pick the markup rules and keys of stanza-markup and the C# analyzers, see the XML before and after, and copy the matching .editorconfig.',
 
+	// The survey counts the layout of C# code, so the Markup page, which shares the C# descriptor, offers none.
+	survey: undefined,
 	formatterPicker: false,
 	severities: [],
 	defaultSeverity: 'suggestion',

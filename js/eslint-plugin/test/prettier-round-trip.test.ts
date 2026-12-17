@@ -13,6 +13,7 @@ import {
 	lintWithPreset,
 	readCorpus,
 	readPresetRules,
+	readPrettierRules,
 	readShape,
 } from './helpers.ts';
 
@@ -29,17 +30,26 @@ function dropEveryOtherBlankLine(text: string): string {
 for (const { name, level, withOptIn, settings } of corpusRuns) {
 	describe(`the Prettier round trip at the ${name}`, () => {
 		for (const file of readCorpus()) {
+			it(`writes back what Prettier removes from the fixed ${file.name} while Stanza has the last word`, async () => {
+				const rules = readPresetRules(level, withOptIn);
+				const fixed = fix(await formatWithPrettier(file.text, file.path), rules, settings, file.name);
+
+				assert.equal(fix(await formatWithPrettier(fixed, file.path), rules, settings, file.name), fixed);
+			});
+		}
+
+		for (const file of readCorpus()) {
 			it(`leaves the fixed ${file.name} as Prettier writes it, and the same code`, async () => {
 				const formatted = await formatWithPrettier(file.text, file.path);
 
 				for (const input of [formatted, await formatWithPrettier(dropEveryOtherBlankLine(formatted), file.path)]) {
-					const fixed = fix(input, readPresetRules(level, withOptIn), settings, file.name);
+					const fixed = fix(input, readPrettierRules(level, withOptIn), settings, file.name);
 					const reformatted = await formatWithPrettier(fixed, file.path);
 
 					assert.equal(reformatted, fixed, 'Prettier rewrites the fixed text');
 
 					assert.deepEqual(
-						new Linter().verify(reformatted, createConfig(readPresetRules(level, withOptIn), settings), { filename: file.name }),
+						new Linter().verify(reformatted, createConfig(readPrettierRules(level, withOptIn), settings), { filename: file.name }),
 						[],
 						'the rules report on the text Prettier writes',
 					);
@@ -62,7 +72,7 @@ describe('the lists', () => {
 	for (const [name, code] of Object.entries(samples)) {
 		it(`keep the blank line that separates the multi-line ${name}, so the separating rule and Prettier agree`, async () => {
 			assert.equal(await formatWithPrettier(code, 'file.ts'), code);
-			assert.deepEqual(lintWithPreset(code, 'strong', 'file.ts'), []);
+			assert.deepEqual(lintWithPreset(code, 'stanza', 'file.ts'), []);
 		});
 	}
 
@@ -70,23 +80,83 @@ describe('the lists', () => {
 		const code = lines('enum E {', '	A = 1,', '', '	B = 2,', '}');
 
 		assert.equal(await formatWithPrettier(code, 'file.ts'), code);
-		assert.equal(fix(code, { 'keep-single-line-elements-together': 'error' }, {}, 'file.ts'), lines('enum E {', '	A = 1,', '	B = 2,', '}'));
+		assert.equal(fix(code, { 'keep-single-line-enum-members-together': 'error' }, {}, 'file.ts'), lines('enum E {', '	A = 1,', '	B = 2,', '}'));
 	});
 
 	it('join what the tight rule leaves once the list fits on one line, and Prettier writes no blank line back', async () => {
 		const code = lines('run(', '\ta,', '', '\tb,', ');');
-		const fixed = fix(code, { 'keep-single-line-elements-together': 'error' }, {}, 'file.ts');
+		const fixed = fix(code, { 'keep-single-line-arguments-together': 'error' }, {}, 'file.ts');
 		const formatted = await formatWithPrettier(fixed, 'file.ts');
 
 		assert.equal(fixed, lines('run(', '\ta,', '\tb,', ');'));
 		assert.equal(formatted, lines('run(a, b);'));
-		assert.deepEqual(lintWithPreset(formatted, 'strong', 'file.ts'), []);
+		assert.deepEqual(lintWithPreset(formatted, 'stanza', 'file.ts'), []);
 	});
 
-	it('lose the blank line between declarators in Prettier', async () => {
+	it('lose the blank line between declarators in Prettier, which the Stanza preset writes back and the prettier config leaves out', async () => {
 		const code = lines('const a = 1,', '', '\tb = {', '\t\tc: 2,', '\t},', '', '\td = 3;');
-		assert.equal(await formatWithPrettier(code, 'file.ts'), lines('const a = 1,', '\tb = {', '\t\tc: 2,', '\t},', '\td = 3;'));
+		const tight = lines('const a = 1,', '\tb = {', '\t\tc: 2,', '\t},', '\td = 3;');
+
+		assert.equal(await formatWithPrettier(code, 'file.ts'), tight);
+		assert.equal(fixWithPreset(tight, 'stanza', 'file.ts'), code);
+		assert.equal(fix(code, readPrettierRules('stanza'), {}, 'file.ts'), tight);
+		assert.deepEqual(new Linter().verify(tight, createConfig(readPrettierRules('stanza')), { filename: 'file.ts' }), []);
 	});
+});
+
+describe('the JSDoc blocks', () => {
+	const samples: Record<string, string> = {
+		'a function': lines('/** Runs it. */', '', 'export function run() {}'),
+
+		'a multi-line block above a class and its members': lines(
+			'/**',
+			' * Holds it.',
+			' */',
+			'',
+			'class A {',
+			'	/** Names a. */',
+			'',
+			'	a = 1;',
+			'',
+			'	/** Runs. */',
+			'',
+			'	m() {}',
+			'}',
+		),
+
+		'the members of an interface, an enum and an object': lines(
+			'interface I {',
+			'	/** Names a. */',
+			'',
+			'	a: string;',
+			'}',
+			'',
+			'enum E {',
+			'	/** Names A. */',
+			'',
+			'	A,',
+			'}',
+			'',
+			'const o = {',
+			'	/** Names a. */',
+			'',
+			'	a: 1,',
+			'};',
+		),
+	};
+
+	for (const [name, code] of Object.entries(samples)) {
+		it(`keep the result for ${name}, so Prettier writes no blank line back`, async () => {
+			assert.equal(await formatWithPrettier(code, 'file.ts'), code, 'Prettier changes the source');
+
+			const fixed = fix(code, { 'keep-jsdoc-block-with-declaration': 'error' }, {}, 'file.ts');
+
+			assert.notEqual(fixed, code);
+			assert.equal(await formatWithPrettier(fixed, 'file.ts'), fixed, 'Prettier rewrites the fixed text');
+			assert.equal(readShape(fixed), readShape(code), 'the fix changed code and not only blank lines');
+			assert.deepEqual(lintWithPreset(fixed, 'stanza', 'file.ts'), []);
+		});
+	}
 });
 
 describe('the JSX children', () => {
@@ -103,15 +173,15 @@ describe('the JSX children', () => {
 		');',
 	);
 
-	it('keep the blank lines the rule writes at the strong level, and the same code', async () => {
+	it('keep the blank lines the rule writes at the Stanza level, and the same code', async () => {
 		const formatted = await formatWithPrettier(source, 'file.tsx');
-		const fixed = fixWithPreset(formatted, 'strong', 'file.tsx');
+		const fixed = fixWithPreset(formatted, 'stanza', 'file.tsx');
 
 		assert.notEqual(fixed, formatted);
 		assert.equal(await formatWithPrettier(fixed, 'file.tsx'), fixed);
-		assert.deepEqual(lintWithPreset(fixed, 'strong', 'file.tsx'), []);
+		assert.deepEqual(lintWithPreset(fixed, 'stanza', 'file.tsx'), []);
 		assert.equal(readShape(fixed), readShape(formatted));
-		assert.equal(fixWithPreset(fixed, 'strong', 'file.tsx'), fixed);
+		assert.equal(fixWithPreset(fixed, 'stanza', 'file.tsx'), fixed);
 	});
 
 	it('stay joined in an element with text, where Prettier removes every blank line', async () => {
@@ -128,7 +198,7 @@ describe('the JSX children', () => {
 		);
 
 		assert.equal(await formatWithPrettier(mixed, 'file.tsx'), mixed);
-		assert.equal(fixWithPreset(mixed, 'strong', 'file.tsx'), mixed);
+		assert.equal(fixWithPreset(mixed, 'stanza', 'file.tsx'), mixed);
 
 		const spaced = lines(
 			'export const view = (',
@@ -173,10 +243,10 @@ describe('the import groups', () => {
 		const formatted = await formatWithPrettier(tight, 'file.ts');
 
 		assert.equal(formatted, apart);
-		assert.deepEqual(lintWithPreset(formatted, 'strong', 'file.ts'), []);
+		assert.deepEqual(lintWithPreset(formatted, 'stanza', 'file.ts'), []);
 
 		assert.equal(
-			fixWithPreset(tight, 'strong', 'file.ts'),
+			fixWithPreset(tight, 'stanza', 'file.ts'),
 
 			lines(
 				"import './polyfills.ts';",
@@ -188,7 +258,7 @@ describe('the import groups', () => {
 			),
 		);
 
-		assert.equal(await formatWithPrettier(fixWithPreset(tight, 'strong', 'file.ts'), 'file.ts'), apart);
+		assert.equal(await formatWithPrettier(fixWithPreset(tight, 'stanza', 'file.ts'), 'file.ts'), apart);
 	});
 
 	it('settle with the type group of the sort plugin when the option separates the type imports', async () => {
@@ -209,7 +279,7 @@ describe('the import groups', () => {
 
 		assert.equal(fixed, lines("import type { Order } from './order.ts';", '', "import { parse } from './parse.ts';", '', 'run(parse);'));
 		assert.equal(await formatWithPrettier(fixed, 'file.ts'), mixed);
-		assert.deepEqual(lintWithPreset(mixed, 'strong', 'file.ts'), []);
+		assert.deepEqual(lintWithPreset(mixed, 'stanza', 'file.ts'), []);
 	});
 });
 
@@ -238,17 +308,17 @@ describe('the JSX child rules', () => {
 		const formatted = await formatWithPrettier(source, file);
 
 		for (const withOptIn of [false, true]) {
-			const fixed = fixWithPreset(formatted, 'strong', file, withOptIn);
+			const fixed = fixWithPreset(formatted, 'stanza', file, withOptIn);
 
 			assert.notEqual(fixed, formatted);
 			assert.equal(await formatWithPrettier(fixed, file), fixed);
-			assert.deepEqual(lintWithPreset(fixed, 'strong', file, withOptIn), []);
+			assert.deepEqual(lintWithPreset(fixed, 'stanza', file, withOptIn), []);
 			assert.equal(readShape(fixed), readShape(formatted));
-			assert.equal(fixWithPreset(fixed, 'strong', file, withOptIn), fixed);
+			assert.equal(fixWithPreset(fixed, 'stanza', file, withOptIn), fixed);
 		}
 
 		assert.equal(
-			fixWithPreset(formatted, 'strong', file),
+			fixWithPreset(formatted, 'stanza', file),
 
 			lines(
 				'export const view = (',
@@ -276,7 +346,7 @@ describe('the JSX child rules', () => {
 		const formatted = await formatWithPrettier(spaced, file);
 
 		assert.equal(formatted, lines('export const view = (', '\t<div>', "\t\t<A />{' '}", '\t\t<B>', '\t\t\t<C />', '\t\t</B>', '\t</div>', ');'));
-		assert.equal(fixWithPreset(spaced, 'strong', file, true), spaced);
-		assert.equal(fixWithPreset(formatted, 'strong', file, true), formatted);
+		assert.equal(fixWithPreset(spaced, 'stanza', file, true), spaced);
+		assert.equal(fixWithPreset(formatted, 'stanza', file, true), formatted);
 	});
 });

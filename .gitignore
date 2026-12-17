@@ -23,6 +23,10 @@ TestResults/
 !.vscode/settings.json
 !.vscode/extensions.json
 
+# Cargo build output of the Rust workspace.
+rust/target/
+*.snap.new
+
 # Temp files the markup tool writes beside the file it rewrites; `*.tmp` does not match them.
 *.stanza-tmp
 

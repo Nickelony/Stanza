@@ -1,0 +1,16 @@
+=== before ===
+fn total() -> u32 {
+    let sum = 0;
+    // #region Open only
+    let count = 1;
+    sum
+}
+
+fn other() {
+    let list = vec![
+        1,
+        // #region In a macro
+        2,
+        // #endregion
+    ];
+}

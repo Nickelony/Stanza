@@ -31,7 +31,7 @@ internal static class DocCleanup
 
 		List<MarkupChange> changes = [];
 
-		// A pass rewrites a node into one without a source, so a recorded change matches the body as written only when one clean-up runs.
+		// A recorded change must refer to the source as written, so only one clean-up runs.
 		_ = Apply(body, cleanup, changes);
 
 		return changes;
@@ -39,10 +39,15 @@ internal static class DocCleanup
 
 	private static List<DocNode> Apply(IReadOnlyList<DocNode> body, in DocCleanupOptions cleanup, List<MarkupChange>? changes)
 	{
-		if (cleanup.IsNone)
-			return body as List<DocNode> ?? [.. body];
-
 		List<DocNode> ordered = body as List<DocNode> ?? [.. body];
+
+		if (cleanup.IsNone)
+			return ordered;
+
+		// The layout leaves a comment alone when its own text, outside every element, is Markdown such as a list,
+		// and then only the shape of its tags may change.
+		if (DocMarkdown.HoldsLineStructure(ordered))
+			return ApplyToTags(ordered, cleanup, changes);
 
 		if (cleanup.Padding)
 			ordered = RemovePadding(ordered, changes);
@@ -53,6 +58,18 @@ internal static class DocCleanup
 		CleanupPass pass = new(Cleanup: cleanup, Changes: changes, KeywordsAreProse: true, Prefix: string.Empty);
 
 		return Transform(body: ordered, pass, depth: 0);
+	}
+
+	private static List<DocNode> ApplyToTags(List<DocNode> body, in DocCleanupOptions cleanup, List<MarkupChange>? changes)
+	{
+		DocCleanupOptions tags = DocCleanupOptions.None with
+		{
+			EmptyElement = cleanup.EmptyElement,
+			SlashShape = cleanup.SlashShape,
+			SpacedSlash = cleanup.SpacedSlash,
+		};
+
+		return Transform(body, new CleanupPass(Cleanup: tags, Changes: changes, KeywordsAreProse: true, Prefix: string.Empty), depth: 0);
 	}
 
 	/// <summary>
@@ -96,6 +113,10 @@ internal static class DocCleanup
 	private static DocElement? TrimElementPadding(DocElement element, List<MarkupChange>? changes, int depth)
 	{
 		if (element.IsEmpty || element.IsSpacePreserved || depth + 1 >= DocWalk.MaxElementDepth)
+			return null;
+
+		// The layout keeps a top-level element with Markdown such as a list as written, and its blank lines with it.
+		if (depth == 0 && HoldsKeptElement(element, depth: 0))
 			return null;
 
 		List<DocNode> body = [.. element.Body];
@@ -148,15 +169,8 @@ internal static class DocCleanup
 			if (node is not DocElement element)
 				continue;
 
-			// An element the layout keeps as written holds a sample or a pointer, which the padding rule leaves alone too.
-			if (
-				DocElementNames.OpaqueElements.Contains(element.Name)
-				|| DocElementNames.TakesContentFromElsewhere(element.Name)
-				|| element.VerbatimLines is not null
-			)
-			{
+			if (DocElementNames.HoldsNoProse(element.Name) || element.HoldsOpaqueContent)
 				return true;
-			}
 
 			if (depth + 1 < DocWalk.MaxElementDepth && HoldsOpaqueElement(element.Body, depth + 1))
 				return true;
@@ -201,14 +215,14 @@ internal static class DocCleanup
 	private static bool IsLayoutWhitespace(DocNode node) => node is DocText text && MarkupWhitespace.IsBlank(text.Text);
 
 	private static DocElement OrderList(DocElement list, in DocCleanupOptions cleanup, int depth) =>
-		cleanup.ListOrder ? OrderItems(list, depth) : list;
+		cleanup.ListOrder ? OrderListElements(list, depth) : list;
 
-	private static DocElement OrderItems(DocElement element, int depth)
+	private static DocElement OrderListElements(DocElement element, int depth)
 	{
 		if (depth >= DocWalk.MaxElementDepth)
 			return element;
 
-		List<DocNode>? body = ReorderRuns(element.Body, DocElementOrder.ItemOrder);
+		List<DocNode>? body = ReorderRuns(element.Body, DocElementOrder.ListElementOrder);
 
 		for (int index = 0; index < element.Body.Count; index++)
 		{
@@ -217,7 +231,7 @@ internal static class DocCleanup
 			if (node is not DocElement { IsEmpty: false } row || !DocElementOrder.IsRow(row.Name))
 				continue;
 
-			DocElement ordered = OrderItems(row, depth + 1);
+			DocElement ordered = OrderListElements(row, depth + 1);
 
 			if (ReferenceEquals(ordered, row))
 				continue;
@@ -237,7 +251,7 @@ internal static class DocCleanup
 			closeTag: element.CloseTag,
 			isEmpty: element.IsEmpty,
 			body,
-			phrase: BuildPhrase(element.OpenTag, body, element.CloseTag),
+			phrase: DocElement.BuildPhrase(element.OpenTag, body, element.CloseTag),
 			isSpacePreserved: element.IsSpacePreserved
 		);
 	}
@@ -251,7 +265,17 @@ internal static class DocCleanup
 			switch (body[index])
 			{
 				case DocText text:
-					AddText(body: transformed, text, pass, startsElement: index == 0);
+					DocNode? next = index + 1 < body.Count ? body[index + 1] : null;
+
+					bool startsParagraph =
+						index == 0
+						|| (
+							body[index - 1] is DocElement previous
+							&& (DocElementNames.IsParagraphMarker(previous.Name) || DocElementNames.ListElements.Contains(previous.Name))
+							&& !DocWalk.IsContentless(previous)
+						);
+
+					AddText(body: transformed, text, pass, startsElement: startsParagraph, next);
 					break;
 
 				case DocElement element:
@@ -269,16 +293,18 @@ internal static class DocCleanup
 
 	private static DocElement TransformChild(DocElement element, in CleanupPass pass, int depth)
 	{
-		// Only the item order reaches inside a list, and it rewrites the items themselves.
+		// Only the element order reaches inside a list, and it rewrites the items themselves.
 		if (DocElementNames.ListElements.Contains(element.Name))
 			return OrderList(element, pass.Cleanup, depth);
 
-		// The layout keeps a top-level element that holds a sample or a pointer as written, and its keywords stay so too.
+		bool rewritesProse = pass.Cleanup.Keywords is not null || pass.Cleanup.Capital is not null || pass.Cleanup.Period;
+
+		// The layout keeps a top-level element that holds a sample, a pointer or Markdown as written, and all its prose stays so too.
 		CleanupPass inner =
-			depth == 0 && pass.Cleanup.Keywords is not null && HoldsKeptElement(element, depth: 0)
+			depth == 0 && rewritesProse && HoldsKeptElement(element, depth: 0)
 				? pass with
 				{
-					Cleanup = pass.Cleanup with { Keywords = null },
+					Cleanup = pass.Cleanup with { Keywords = null, Capital = null, Period = false },
 				}
 				: pass;
 
@@ -287,7 +313,7 @@ internal static class DocCleanup
 
 	private static bool HoldsKeptElement(DocElement element, int depth)
 	{
-		if (DocElementNames.IsKeptAsWritten(element.Name))
+		if (DocElementNames.IsKeptAsWritten(element.Name) || DocMarkdown.HoldsLineStructure(element.Body))
 			return true;
 
 		if (depth >= DocWalk.MaxElementDepth)
@@ -327,7 +353,7 @@ internal static class DocCleanup
 		return BuildSelfClosingElement("see", markup);
 	}
 
-	private static void AddText(List<DocNode> body, DocText text, in CleanupPass pass, bool startsElement)
+	private static void AddText(List<DocNode> body, DocText text, in CleanupPass pass, bool startsElement, DocNode? next)
 	{
 		if (pass.Cleanup.Keywords is not { } keywords || !pass.KeywordsAreProse)
 		{
@@ -335,7 +361,8 @@ internal static class DocCleanup
 			return;
 		}
 
-		List<DocKeyword> found = DocTextRules.FindKeywords(text.Text, keywords, startsElement);
+		bool followedByKeyword = next is DocElement element && IsKeywordElement(element);
+		List<DocKeyword> found = DocTextRules.FindKeywords(text: text.Text, words: keywords, startsElement, followedByKeyword);
 
 		if (found.Count == 0)
 		{
@@ -389,24 +416,18 @@ internal static class DocCleanup
 		bool carriesProse = !inline && !opaque;
 		bool keywordsInside = carriesProse && (pass.KeywordsAreProse || DocElementNames.IsParagraphMarker(element.Name));
 
-		// The period is added before the keyword pass,
-		// so a sentence ending in `null` still closes after the element that replaces it.
 		List<DocNode> body = [.. element.Body];
 
 		if (!untouched)
 		{
-			// The reprint reads a top-level element that holds a sample or a pointer as lines,
-			// so it takes no capital or period either way.
-			bool judged =
-				carriesProse && (pass.Cleanup.Period || pass.Cleanup.Capital is not null) && !(depth == 0 && HoldsKeptElement(element, depth: 0));
+			// Marking a keyword can change the first word or leave a keyword element at the end.
+			body = Transform(body, pass with { KeywordsAreProse = keywordsInside, Prefix = GetPrefix(element.OpenTag) }, depth: depth + 1);
 
-			if (judged && pass.Cleanup.Period)
+			if (carriesProse && pass.Cleanup.Period)
 				AddPeriod(body, pass.Changes);
 
-			if (judged && pass.Cleanup.Capital is { } keywords)
+			if (carriesProse && pass.Cleanup.Capital is { } keywords)
 				AddCapital(body, keywords, pass.Changes);
-
-			body = Transform(body, pass with { KeywordsAreProse = keywordsInside, Prefix = GetPrefix(element.OpenTag) }, depth: depth + 1);
 		}
 
 		// The whitespace of an element that keeps it is content, so only an element with no text at all shortens.
@@ -428,9 +449,12 @@ internal static class DocCleanup
 			closeTag: element.CloseTag,
 			isEmpty: false,
 			body,
-			phrase: BuildPhrase(element.OpenTag, body, element.CloseTag),
+			phrase: DocElement.BuildPhrase(element.OpenTag, body, element.CloseTag),
 			isSpacePreserved: element.IsSpacePreserved
-		);
+		)
+		{
+			Source = element.Source,
+		};
 	}
 
 	/// <summary>Shapes the slash of an empty element, the one clean-up that reaches it.</summary>
@@ -511,7 +535,7 @@ internal static class DocCleanup
 					return;
 
 				// A keyword element stands for the last word, so the period follows it, and so does one the short-tag clean-up would close.
-				case DocElement element when DocTextRules.FindPeriodEnd(ReadClosedPhrase(element)) is not null:
+				case DocElement element when IsKeywordElement(element):
 					Record(changes, start: element.Source?.End, end: element.Source?.End, newText: ".");
 
 					body.Insert(index + 1, new DocText("."));
@@ -548,33 +572,22 @@ internal static class DocCleanup
 		}
 	}
 
-	/// <summary>The phrase of an element as the short-tag clean-up would leave it.</summary>
-	private static string ReadClosedPhrase(DocElement element) =>
-		!element.IsEmpty && HoldsNothing(element.Body) ? DocTextRules.BuildSelfClosingTag(element.OpenTag, spaced: false) : element.Phrase;
+	/// <summary>Whether the element represents a keyword, including one the short-tag clean-up would close.</summary>
+	private static bool IsKeywordElement(DocElement element)
+	{
+		if (element.Name != "see")
+			return false;
+
+		string tag =
+			!element.IsEmpty && HoldsNothing(element.Body) ? DocTextRules.BuildSelfClosingTag(element.OpenTag, spaced: false) : element.Phrase;
+
+		return DocTextRules.EndsOnKeywordElement(tag, tag.Length);
+	}
 
 	private static void Record(List<MarkupChange>? changes, int? start, int? end, string newText)
 	{
 		if (changes is not null && start is { } from && end is { } to && to >= from)
 			changes.Add(new MarkupChange(new MarkupSpan(from, to - from), newText));
-	}
-
-	private static string BuildPhrase(string openTag, IReadOnlyList<DocNode> body, string? closeTag)
-	{
-		MarkupCollapser collapser = new();
-
-		collapser.Append(openTag);
-
-		foreach (DocNode node in body)
-		{
-			if (node is DocText text)
-				collapser.Append(text.Text);
-			else if (node is DocElement element)
-				collapser.Append(element.Phrase);
-		}
-
-		collapser.Append(closeTag ?? string.Empty);
-
-		return collapser.ToString();
 	}
 
 	private static IReadOnlyList<DocNode> NoChildren => [];

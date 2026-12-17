@@ -14,6 +14,133 @@ namespace Nickelony.Stanza.Format.Tests;
 public sealed class FormatRunnerTests
 {
 	[TestMethod]
+	public void AFilteredScanKeepsDiagnosticsAndFileNamesThatMentionNotes()
+	{
+		using StringWriter output = new();
+
+		FormatRunner.WriteScanReport(
+			output,
+
+			"note: Readme.md: skipped.\r\nnote: draft (1): is disabled.\n"
+				+ "warning: note: here\nnote: file.xml(1,1): error ZA2901: bad.\nerror: bad"
+		);
+
+		Assert.AreEqual(
+			"warning: note: here\nnote: file.xml(1,1): error ZA2901: bad.\nerror: bad\n",
+			output.ToString().ReplaceLineEndings("\n")
+		);
+	}
+
+	[TestMethod]
+	public void AnEditToTheLastByteOfALargeFileRepeatsTheStepWithoutChangingTheFileLength()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+		string prefix = "// " + new string('x', 96 * 1024);
+
+		_ = directory.Write("watched.cs", prefix + "a");
+		_ = directory.Write("next.cs", prefix + "b");
+
+		_ = directory.Write(
+			"edit.proj",
+
+			"""
+			<Project>
+				<Target Name="Edit">
+					<Copy SourceFiles="next.cs" DestinationFiles="watched.cs" />
+				</Target>
+			</Project>
+			"""
+		);
+
+		FormatStep step = BuildStep(
+			title: "Edit",
+			kind: FormatStepKind.Commands,
+			command: ["msbuild", "edit.proj", "-t:Edit", "-nologo"],
+			watched: ["watched.cs"]
+		);
+
+		using StringWriter output = new();
+		using StringWriter error = new();
+
+		Assert.IsEmpty(Run(root: directory.Root, output, error, steps: [step], check: false));
+		Assert.Contains("Pass 1 changed a file", output.ToString());
+		Assert.DoesNotContain("Pass 2", output.ToString());
+	}
+
+	[TestMethod]
+	public void MovingAZeroByteBetweenWatchedFilesRepeatsTheStep()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write("left.cs", "// left\0");
+		_ = directory.Write("right.cs", "// right");
+		_ = directory.Write("next-left.cs", "// left");
+		_ = directory.Write("next-right.cs", "\0// right");
+
+		_ = directory.Write(
+			"move.proj",
+
+			"""
+			<Project>
+				<Target Name="Move">
+					<Copy SourceFiles="next-left.cs;next-right.cs" DestinationFiles="left.cs;right.cs" />
+				</Target>
+			</Project>
+			"""
+		);
+
+		FormatStep step = BuildStep(
+			title: "Move",
+			kind: FormatStepKind.Commands,
+			command: ["msbuild", "move.proj", "-t:Move", "-nologo"],
+			watched: ["left.cs", "right.cs"]
+		);
+
+		using StringWriter output = new();
+		using StringWriter error = new();
+
+		Assert.IsEmpty(Run(root: directory.Root, output, error, steps: [step], check: false));
+		Assert.Contains("Pass 1 changed a file", output.ToString());
+		Assert.DoesNotContain("Pass 2", output.ToString());
+	}
+
+	[TestMethod]
+	public void CreatingAnEmptyWatchedFileRepeatsTheStepButChangingItsNeighborDoesNot()
+	{
+		using TempDirectory directory = new(editorConfig: false);
+
+		_ = directory.Write(
+			"create.proj",
+
+			"""
+			<Project>
+				<Target Name="Create">
+					<Touch Files="empty.cs" AlwaysCreate="true" />
+					<WriteLinesToFile File="neighbor.cs" Lines="more" Overwrite="false" />
+				</Target>
+			</Project>
+			"""
+		);
+
+		FormatStep step = BuildStep(
+			title: "Create",
+			kind: FormatStepKind.Commands,
+			command: ["msbuild", "create.proj", "-t:Create", "-nologo"],
+			watched: ["empty.cs"]
+		);
+
+		using StringWriter output = new();
+		using StringWriter error = new();
+
+		Assert.IsEmpty(Run(root: directory.Root, output, error, steps: [step], check: false));
+
+		Assert.HasCount(
+			2,
+			directory.Read("neighbor.cs").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+		);
+	}
+
+	[TestMethod]
 	public void AStepThatKeepsChangingAFileRunsThreeTimesAndSaysTheLastOneStillChangedIt()
 	{
 		using TempDirectory directory = new(editorConfig: false);
@@ -142,7 +269,7 @@ public sealed class FormatRunnerTests
 			"Check.cs",
 
 			"""
-			System.Console.WriteLine(@".\A.cs: error: Was not formatted.");
+			System.Console.WriteLine("./A.cs: error: Was not formatted.");
 			System.Console.WriteLine("Checked 1 files in 1ms.");
 			return 1;
 			"""
@@ -258,14 +385,15 @@ public sealed class FormatRunnerTests
 		using TempDirectory directory = new(editorConfig: false);
 
 		// Each batch prints the file it found and its own summary, and exits with the change code.
+		// A forward slash separates on both systems, where Linux reads a backslash as part of a name.
 		_ = directory.Write(
 			"One.cs",
-			"System.Console.WriteLine(@\".\\One.props: error: Was not formatted.\");\nSystem.Console.WriteLine(\"Checked 1 files in 1ms.\");\nreturn 1;\n"
+			"System.Console.WriteLine(\"./One.props: error: Was not formatted.\");\nSystem.Console.WriteLine(\"Checked 1 files in 1ms.\");\nreturn 1;\n"
 		);
 
 		_ = directory.Write(
 			"Two.cs",
-			"System.Console.WriteLine(@\".\\Two.props: error: Was not formatted.\");\nSystem.Console.WriteLine(\"Checked 2 files in 1ms.\");\nreturn 1;\n"
+			"System.Console.WriteLine(\"./Two.props: error: Was not formatted.\");\nSystem.Console.WriteLine(\"Checked 2 files in 1ms.\");\nreturn 1;\n"
 		);
 
 		_ = directory.Write("One.props", "<Project />\n");

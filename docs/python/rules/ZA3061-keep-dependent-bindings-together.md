@@ -39,3 +39,11 @@ async def read():
 ## JS counterpart
 
 [keep-dependent-bindings-together](../../js/rules/keep-dependent-bindings-together.md).
+
+## Rust counterpart
+
+[`keep-dependent-bindings-together`](../../rust/rules/keep-dependent-bindings-together.md).
+
+## Lua counterpart
+
+[`keep-dependent-bindings-together`](../../lua/rules/keep-dependent-bindings-together.md).

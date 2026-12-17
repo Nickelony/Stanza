@@ -1,0 +1,28 @@
+=== before ===
+//! Totals.
+
+extern crate alloc;
+use std::fmt;
+pub use crate::total::Total;
+mod total;
+
+fn main() {
+    use std::io::Write;
+    let out = std::io::stdout();
+    write(out);
+}
+=== after ===
+//! Totals.
+
+extern crate alloc;
+use std::fmt;
+pub use crate::total::Total;
+
+mod total;
+
+fn main() {
+    use std::io::Write;
+
+    let out = std::io::stdout();
+    write(out);
+}

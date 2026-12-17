@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -74,14 +75,21 @@ internal static class DocCommentSyntax
 		return false;
 	}
 
-	private static DocContent? ReadContent(XmlElementSyntax element) =>
-		!IsWithinDepth(element) || BuildElement(element, depth: 0) is not { } built ? null : DocWalk.ReadParagraphs(built, depth: 0);
+	private static DocContent? ReadContent(XmlElementSyntax element)
+	{
+		return !IsWithinDepth(element) || HoldsKeptElement(element) || BuildElement(element, depth: 0) is not { } built
+			? null
+			: DocWalk.ReadParagraphs(built, depth: 0);
+	}
 
 	/// <summary>Whether the node is, or holds, an element that the layout keeps as written.</summary>
 	public static bool HoldsKeptElement(XmlNodeSyntax node)
 	{
 		foreach (SyntaxNode descendant in node.DescendantNodesAndSelf())
 		{
+			if (descendant is XmlElementSyntax parent && HoldsLineStructure(parent.Content))
+				return true;
+
 			string? name = descendant switch
 			{
 				XmlElementSyntax element => element.StartTag.Name.LocalName.ValueText,
@@ -96,12 +104,25 @@ internal static class DocCommentSyntax
 		return false;
 	}
 
+	/// <summary>Whether the text among the nodes is Markdown whose line breaks carry meaning.</summary>
+	private static bool HoldsLineStructure(SyntaxList<XmlNodeSyntax> nodes)
+	{
+		return DocMarkdown.HoldsLineStructure(
+			nodes.OfType<XmlTextSyntax>().Select(static text => ReadText(text).Text),
+			opensWithText: nodes.FirstOrDefault() is XmlTextSyntax
+		);
+	}
+
 	/// <summary>Reads the comment into a layout body, or <see langword="null"/> when a node is unreadable.</summary>
 	/// <remarks>
 	/// A top-level element that holds a sample or a pointer is read as the lines it stands on, so the layout keeps it.
 	/// </remarks>
 	public static List<DocNode>? BuildLayoutBody(DocumentationCommentTriviaSyntax comment)
 	{
+		// A comment whose own text, outside every element, is Markdown such as a list has no form the layout could give it.
+		if (HoldsLineStructure(comment.Content))
+			return null;
+
 		SourceText sourceText = comment.SyntaxTree.GetText();
 		DocCommentDelimiters delimiters = GetDelimiters(comment);
 
@@ -229,7 +250,7 @@ internal static class DocCommentSyntax
 
 		bool isEmpty = false;
 
-		string phrase = ReadCollapsed(element);
+		string phrase = DocElement.BuildPhrase(openTag, body, closeTag);
 
 		return new DocElement(name, openTag, closeTag, isEmpty, body, phrase, isSpacePreserved: IsSpacePreserved(element))
 		{
@@ -292,10 +313,15 @@ internal static class DocCommentSyntax
 
 		foreach (XmlAttributeSyntax attribute in attributes)
 		{
-			if (!IsSpaceAttribute(attribute))
+			if (attribute is not XmlTextAttributeSyntax text || !IsSpaceAttribute(attribute))
 				continue;
 
-			return GetAttributeValue(attribute) switch
+			StringBuilder value = new();
+
+			foreach (SyntaxToken token in text.TextTokens)
+				value.Append(token.ValueText);
+
+			return value.ToString().Trim(' ', '\t', '\r', '\n') switch
 			{
 				"preserve" => true,
 				"default" => false,
@@ -308,14 +334,6 @@ internal static class DocCommentSyntax
 
 	private static bool IsSpaceAttribute(XmlAttributeSyntax attribute) =>
 		string.Equals(attribute.Name.ToString(), "xml:space", StringComparison.Ordinal);
-
-	private static string GetAttributeValue(XmlAttributeSyntax attribute)
-	{
-		string text = attribute.ToString();
-		int equals = text.IndexOf('=');
-
-		return equals < 0 ? string.Empty : text.Substring(equals + 1).Trim().Trim('"', '\'');
-	}
 
 	public static DocText ReadText(XmlTextSyntax text)
 	{

@@ -1,0 +1,32 @@
+=== before ===
+fn run() {
+    print("test");
+
+    let mut command = Command::new("x");
+
+    command.arg("y").arg("z");
+}
+
+async fn send(data: &[u8]) -> Result<(), Error> {
+    print("test");
+
+    let client = Client::connect().await?;
+
+    client.open().await?.write(data)?;
+    Ok(())
+}
+=== after ===
+fn run() {
+    print("test");
+
+    let mut command = Command::new("x");
+    command.arg("y").arg("z");
+}
+
+async fn send(data: &[u8]) -> Result<(), Error> {
+    print("test");
+
+    let client = Client::connect().await?;
+    client.open().await?.write(data)?;
+    Ok(())
+}

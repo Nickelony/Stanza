@@ -22,7 +22,7 @@
 		<Compile Include="..\Shared\ExpectedSkip.cs" Link="ExpectedSkip.cs" />
 		<Compile Include="..\Shared\FixedConfigOptions.cs" Link="FixedConfigOptions.cs" />
 		<Compile Include="..\Shared\GeneratedDocBody.cs" Link="GeneratedDocBody.cs" />
-		<Compile Include="..\Shared\MarkupFormatFixtures.cs" Link="MarkupFormatFixtures.cs" />
+		<Compile Include="..\Shared\DocLayoutFixtures.cs" Link="DocLayoutFixtures.cs" />
 		<Compile Include="..\Shared\RowNames.cs" Link="RowNames.cs" />
 		<Compile Include="..\Shared\SoakRun.cs" Link="SoakRun.cs" />
 		<Compile Include="..\Shared\TempDirectory.cs" Link="TempDirectory.cs" />

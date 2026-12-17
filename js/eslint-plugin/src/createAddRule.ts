@@ -32,7 +32,7 @@ export function createAddRule<Options extends readonly unknown[] = []>(definitio
 
 		meta: {
 			type: 'layout',
-			docs: { description: definition.description },
+			docs: { description: definition.description, ...(definition.opposite && { opposite: definition.opposite }) },
 			fixable: 'whitespace',
 			messages: { missingBlankLine: definition.message },
 			schema: definition.schema ?? [],

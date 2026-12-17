@@ -1,0 +1,74 @@
+name: Survey
+
+on:
+  workflow_call:
+    inputs:
+      cache:
+        description: Whether to cache the NuGet packages between runs.
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - 'dotnet/survey.ps1'
+      - '.github/scripts/Test-SurveyScript.ps1'
+      - '.github/workflows/survey.yml'
+      - '.github/workflows/verify.yml'
+      - '.github/actions/setup-dotnet/**'
+      - 'verify.ps1'
+      - 'dotnet/src/Nickelony.Stanza.Analyzers/**/*.cs'
+      - 'dotnet/src/Nickelony.Stanza.Analyzers.Package/**'
+      - 'dotnet/src/Nickelony.Stanza.Format/**'
+      - 'dotnet/tests/**/*Survey*.cs'
+      - 'docs/csharp/options/**'
+      - 'docs/csharp/Which-rule-owns-which-gap.md'
+      - 'docs/csharp/rules/ZA1103-*.md'
+      - 'site/src/editorconfig/survey.ts'
+      - 'site/src/components/survey/**'
+      - 'site/test/editorconfig/survey.test.ts'
+      - 'site/test/editorconfig/fixtures/stanza-survey.json'
+
+concurrency:
+  group: survey-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check Windows paths with PowerShell 7
+        shell: pwsh
+        run: ./.github/scripts/Test-SurveyScript.ps1 -UnitOnly
+
+      - name: Check Windows paths with Windows PowerShell
+        shell: powershell
+        run: ./.github/scripts/Test-SurveyScript.ps1 -UnitOnly
+
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          cache: ${{ github.event_name == 'pull_request' || inputs.cache }}
+
+      - name: Test the survey script
+        shell: pwsh
+        run: ./verify.ps1 -Only survey

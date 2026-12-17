@@ -187,7 +187,7 @@ internal static class MovedLines
 
 		foreach (SyntaxToken token in node.DescendantTokens(span))
 		{
-			if (token.Text.IndexOfAny(['\r', '\n']) >= 0)
+			if (sourceText.Lines.IndexOf(token.SpanStart) != sourceText.Lines.IndexOf(token.Span.End))
 				return false;
 		}
 
@@ -277,57 +277,62 @@ internal static class MovedLines
 		}
 	}
 
-	/// <summary>Whether a token or disabled text of the scope reads a name, outside the spans that may.</summary>
+	/// <summary>Whether the moved names keep their bindings and a captured variable keeps its lifetime.</summary>
 	/// <remarks>
 	/// The identifiers of a scope are read once and kept, so a chain of statements in one block costs one read of it.
 	/// </remarks>
-	public static bool ReusesName(SyntaxNode scope, HashSet<string> names, params TextSpan[] allowed)
+	public static bool CanWidenScope(SyntaxNode scope, HashSet<string> names, params SyntaxNode[] moved)
 	{
-		Dictionary<string, List<TextSpan>> identifiers = s_identifiers.GetOrCompute(scope, static scope => ReadIdentifiers(scope));
+		(Dictionary<string, List<TextSpan>>? identifiers, bool hasGoto) = s_identifiers.GetOrCompute(scope, static scope => ReadIdentifiers(scope));
 
 		foreach (string name in names)
 		{
-			if (identifiers.TryGetValue(name, out List<TextSpan>? spans) && spans.Any(span => !allowed.Any(range => range.Contains(span))))
-				return true;
+			if (identifiers.TryGetValue(name, out List<TextSpan>? spans) && spans.Any(span => !moved.Any(node => node.Span.Contains(span))))
+				return false;
 		}
 
-		return false;
+		// A jump can revisit the declaration without entering the wider scope again, so two closures would share one variable.
+		return !hasGoto
+			|| !moved.Any(static node =>
+				node.DescendantNodesAndSelf()
+					.Any(static child => child is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax)
+			);
 	}
 
-	private static Dictionary<string, List<TextSpan>> ReadIdentifiers(SyntaxNode scope)
+	private static (Dictionary<string, List<TextSpan>> Identifiers, bool HasGoto) ReadIdentifiers(SyntaxNode scope)
 	{
 		var identifiers = new Dictionary<string, List<TextSpan>>(StringComparer.Ordinal);
+		bool hasGoto = false;
 
 		foreach (SyntaxToken token in scope.DescendantTokens())
 		{
 			if (token.IsKind(SyntaxKind.IdentifierToken))
 				AddIdentifier(identifiers, token.ValueText, token.Span);
+			else if (token.IsKind(SyntaxKind.GotoKeyword))
+				hasGoto = true;
 
 			// The text of a view that is off holds the same names, and another view binds them.
 			foreach (SyntaxTrivia trivia in token.LeadingTrivia)
 			{
 				if (trivia.IsKind(SyntaxKind.DisabledTextTrivia))
-					ReadWords(identifiers, trivia);
+					ReadDisabledIdentifiers(identifiers, trivia, ref hasGoto);
 			}
 		}
 
-		return identifiers;
+		return (identifiers, hasGoto);
 	}
 
-	private static void ReadWords(Dictionary<string, List<TextSpan>> identifiers, SyntaxTrivia disabledText)
+	/// <summary>Parses interpolation holes too, as an escaped name in a hole can bind to a moved local.</summary>
+	private static void ReadDisabledIdentifiers(Dictionary<string, List<TextSpan>> identifiers, SyntaxTrivia disabledText, ref bool hasGoto)
 	{
-		string text = disabledText.ToString();
-		int start = 0;
+		CompilationUnitSyntax fragment = SyntaxFactory.ParseCompilationUnit(disabledText.ToString());
 
-		for (int offset = 0; offset <= text.Length; offset++)
+		foreach (SyntaxToken token in fragment.DescendantTokens(descendIntoTrivia: true))
 		{
-			if (offset < text.Length && (char.IsLetterOrDigit(text[offset]) || text[offset] == '_'))
-				continue;
-
-			if (offset > start)
-				AddIdentifier(identifiers, text.Substring(start, offset - start), new TextSpan(disabledText.SpanStart + start, offset - start));
-
-			start = offset + 1;
+			if (token.IsKind(SyntaxKind.IdentifierToken))
+				AddIdentifier(identifiers, token.ValueText, new TextSpan(disabledText.SpanStart + token.SpanStart, token.Span.Length));
+			else if (token.IsKind(SyntaxKind.GotoKeyword))
+				hasGoto = true;
 		}
 	}
 
@@ -342,5 +347,5 @@ internal static class MovedLines
 		spans.Add(span);
 	}
 
-	private static readonly WeakCache<SyntaxNode, Dictionary<string, List<TextSpan>>> s_identifiers = new();
+	private static readonly WeakCache<SyntaxNode, (Dictionary<string, List<TextSpan>> Identifiers, bool HasGoto)> s_identifiers = new();
 }

@@ -1,0 +1,20 @@
+=== before ===
+start()
+-- stylua: ignore start
+local a   = 1
+local bcd = 2
+-- stylua: ignore end
+local c = 3
+local d = 4
+finish(a, bcd, c, d)
+=== after ===
+start()
+-- stylua: ignore start
+local a   = 1
+local bcd = 2
+-- stylua: ignore end
+
+local c = 3
+local d = 4
+
+finish(a, bcd, c, d)

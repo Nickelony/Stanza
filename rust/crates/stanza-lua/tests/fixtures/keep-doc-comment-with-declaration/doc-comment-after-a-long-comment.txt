@@ -1,0 +1,23 @@
+=== before ===
+a()
+--[[ note ]] --- docs
+
+local function b() end
+--[[ note
+--- docs ]]
+
+local function c() end
+--[[ note ]] ---- banner
+
+local function d() end
+=== after ===
+a()
+--[[ note ]] --- docs
+local function b() end
+--[[ note
+--- docs ]]
+
+local function c() end
+--[[ note ]] ---- banner
+
+local function d() end

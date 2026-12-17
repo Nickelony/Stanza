@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a rule, an option or a change to a package.
+description: Suggest a change to Stanza or its documentation.
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
@@ -7,11 +7,16 @@ body:
     id: product
     attributes:
       label: Which product is this about?
-      description: The package the suggestion is for, or the documentation.
       options:
         - Nickelony.Stanza.Analyzers
         - Nickelony.Stanza.Markup (stanza-markup)
         - Nickelony.Stanza.Format (stanza-format)
+        - eslint-plugin-stanza (JavaScript and TypeScript)
+        - stylelint-config-stanza (CSS, SCSS and CSS-in-JS)
+        - nickelony-stanza (Python, stanza-py)
+        - stanza-rs (Rust)
+        - stanza-lua (Lua)
+        - Configurator
         - Documentation
     validations:
       required: true
@@ -20,7 +25,9 @@ body:
     id: problem
     attributes:
       label: The problem
-      description: What is awkward today, and with which layout.
+      description: >-
+        Describe what you are trying to do and where you get stuck.
+        For the configurator or documentation, link to the page.
       render: text
     validations:
       required: true
@@ -29,7 +36,7 @@ body:
     id: proposal
     attributes:
       label: What you would like instead
-      description: The layout or behavior you want, with a before/after example if you can.
+      description: Describe the change you want. Include a before and after example if you can.
       render: text
     validations:
       required: true

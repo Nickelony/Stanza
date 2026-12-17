@@ -1,0 +1,4 @@
+=== before ===
+if ready then -- later
+
+end

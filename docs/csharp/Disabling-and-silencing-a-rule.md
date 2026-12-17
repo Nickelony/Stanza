@@ -26,5 +26,7 @@ public void Process()
 - Disabling or silencing `ZA0001` lets the [grouping rules](Which-rule-owns-which-gap.md#gaps-and-owners) report a gap beside a multi-line unit,
   because they defer that gap to it.
   A `[SuppressMessage]` attribute does not, as [Limitations](Limitations.md) explains.
+- A rule listed in [`stanza_format_report_only`](options/stanza_format_report_only.md) keeps its severity in the IDE and the build,
+  but `stanza-format` never applies its fix, so a team can apply a rule such as `ZA0206`, or `CA1822` on a public API, by hand.
 - Another analyzer can ask for the opposite shape of a gap a Stanza rule owns.
   Disable either the other analyzer's rule or the Stanza rule for the gap, because otherwise each fix undoes the other.

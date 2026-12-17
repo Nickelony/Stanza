@@ -6,8 +6,8 @@
 .DESCRIPTION
 	Returns the body of the `## [<version>] - <date>` section of CHANGELOG.md, which becomes the GitHub release body.
 	The section ends at the next level-two heading, and the link reference definitions are dropped.
-	Finds the heading with the pattern Assert-ChangelogReleased.ps1 checks, so a changelog that passes that check has notes here.
-	Fails when the changelog has no section for the version or the section has no notes.
+	Finds the heading with the pattern Assert-ChangelogReleased.ps1 checks.
+	Fails when the changelog has no section for the version or the section contains only headings, blank lines or link references.
 
 .PARAMETER Version
 	The released version, in the form x.y.z with an optional `-` suffix and no leading `v`.
@@ -38,6 +38,7 @@ $start = -1
 
 for ($index = 0; $index -lt $lines.Count; $index++) {
 	if ($lines[$index] -match $pattern) {
+		Assert-ChangelogDate $Matches['date']
 		$start = $index
 		break
 	}
@@ -60,10 +61,10 @@ for ($index = $start + 1; $index -lt $lines.Count; $index++) {
 $body = if ($end -gt $start + 1) { @($lines[($start + 1)..($end - 1)]) } else { @() }
 
 # Drop the reference definitions only; the blank lines stay, so a paragraph after a list keeps its break.
-$notes = (@($body | Where-Object { $_ -notmatch '^\[[^\]]+\]:' }) -join "`n").Trim()
+$notes = @($body | Where-Object { $_ -notmatch '^\[[^\]]+\]:' })
 
-if ($notes.Length -eq 0) {
+if (($notes -notmatch '^\s*(?:###.*)?$').Count -eq 0) {
 	throw "$Path's '$heading' section is empty, so the release would be published with no notes."
 }
 
-return $notes
+return ($notes -join "`n").Trim()

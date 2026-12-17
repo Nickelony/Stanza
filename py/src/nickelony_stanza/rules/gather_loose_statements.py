@@ -9,7 +9,7 @@ from nickelony_stanza.rules.claims import claim_loose_run
 RULE = Rule(
     code="ZA3052",
     name="gather-loose-statements",
-    level="strong",
+    level="stanza",
     message="Remove the blank line inside this run of loose statements.",
     description="Remove the blank lines in a run of loose single-line statements longer than max-loose-run-size.",
     claim=claim_loose_run(STATEMENT_KINDS),

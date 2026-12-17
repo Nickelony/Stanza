@@ -14,11 +14,11 @@ using Microsoft.CodeAnalysis.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Configuration;
 using Nickelony.Stanza.Markup.Core;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Core.Options;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Tests.Shared;
 
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
+using static Nickelony.Stanza.Markup.Tests.MarkupFormatFixtures;
 
 using LiteralEdits = stanza::Nickelony.Stanza.Analyzers.MarkupLiterals.MarkupLiteralEdits;
 
@@ -192,6 +192,8 @@ public sealed class MarkupParityTests
 	[DataRow("<Menu>\n  <a /> <Separator /> <b />\n</Menu>\n", "Separator", "xml", 0)]
 	[DataRow("<Menu>\n  <a />\n  <Separator />\n  <b />\n</Menu>\n", "separator", "xml", 0)]
 	[DataRow("<Menu>\n  <a />\n  <Separator />\n  <b />\n</Menu>\n", "none", "xml", 0)]
+	[DataRow("<ItemGroup>\n  <a />\n  <None />\n  <b />\n</ItemGroup>\n", "None,", "xml", 2)]
+	[DataRow("<ItemGroup>\n  <a />\n  <None />\n  <b />\n</ItemGroup>\n", " None ", "xml", 0)]
 	public async Task BothEnginesSeparateTheElementsAFileLists(
 		string document,
 		string listed,
@@ -267,13 +269,7 @@ public sealed class MarkupParityTests
 			document,
 			containersOnly: profile.Policy.ContainersOnly,
 			maxBlankLines: 1,
-
-			enabledIds:
-			[
-				MarkupDiagnostics.SeparateMultiLineMarkupElementsId,
-				MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId,
-			],
-
+			enabledIds: [MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId],
 			separatedElements: "Separator"
 		);
 
@@ -309,12 +305,7 @@ public sealed class MarkupParityTests
 			document,
 			containersOnly: profile.Policy.ContainersOnly,
 			maxBlankLines: 1,
-
-			enabledIds:
-			[
-				MarkupDiagnostics.SeparateMultiLineMarkupElementsId,
-				MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId,
-			]
+			enabledIds: [MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId]
 		);
 
 		List<string> tool = [];
@@ -401,7 +392,7 @@ public sealed class MarkupParityTests
 				Rules: MarkupRuleSet.From([MarkupDiagnostics.MarkLanguageKeywordsId])
 			),
 
-			reprintLayout: MarkupFormatFixtures.ReprintLayout(contentWidth: 60),
+			reprintLayout: DocLayoutFixtures.ReprintLayout(contentWidth: 60),
 			cancellationToken: CancellationToken.None
 		);
 
@@ -474,11 +465,7 @@ public sealed class MarkupParityTests
 		// The tight rule owns the run either way, so the two engines name the same rule.
 		foreach (bool capIsOn in new[] { false, true })
 		{
-			List<string> enabled =
-			[
-				MarkupDiagnostics.SeparateMultiLineMarkupElementsId,
-				MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId,
-			];
+			List<string> enabled = [MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId];
 
 			if (capIsOn)
 				enabled.Add(MarkupDiagnostics.CollapseExtraBlankLinesBetweenMarkupElementsId);
@@ -564,7 +551,7 @@ public sealed class MarkupParityTests
 	}
 
 	[TestMethod]
-	public async Task BothEnginesLetTheSingleLineTightRuleWinTheGapAboveAComment()
+	public async Task BothEnginesLeaveTheGapAboveACommentToTheCommentedRule()
 	{
 		string document = LineFeed(CommentedSingleLineElements);
 
@@ -592,18 +579,12 @@ public sealed class MarkupParityTests
 		foreach (MarkupEdit edit in result.Edits)
 			tool.Add($"{edit.Id}@{edit.Line}@{edit.Column}");
 
-		Assert.IsFalse(
-			tool.Any(edit =>
-				edit.StartsWith(
-					MarkupDiagnostics.SeparateCommentedMarkupElementId,
-					StringComparison.Ordinal
-				)
-			),
+		Assert.Contains($"{MarkupDiagnostics.SeparateCommentedMarkupElementId}@3@1", tool);
 
-			"the tool writes the blank line above the comment beside the tight rule."
+		Assert.Contains(
+			$"{MarkupDiagnostics.CollapseExtraBlankLinesBetweenMarkupElementsId}@11@1",
+			tool
 		);
-
-		Assert.IsNotEmpty(tool);
 
 		List<string> enabled =
 		[
@@ -636,7 +617,7 @@ public sealed class MarkupParityTests
 		);
 
 		Assert.IsEmpty(again, "the analyzer asks for more in what the tool wrote.");
-		Assert.DoesNotContain("\n\n  <!--", result.Text);
+		Assert.Contains("\n\n  <!-- the second element -->", result.Text);
 	}
 
 	[TestMethod]
@@ -693,6 +674,19 @@ public sealed class MarkupParityTests
 		string[] emptyWithTight = [.. empty, .. tight];
 		string[] emptyWithBoth = [.. empty, .. both];
 
+		string[] bothMultiLine =
+		[
+			MarkupDiagnostics.SeparateMultiLineMarkupElementsId,
+			MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId,
+			MarkupDiagnostics.CollapseExtraBlankLinesBetweenMarkupElementsId,
+		];
+
+		string[] bothSlashes =
+		[
+			.. both,
+			MarkupDiagnostics.CollapseExtraBlankLinesBetweenMarkupElementsId,
+		];
+
 		string[] everything =
 		[
 			MarkupDiagnostics.RemoveMarkupElementPaddingId,
@@ -719,6 +713,10 @@ public sealed class MarkupParityTests
 			["empty elements, both halves of the slash", LineFeed(EmptyElements), emptyWithBoth],
 			["empty elements, CRLF", Crlf(LineFeed(EmptyElements)), emptyWithSpaced],
 			["every markup rule that the tool applies", LineFeed(PaddedElements), everything],
+			["both multi-line halves, a gap above the cap", MultiLineGapAboveTheCap, bothMultiLine],
+
+			// No slash rule owns a gap, so this row guards the cap beside the slash pair rather than the owning half.
+			["both halves of the slash, a gap above the cap", SlashGapAboveTheCap, bothSlashes],
 		];
 	}
 
@@ -1453,6 +1451,11 @@ public sealed class MarkupParityTests
 		MarkupDiagnostics.KeepSlashOfSelfClosingMarkupElementTightId,
 		MarkupDiagnostics.WriteEmptyMarkupElementAsSelfClosingTagId,
 	];
+
+	private const string MultiLineGapAboveTheCap =
+		"<root>\n  <a>\n    one\n  </a>\n\n\n\n  <b>\n    two\n  </b>\n</root>\n";
+
+	private const string SlashGapAboveTheCap = "<root>\n  <a/>\n\n\n\n  <b />\n</root>\n";
 
 	private static string Crlf(string text) => text.Replace("\n", "\r\n");
 }

@@ -438,7 +438,11 @@ public sealed class BareDiagnosticFixTests
 		bool offered = await RoslynTestHarness.OffersFixWithoutPropertiesAsync(
 			source,
 			analyzer,
-			diagnosticOptions: Only(analyzer.SupportedDiagnostics.Single()),
+
+			diagnosticOptions: TestRuleSets.Only(
+				TestRuleSets.WithRunOwner(analyzer.SupportedDiagnostics.Single())
+			),
+
 			analyzerConfigOptions
 		);
 

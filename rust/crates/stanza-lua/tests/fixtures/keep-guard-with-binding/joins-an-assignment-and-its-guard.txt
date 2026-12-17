@@ -1,0 +1,15 @@
+=== before ===
+local function retry()
+  attempts = attempts + 1
+
+  if attempts > 3 then
+    error("gave up")
+  end
+end
+=== after ===
+local function retry()
+  attempts = attempts + 1
+  if attempts > 3 then
+    error("gave up")
+  end
+end

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { rowElement } from '../../src/components/row-list/row-element.ts';

@@ -181,6 +181,7 @@ public sealed class MarkupLiteralParsingTests
 			MarkupLiteralAnalysis.ReadRemovals(
 				text: wrapped,
 				markup: Scope(containersOnly: true),
+				judged: default,
 				id: MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId,
 				cancellationToken: CancellationToken.None
 			)
@@ -192,6 +193,7 @@ public sealed class MarkupLiteralParsingTests
 			MarkupLiteralAnalysis.ReadRemovals(
 				text: singleLine,
 				markup: Scope(containersOnly: true),
+				judged: default,
 				id: MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId,
 				cancellationToken: CancellationToken.None
 			)
@@ -227,6 +229,7 @@ public sealed class MarkupLiteralParsingTests
 		return MarkupLiteralAnalysis.ReadRemovals(
 			text,
 			markup: Budget(maxBlankLines),
+			judged: default,
 			id,
 			cancellationToken: CancellationToken.None
 		);

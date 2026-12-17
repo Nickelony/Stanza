@@ -53,7 +53,7 @@ internal static class MarkupAtomicWrite
 			}
 
 			// A save by another program between the read and this write would be lost, so the file must still be as it was read.
-			// The check runs again right before the replace below, which leaves the shortest window the file system allows.
+			// The second check compares the bytes before the replace.
 			if (steps.HasChanged(path, stamp))
 			{
 				error = "the file changed after it was read, so it was left alone.";
@@ -69,7 +69,7 @@ internal static class MarkupAtomicWrite
 			// on Unix only the mode this call copies carries over.
 			CopyFileMode(path, temporary);
 
-			if (steps.HasChanged(path, stamp))
+			if (steps.HasChanged(path, stamp) || !MatchesOriginal(path, stamp.Bytes))
 			{
 				DiscardTemporary(temporary);
 
@@ -145,7 +145,29 @@ internal static class MarkupAtomicWrite
 	private static bool HasChangedSinceRead(string path, MarkupFileStamp stamp)
 	{
 		var info = new FileInfo(path);
-		return !info.Exists || info.Length != stamp.Length || info.LastWriteTimeUtc != stamp.LastWriteUtc;
+		return !info.Exists || info.Length != stamp.Bytes.Length || info.LinkTarget is not null || info.LastWriteTimeUtc != stamp.LastWriteUtc;
+	}
+
+	/// <summary>A replacement may have the same length and timestamp, so compare the bytes before the swap.</summary>
+	private static bool MatchesOriginal(string path, ReadOnlySpan<byte> original)
+	{
+		if (original.IsEmpty)
+			return true;
+
+		using FileStream stream = File.OpenRead(path);
+		Span<byte> buffer = stackalloc byte[4096];
+
+		while (!original.IsEmpty)
+		{
+			int count = stream.Read(buffer[..Math.Min(buffer.Length, original.Length)]);
+
+			if (count == 0 || !original[..count].SequenceEqual(buffer[..count]))
+				return false;
+
+			original = original[count..];
+		}
+
+		return stream.ReadByte() < 0;
 	}
 
 	/// <summary>

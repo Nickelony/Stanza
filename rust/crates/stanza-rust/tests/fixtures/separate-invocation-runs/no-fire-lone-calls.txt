@@ -1,0 +1,7 @@
+=== before ===
+fn report(total: u32) {
+    let line = format!("{total}");
+    print(&line);
+    log(total);
+    out.flush();
+}

@@ -4,10 +4,12 @@ import { isDirective } from '../analysis/syntax.ts';
 import type { Container } from '../analysis/types.ts';
 import { createAddRule } from '../createAddRule.ts';
 
-/** Reads the index of the last unit of the header: the shebang or the last directive of the prologue. */
-function findLastHeaderUnit(container: Container): number {
-	const start = container.units[0]?.isShebang ? 1 : 0;
-	return start + countLeadingUnits(container, start, (unit) => isDirective(unit.node)) - 1;
+/** Reads the index of the last directive of the prologue, which the shebang and the comments of the file header may precede, or -1 when there is none. */
+function findLastDirective(container: Container): number {
+	const start = countLeadingUnits(container, 0, (unit) => unit.isShebang || unit.isHeader);
+	const directives = countLeadingUnits(container, start, (unit) => isDirective(unit.node));
+
+	return directives > 0 ? start + directives - 1 : -1;
 }
 
 export default createAddRule({
@@ -16,7 +18,7 @@ export default createAddRule({
 	message: 'Add a blank line below the shebang or the directives.',
 
 	createClaim: () => {
-		const readLast = readOncePerContainer(findLastHeaderUnit);
+		const readLast = readOncePerContainer(findLastDirective);
 
 		return (container, gapIndex) => {
 			if (container.kind !== 'program' && container.kind !== 'block') {

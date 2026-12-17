@@ -643,7 +643,10 @@ public sealed class KeepGuardWithBindingTests
 	[CrossCutting]
 	[DataRow(true, "ZA0054")]
 	[DataRow(false, "ZA0058")]
-	public async Task ATwoStatementBlockIsTheTwoUnitRulesOnlyWhileItIsOn(bool twoUnits, string owner)
+	public async Task ATwoStatementBlockIsTheTwoUnitRulesOnlyWhileItIsOn(
+		bool twoUnits,
+		string owner
+	)
 	{
 		const string source =
 			"class C { void M(object input) {\nvar value = input;\n\nif (value is null) return;\n} }";

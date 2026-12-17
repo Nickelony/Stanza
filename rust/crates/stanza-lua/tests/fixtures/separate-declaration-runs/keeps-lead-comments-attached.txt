@@ -1,0 +1,16 @@
+=== before ===
+start()
+-- The first value.
+local a = 1
+local b = 2 -- The second.
+-- Done.
+finish(a, b)
+=== after ===
+start()
+
+-- The first value.
+local a = 1
+local b = 2 -- The second.
+
+-- Done.
+finish(a, b)

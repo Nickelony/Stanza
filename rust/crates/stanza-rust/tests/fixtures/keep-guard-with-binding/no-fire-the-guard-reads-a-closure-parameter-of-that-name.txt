@@ -1,0 +1,9 @@
+=== before ===
+fn check(xs: &[i32]) -> bool {
+    let value = limit();
+
+    if xs.iter().any(|value| *value > 0) {
+        return false;
+    }
+    value > 0
+}

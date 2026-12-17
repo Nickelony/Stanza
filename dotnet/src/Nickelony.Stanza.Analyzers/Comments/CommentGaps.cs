@@ -20,7 +20,7 @@ internal static class CommentGaps
 	/// <remarks>
 	/// A banner is one punctuation mark repeated, such as <c>//-----</c>; a minimum of zero allows none.
 	/// </remarks>
-	public static List<CommentGap> FindSingleLineCommentGaps(SyntaxTrivia trivia, int minBannerRun)
+	public static List<CommentGap> FindSingleLineCommentGaps(SyntaxTrivia trivia, int minBannerRun, Action? onFollowed = null)
 	{
 		if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) && !trivia.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia))
 			return [];
@@ -52,11 +52,13 @@ internal static class CommentGaps
 			if (
 				marker is >= DelimiterLength and < CommentedOutSlashes
 				&& textStart < offset
-				&& !char.IsWhiteSpace(text[textStart])
 				&& !IsBanner(text, start: textStart, lineEnd: offset, minRun: minBannerRun)
 			)
 			{
-				gaps.Add(BuildGapAfterMarker(trivia.FullSpan.Start + textStart, markerLength: marker));
+				if (!char.IsWhiteSpace(text[textStart]))
+					gaps.Add(BuildGapAfterMarker(trivia.FullSpan.Start + textStart, markerLength: marker));
+				else
+					onFollowed?.Invoke();
 			}
 
 			while (offset < text.Length && SyntaxFacts.IsNewLine(text[offset]))

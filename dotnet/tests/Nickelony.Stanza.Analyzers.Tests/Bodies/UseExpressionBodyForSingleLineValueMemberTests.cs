@@ -11,6 +11,34 @@ namespace Nickelony.Stanza.Analyzers.Tests.Bodies;
 public sealed class UseExpressionBodyForSingleLineValueMemberTests
 {
 	[TestMethod]
+	public async Task AGetterThatThrowsABareConditionalKeepsItsBlock()
+	{
+		const string source = """
+			using System;
+			class C
+			{
+				bool flag;
+				Exception a, b;
+				int Value
+				{
+					get
+					{
+						throw flag ? a : b;
+					}
+				}
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<UseExpressionBodyForSingleLineValueMemberAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
 	public async Task AnInlineAccessorKeepsItsLineWhenTheWholeLineExceedsTheWidth()
 	{
 		const string source = """

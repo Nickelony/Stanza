@@ -1,0 +1,16 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: remove-block-padding (DeleteLines { lines: 2..3 })
+line 5: remove-block-padding (DeleteLines { lines: 4..5 })
+line 10: remove-block-padding (DeleteLines { lines: 9..10 })
+line 12: remove-block-padding (DeleteLines { lines: 11..12 })
+line 17: remove-block-padding (DeleteLines { lines: 16..17 })
+line 19: remove-block-padding (DeleteLines { lines: 18..19 })
+line 24: remove-block-padding (DeleteLines { lines: 23..24 })
+line 26: remove-block-padding (DeleteLines { lines: 25..26 })
+line 31: remove-block-padding (DeleteLines { lines: 30..31 })
+line 33: remove-block-padding (DeleteLines { lines: 32..33 })
+line 39: remove-block-padding (DeleteLines { lines: 38..39 })
+line 41: remove-block-padding (DeleteLines { lines: 40..41 })

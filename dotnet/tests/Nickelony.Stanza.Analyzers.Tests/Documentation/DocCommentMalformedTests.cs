@@ -381,7 +381,7 @@ public sealed class DocCommentMalformedTests
 
 		[
 			"the list order rule",
-			new OrderItemsOfDocumentationListAnalyzer(),
+			new OrderElementsOfDocumentationListAnalyzer(),
 
 			"""
 				internal sealed class Sample

@@ -1,0 +1,83 @@
+=== return-gaps ===
+unrelated
+=== before ===
+local function calls()
+  (result):refresh()
+  result:normalize()
+  return (result)
+end
+
+local function chain()
+  result:open():refresh()
+  result:normalize()
+  return result
+end
+
+local function arguments()
+  one(result)
+  two(result)
+  return result
+end
+
+local function several()
+  result:refresh()
+  result:normalize()
+  return result, value
+end
+
+local function long()
+  result:refresh(
+    arg
+  )
+  result:normalize()
+  return result
+end
+
+local function functions(result)
+  result.refresh()
+  result.normalize()
+  return result
+end
+=== after ===
+local function calls()
+  (result):refresh()
+  result:normalize()
+  return (result)
+end
+
+local function chain()
+  result:open():refresh()
+  result:normalize()
+
+  return result
+end
+
+local function arguments()
+  one(result)
+  two(result)
+
+  return result
+end
+
+local function several()
+  result:refresh()
+  result:normalize()
+
+  return result, value
+end
+
+local function long()
+  result:refresh(
+    arg
+  )
+  result:normalize()
+
+  return result
+end
+
+local function functions(result)
+  result.refresh()
+  result.normalize()
+
+  return result
+end

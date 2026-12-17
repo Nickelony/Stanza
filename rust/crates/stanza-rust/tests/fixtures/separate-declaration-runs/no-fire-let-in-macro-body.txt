@@ -1,0 +1,9 @@
+=== before ===
+macro_rules! bind {
+    () => {
+        start();
+        let a = 1;
+        let b = 2;
+        finish(a, b);
+    };
+}

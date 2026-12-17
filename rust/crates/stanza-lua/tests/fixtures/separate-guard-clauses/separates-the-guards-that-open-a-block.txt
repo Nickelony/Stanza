@@ -1,0 +1,15 @@
+=== before ===
+local function load(path)
+  if not path then return nil end
+  if path == "" then error("empty path") end
+  local file = io.open(path)
+  return file
+end
+=== after ===
+local function load(path)
+  if not path then return nil end
+  if path == "" then error("empty path") end
+
+  local file = io.open(path)
+  return file
+end

@@ -1,0 +1,11 @@
+=== before ===
+start()
+-- stylua: ignore
+a   = 1
+b = 2
+=== after ===
+start()
+
+-- stylua: ignore
+a   = 1
+b = 2

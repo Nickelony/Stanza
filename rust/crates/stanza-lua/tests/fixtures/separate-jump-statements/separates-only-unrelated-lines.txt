@@ -1,0 +1,83 @@
+=== return-gaps ===
+multiline-or-unrelated
+=== before ===
+local function audit_only()
+  audit()
+  -- Ready.
+  return result
+end
+
+local function shadowed()
+  visit(function(result) result:save() end)
+  return result
+end
+
+local function other_field()
+  use_value(other.result)
+  return result
+end
+
+local function literal()
+  audit()
+  return 1
+end
+
+local function several_calls()
+  result:refresh()
+  result:normalize()
+  return result
+end
+
+local function shadowed_block()
+  do local result = 1; check(result) end
+  return result
+end
+
+local function hidden(M)
+  visit(function(M) function M:foo() end end)
+  return M
+end
+=== after ===
+local function audit_only()
+  audit()
+
+  -- Ready.
+  return result
+end
+
+local function shadowed()
+  visit(function(result) result:save() end)
+
+  return result
+end
+
+local function other_field()
+  use_value(other.result)
+
+  return result
+end
+
+local function literal()
+  audit()
+
+  return 1
+end
+
+local function several_calls()
+  result:refresh()
+  result:normalize()
+
+  return result
+end
+
+local function shadowed_block()
+  do local result = 1; check(result) end
+
+  return result
+end
+
+local function hidden(M)
+  visit(function(M) function M:foo() end end)
+
+  return M
+end

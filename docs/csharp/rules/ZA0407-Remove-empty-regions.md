@@ -1,6 +1,6 @@
 # ZA0407 - Remove empty regions
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes a region that holds nothing but whitespace or further empty regions,
 together with its two markers.
 
@@ -25,6 +25,7 @@ class C
 }
 ```
 
+- The rule removes only regions that pass the [region check](ZA0401-Separate-a-region-marker.md).
 - A region that holds a comment is left alone.
 - A region whose nested region holds code is left alone.
 - Nested empty regions, and empty regions separated only by blank lines, form one run.

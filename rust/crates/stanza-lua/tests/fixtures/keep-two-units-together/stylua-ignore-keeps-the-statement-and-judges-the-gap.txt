@@ -1,0 +1,13 @@
+=== before ===
+local function f()
+  -- stylua: ignore
+  local x  = 1
+
+  return x
+end
+=== after ===
+local function f()
+  -- stylua: ignore
+  local x  = 1
+  return x
+end

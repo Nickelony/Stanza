@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+
 from typing import cast
 
 from nickelony_stanza.analysis.model import STATEMENT_KINDS, Container
@@ -38,11 +39,11 @@ def _callee_names(value: ast.expr, types: frozenset[str]) -> set[int]:
 def _seeded_name(node: ast.AST | None, types: frozenset[str]) -> str | None:
     """Reads the name a binding seeds: one plain name given a value that reads no variable, such as `[]` or `None`."""
     binding = read_name_binding(node)
-
     if binding is None:
         return None
 
     name, value = binding
+
     callees = _callee_names(value, types)
     reads_variable = any(isinstance(node, ast.Name) and id(node) not in callees for node in ast.walk(value))
 
@@ -80,7 +81,6 @@ def _find_accumulator_gaps(container: Container, types: frozenset[str]) -> froze
 
     for index in range(1, len(units)):
         loop = units[index].node
-
         if not isinstance(loop, Loop) or gaps[index - 1].has_comment:
             continue
 
@@ -91,7 +91,6 @@ def _find_accumulator_gaps(container: Container, types: frozenset[str]) -> froze
             found.add(seed)
 
             upper = gaps[seed - 1] if seed > 0 else None
-
             if upper is None or upper.has_comment or upper.is_joined or upper.restriction is not None:
                 break
 

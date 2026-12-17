@@ -1,0 +1,35 @@
+=== before ===
+fn main() {
+    run(
+        first,
+        Point {
+            x: 1,
+        },
+        last,
+    );
+    let shape = Shape {
+        name: "square",
+        sides: [
+            1, 2,
+        ],
+    };
+}
+=== after ===
+fn main() {
+    run(
+        first,
+
+        Point {
+            x: 1,
+        },
+
+        last,
+    );
+    let shape = Shape {
+        name: "square",
+
+        sides: [
+            1, 2,
+        ],
+    };
+}

@@ -8,7 +8,7 @@ export function EditorConfigChoices() {
 	const { catalog, language, store } = usePage();
 	const { config } = useAppState();
 
-	const extensions = catalog.markupExtensions
+	const extensions = (config.markupExtensions ?? catalog.markupExtensions)
 		.slice(0, 3)
 		.map((extension) => `.${extension}`)
 		.join(', ');
@@ -25,14 +25,21 @@ export function EditorConfigChoices() {
 				Every setting
 			</CheckLabel>
 
-			<CheckLabel htmlFor="opt-markup" title={`A section for ${extensions} and the other files stanza-markup lays out`}>
+			<CheckLabel
+				htmlFor="opt-markup"
+				title={
+					config.markupExtensions
+						? `Only ${config.markupExtensions.join(', ')}`
+						: `A section for ${extensions} and the other files stanza-markup lays out`
+				}
+			>
 				<input
 					type="checkbox"
 					id="opt-markup"
 					checked={config.markupSection}
 					onChange={(event) => setConfig(store, { markupSection: event.currentTarget.checked })}
 				/>
-				Markup section
+				Markup section{config.markupExtensions && ` (${extensions}${config.markupExtensions.length > 3 ? ', …' : ''})`}
 			</CheckLabel>
 		</>
 	);

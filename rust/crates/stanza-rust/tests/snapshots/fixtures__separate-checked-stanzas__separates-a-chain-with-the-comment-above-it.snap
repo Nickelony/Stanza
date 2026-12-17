@@ -1,0 +1,7 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: separate-checked-stanzas (InsertBlankLine { before: 2 })
+line 7: separate-checked-stanzas (InsertBlankLine { before: 5 })
+line 8: separate-checked-stanzas (InsertBlankLine { before: 7 })

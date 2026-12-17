@@ -14,6 +14,9 @@ export class ContainerClaims {
 	public readonly claimed = new Map<AddRuleName, boolean[]>();
 	public readonly kept = new Map<KeepRuleName, boolean[]>();
 
+	/** The links eligible for a shared fix before a directive hands a gap to another keeper. */
+	public readonly groupLinks = new Map<KeepRuleName, boolean[]>();
+
 	/** Where a directive silences each keeper at a gap it claims, which the others judge as if that keeper were off. */
 	public readonly silenced = new Map<KeepRuleName, (TSESTree.Position | undefined)[]>();
 
@@ -115,6 +118,7 @@ export class ContainerClaims {
 		const jumpAsks = this.source.isEnabled('separate-jump-statements')
 			? readJumpAsks(
 					this.container,
+					this.reading,
 					(index) => keptGaps.has(index),
 					(index) => this.plannedGaps.has(index),
 				)
@@ -162,6 +166,10 @@ export class ContainerClaims {
 			const flags = this.container.gaps.map((_, index) => claimant?.claim?.(this.container, index, this.context) === true);
 			const silenced = flags.map((flag, index) => (claimant === undefined ? undefined : this.readSilencedAt(claimant, name, index, flag)));
 			const kept = flags.map((flag, index) => flag && silenced[index] === undefined);
+
+			if (claimant?.fixTogether === true) {
+				this.groupLinks.set(name, flags);
+			}
 
 			this.kept.set(name, kept);
 			this.silenced.set(name, silenced);

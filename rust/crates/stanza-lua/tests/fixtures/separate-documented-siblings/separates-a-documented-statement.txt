@@ -1,0 +1,18 @@
+=== before ===
+local a = 1
+--- The limit.
+local limit = 10
+local b = 2
+-- A note.
+---@type number
+local size = 3
+=== after ===
+local a = 1
+
+--- The limit.
+local limit = 10
+local b = 2
+
+-- A note.
+---@type number
+local size = 3

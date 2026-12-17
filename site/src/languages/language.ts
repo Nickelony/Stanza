@@ -1,9 +1,10 @@
+import type { SurveyProduct } from '../editorconfig/survey.ts';
 import type { Config, EffectiveState } from '../state/config.ts';
 import type { Level, PackageSeverity } from '../state/levels.ts';
 import { isStylelintRule, type Option, type Rule, type Severity, type SiteCatalog, type Snippet } from '../state/model.ts';
 
 /** The languages Stanza has a page for; the id picks the descriptor and the catalog a page loads. */
-export type LanguageId = 'csharp' | 'markup' | 'js' | 'python';
+export type LanguageId = 'csharp' | 'markup' | 'js' | 'python' | 'rust' | 'lua';
 
 /** How the browser colors a block of output, which it does from the text alone because it ships no highlighter. */
 export type Syntax = 'plain' | 'editorconfig' | 'js' | 'toml';
@@ -69,6 +70,9 @@ export interface Language {
 
 	/** Where the rules and keys the page lacks went: the sentence that ends with the link to that page's name, and the page. `null` when none went anywhere. */
 	elsewhere: { lead: string; id: LanguageId } | null;
+
+	/** The survey of the code that the page offers, which proposes settings from counts; absent for a page with no survey. */
+	survey?: { product: SurveyProduct; name: string };
 
 	/** What a rule's own dropdown offers besides following the level. */
 	ruleSettings: readonly Severity[];

@@ -271,12 +271,30 @@ internal static partial class RoslynTestHarness
 		IReadOnlyDictionary<string, string>? analyzerConfigOptions = null
 	)
 	{
+		RunOptions options = new([])
+		{
+			DiagnosticOptions = diagnosticOptions,
+			TreeOptions = treeOptions,
+			GlobalOptions = globalOptions,
+			AnalyzerConfigOptions = analyzerConfigOptions,
+		};
+
+		return CreateDocument(workspace, source, options, fileName);
+	}
+
+	private static Document CreateDocument(
+		AdhocWorkspace workspace,
+		string source,
+		RunOptions options,
+		string? fileName = null
+	)
+	{
 		CSharpCompilationOptions compilationOptions = new(GetOutputKind(source), allowUnsafe: true);
 
-		if (diagnosticOptions is not null)
+		if (options.DiagnosticOptions is not null)
 		{
 			compilationOptions = compilationOptions.WithSpecificDiagnosticOptions(
-				diagnosticOptions
+				options.DiagnosticOptions
 			);
 		}
 
@@ -289,10 +307,12 @@ internal static partial class RoslynTestHarness
 			source: GetSupportSource()
 		);
 
+		string snippetPath = fileName is null ? DocumentPath : "/" + fileName;
+
 		DocumentInfo snippetDocument = CreateDocumentInfo(
 			projectId,
 			name: fileName ?? DocumentName,
-			filePath: fileName is null ? DocumentPath : "/" + fileName,
+			filePath: snippetPath,
 			source
 		);
 
@@ -311,37 +331,25 @@ internal static partial class RoslynTestHarness
 		Solution solution = workspace.CurrentSolution.AddProject(projectInfo);
 
 		// One config holds the severities and the keys, so the analyzers read both from the file a build would.
-		if (EditorConfigFor(treeOptions, analyzerConfigOptions) is { } config)
+		if (EditorConfigFor(options.TreeOptions, options.AnalyzerConfigOptions) is { } config)
 			solution = AddConfig(solution, projectId, name: ".editorconfig", text: config);
 
-		if (globalOptions is not null)
+		if (options.GlobalOptions is not null || options.GlobalSectionOptions is not null)
 		{
 			solution = AddConfig(
 				solution,
 				projectId,
 				name: ".globalconfig",
-				text: GlobalConfigFor(globalOptions)
+
+				text: GlobalConfigFor(
+					options.GlobalOptions,
+					options.GlobalSectionOptions,
+					snippetPath
+				)
 			);
 		}
 
 		return solution.GetDocument(snippetDocument.Id)!;
-	}
-
-	private static Document CreateDocument(
-		AdhocWorkspace workspace,
-		string source,
-		RunOptions options
-	)
-	{
-		return CreateDocument(
-			workspace,
-			source,
-			diagnosticOptions: options.DiagnosticOptions,
-			fileName: null,
-			treeOptions: options.TreeOptions,
-			globalOptions: options.GlobalOptions,
-			analyzerConfigOptions: options.AnalyzerConfigOptions
-		);
 	}
 
 	private static DocumentInfo CreateDocumentInfo(
@@ -376,10 +384,10 @@ internal static partial class RoslynTestHarness
 	// The framework comes as the reference assemblies a consumer's build compiles against, which the project file lists.
 	/// <summary>The references a fixture compiles against.</summary>
 	internal static ImmutableArray<MetadataReference> MetadataReferences { get; } =
-		[
-			.. ReadFrameworkReferences(),
-			MetadataReference.CreateFromFile(typeof(CSharpCompilation).Assembly.Location),
-		];
+	[
+		.. ReadFrameworkReferences(),
+		MetadataReference.CreateFromFile(typeof(CSharpCompilation).Assembly.Location),
+	];
 
 	private static IEnumerable<MetadataReference> ReadFrameworkReferences()
 	{
@@ -421,10 +429,22 @@ internal static partial class RoslynTestHarness
 		]);
 	}
 
-	// A global config sets a severity for every tree without a section, as a .globalconfig beside a project does.
+	// A global config sets a severity for every tree in its top section, as a .globalconfig beside a project does,
+	// and for the snippet's file, which a section names by its full path.
 	private static string GlobalConfigFor(
-		IReadOnlyDictionary<string, ReportDiagnostic> severities
-	) => "is_global = true\n" + SeverityLines(severities);
+		IReadOnlyDictionary<string, ReportDiagnostic>? severities,
+		IReadOnlyDictionary<string, ReportDiagnostic>? sectionSeverities,
+		string snippetPath
+	)
+	{
+		return "is_global = true\n"
+			+ (severities is null ? string.Empty : SeverityLines(severities))
+			+ (
+				sectionSeverities is null
+					? string.Empty
+					: $"\n[{snippetPath}]\n" + SeverityLines(sectionSeverities)
+			);
+	}
 
 	// Returns no config when there is nothing to write, as a project without an .editorconfig has none.
 	private static string? EditorConfigFor(

@@ -21,8 +21,7 @@ const string Project = """
 	""";
 ```
 
-- A comment inside `xml:space="preserve"` text is left alone,
-  because its markers are content rather than layout.
+- A comment under `xml:space="preserve"` or inside an [XHTML `<pre>`](../Markup-behavior.md#what-it-leaves-alone) stays as written.
 - Under a [profile](../Markup-behavior.md#profiles) that skips property elements,
   the tool leaves a comment inside one alone; the analyzer never skips property elements, so it still reports there.
 - An empty comment is left alone, because it has no text to separate from its markers.

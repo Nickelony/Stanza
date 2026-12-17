@@ -32,14 +32,14 @@ which counts the indentation.
 </doc>
 ```
 
-For the Before file, `check --format msbuild --reprint` reports:
+With `stanza_markup_doc_reprint = members`, `check --format msbuild` reports this warning for the Before file.
 
 ```text
 parts/member.xml(3,1): warning ZA2902: Reprint the body of this member
 ```
 
 - The tool reports once per body, on the member's opening line,
-  when [`stanza_markup_doc_reprint`](../../csharp/options/stanza_markup_doc_reprint.md) or `--reprint` requests the rewrite.
+  when [`stanza_markup_doc_reprint`](../../csharp/options/stanza_markup_doc_reprint.md) requests the rewrite.
 - `format` writes the same rewrite under the same condition, and `check` reports it without writing.
 - A body the reprint leaves as written, such as one with a comment, an entity or a CDATA section,
   gets no diagnostic; [Markup behavior](../Markup-behavior.md#bodies-a-reprint-leaves-as-written) lists every such case.

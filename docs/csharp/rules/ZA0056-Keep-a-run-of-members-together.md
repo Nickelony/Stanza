@@ -12,7 +12,7 @@ private int second;
 private int third;
 public int Fourth { get; set; }
 
-// After
+// After - with ZA0002 enabled
 private int first;
 private int second;
 private int third;
@@ -47,7 +47,7 @@ public int Third { get; set; }
 - Where only `ZA0017` is on, all the fields of a type are one run, and so are all its properties.
 - The rule removes a blank line only from a gap between two single-line members that holds nothing else.
   A comment, a documentation comment, a trailing comment, a directive or a multi-line member ends the run, so the blank line that
-  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md) or [`ZA0001`](ZA0001-Separate-multi-line-constructs.md) asks for stays.
+  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md), [`ZA0015`](ZA0015-Separate-a-documented-sibling.md) or [`ZA0001`](ZA0001-Separate-multi-line-constructs.md) asks for stays.
 - Joining a run can regroup its members, and the grouping rules then ask for a blank line elsewhere.
   In the first example, the three fields become a run, and `ZA0002` asks for a blank line below it, or `ZA0017` where `ZA0002` is off.
 - The fix writes that blank line in the same change, so every fix order and a Fix All write one text.

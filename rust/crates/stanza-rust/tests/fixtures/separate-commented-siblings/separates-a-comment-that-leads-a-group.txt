@@ -1,0 +1,24 @@
+=== before ===
+fn report() {
+    open();
+    // Write the body.
+    write();
+    /// Count the lines, a plain comment above a statement.
+    let a = 1;
+    // stanza: ignore separate-declaration-runs
+    let b = 2;
+    close();
+}
+=== after ===
+fn report() {
+    open();
+
+    // Write the body.
+    write();
+
+    /// Count the lines, a plain comment above a statement.
+    let a = 1;
+    // stanza: ignore separate-declaration-runs
+    let b = 2;
+    close();
+}

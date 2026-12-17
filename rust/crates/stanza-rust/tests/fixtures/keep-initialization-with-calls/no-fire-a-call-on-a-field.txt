@@ -1,0 +1,9 @@
+=== before ===
+fn build() -> Item {
+    print("test");
+
+    let mut item = Item::new();
+
+    item.child.call1();
+    item
+}

@@ -797,6 +797,12 @@ public sealed class MarkLanguageKeywordsTests
 			"Returns <see langword=\"false\"/>.",
 		],
 
+		[
+			"a keyword element after true",
+			"Returns true null values.",
+			"Returns true <see langword=\"null\"/> values.",
+		],
+
 		["a noun after true after returns", "Returns true positives.", null],
 		["a noun after false after returns", "Returns false alarms only.", null],
 		["a noun after false after otherwise", "Otherwise false positives are dropped.", null],

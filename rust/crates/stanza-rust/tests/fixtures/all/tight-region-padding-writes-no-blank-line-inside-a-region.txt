@@ -1,0 +1,70 @@
+=== region-padding ===
+tight
+=== before ===
+use std::fmt;
+// #region Helpers
+fn a() {}
+fn b() {}
+// #endregion Helpers
+
+fn m(x: bool) {
+    prep();
+
+    // #region Work
+    if x {
+        y();
+    }
+    // #endregion Work
+
+    // #region More
+    // a plain comment
+    z();
+    w();
+    // #endregion More
+
+    // #region Locals
+    let c = 1;
+    let d = 2;
+    f(c, d);
+    // #endregion Locals
+
+    // #region Docs
+    /// doc
+    fn inner() {}
+    // #endregion Docs
+}
+=== after ===
+use std::fmt;
+
+// #region Helpers
+fn a() {}
+fn b() {}
+// #endregion Helpers
+
+fn m(x: bool) {
+    prep();
+
+    // #region Work
+    if x {
+        y();
+    }
+    // #endregion Work
+
+    // #region More
+    // a plain comment
+    z();
+    w();
+    // #endregion More
+
+    // #region Locals
+    let c = 1;
+    let d = 2;
+
+    f(c, d);
+    // #endregion Locals
+
+    // #region Docs
+    /// doc
+    fn inner() {}
+    // #endregion Docs
+}

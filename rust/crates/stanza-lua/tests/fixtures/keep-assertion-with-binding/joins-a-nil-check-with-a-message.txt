@@ -1,0 +1,7 @@
+=== before ===
+local file = io.open(path)
+
+assert(file ~= nil, "cannot open " .. path)
+=== after ===
+local file = io.open(path)
+assert(file ~= nil, "cannot open " .. path)

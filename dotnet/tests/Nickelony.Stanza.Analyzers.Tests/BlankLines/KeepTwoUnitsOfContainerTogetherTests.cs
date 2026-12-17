@@ -20,6 +20,64 @@ public sealed class KeepTwoUnitsOfContainerTogetherTests
 	private static readonly string[] s_views = ["", "#define B\n"];
 
 	[TestMethod]
+	[CrossCutting]
+	[DataRow("int total = 0;", "foreach (int n in new int[2])\n    total += n;", "ZA0063")]
+	[DataRow("int total = 0;", "if (total == 0)\n{\n    return;\n}", "ZA0058")]
+	[DataRow("if (x)\n{\n    return;\n}", "if (!x)\n{\n    return;\n}", "ZA0057")]
+	[DataRow(
+		"object item =\n    new();",
+		"System.Diagnostics.Debug.Assert(item != null);",
+		"ZA0060"
+	)]
+	[DataRow("int total = 0;", "if (total == 0) return;", "ZA0054")]
+	[DataRow("#pragma warning disable ZA0054\nint total = 0;", "if (total == 0) return;", "ZA0058")]
+	public async Task TheTwoUnitRuleTakesOnlySingleLinePairsFromKeepers(
+		string first,
+		string second,
+		string owner
+	)
+	{
+		string source = $"class C {{ void M(bool x) {{\n{first}\n\n{second}\n}} }}";
+		string fixedSource = $"class C {{ void M(bool x) {{\n{first}\n{second}\n}} }}";
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
+			DiagnosticDescriptors.KeepAccumulatorWithLoop,
+			DiagnosticDescriptors.KeepGuardWithBinding,
+			DiagnosticDescriptors.KeepGuardClausesTogether,
+			DiagnosticDescriptors.KeepNarrowingAssertionWithBinding,
+		]);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules);
+
+		Assert.HasCount(1, result.Diagnostics);
+		Assert.AreEqual(owner, result.Diagnostics[0].Id);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	public async Task ACommentAboveTheLoopKeepsTheGap()
+	{
+		const string source =
+			"int total = 0;\n\n// Count items.\nforeach (int n in new int[2])\n    total += n;";
+
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
+			source,
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepTwoUnitsOfContainerTogether,
+				DiagnosticDescriptors.SeparateMultiLineConstructs,
+				DiagnosticDescriptors.KeepAccumulatorWithLoop,
+			])
+		);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
 	public async Task TwoUnitContainerLosesItsBlankLine()
 	{
 		const string source = """

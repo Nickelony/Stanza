@@ -1,16 +1,84 @@
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Nickelony.Stanza.Analyzers.Arguments;
 
-/// <summary>Tells whether the member a call binds to is declared under a conditional directive.</summary>
+/// <summary>Checks for conditional declarations that can change overload resolution or argument names.</summary>
 internal static class ArgumentDeclarations
 {
+	public static bool MayVary(SemanticModel semanticModel, SyntaxNode call, ISymbol member, CancellationToken cancellationToken)
+	{
+		if (MayVaryAtSite(semanticModel, call, member, cancellationToken))
+			return true;
+
+		// The declaration that supplies a delegate or constructor type can stand outside the call.
+		foreach (SyntaxNode node in call.AncestorsAndSelf())
+		{
+			if (node is not (AnonymousFunctionExpressionSyntax or ImplicitObjectCreationExpressionSyntax))
+				continue;
+
+			if (ConditionalTypes.HasConditionalTarget(semanticModel, expression: node, cancellationToken, out SyntaxNode? owner))
+				return true;
+
+			// Speculation checks a lambda's argument owners, but spells a target-typed creation with its active type.
+			if (
+				node is ImplicitObjectCreationExpressionSyntax
+				&& owner is not null
+				&& (
+					!ArgumentBinding.CanCheckOwner(owner, cancellationToken)
+					|| semanticModel.GetSymbolInfo(owner, cancellationToken).Symbol is not { } symbol
+					|| MayVaryAtSite(semanticModel, call: owner, member: symbol, cancellationToken)
+				)
+			)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>Checks one owner without walking back up to the targets the caller already visits.</summary>
+	private static bool MayVaryAtSite(SemanticModel semanticModel, SyntaxNode call, ISymbol member, CancellationToken cancellationToken)
+	{
+		if (IsUnderAConditional(member, cancellationToken))
+			return true;
+
+		if (ArgumentBinding.FindArgumentList(call) is { } list && ConditionalCalls.HasConditionalInputs(semanticModel, list, cancellationToken))
+			return true;
+
+		if (
+			!call.SyntaxTree.GetRoot(cancellationToken).ContainsDirectives
+			|| ConditionalBlockTree.GetBlocks(call.SyntaxTree, cancellationToken).IsEmpty
+		)
+		{
+			return false;
+		}
+
+		// Even with fixed operands, another part of the declaring type can supply an operator.
+		if (
+			call is BinaryExpressionSyntax binary
+			&& (
+				ConditionalTypes.HasConditionalSource(semanticModel, binary.Left, cancellationToken)
+				|| ConditionalTypes.HasConditionalSource(semanticModel, binary.Right, cancellationToken)
+			)
+		)
+		{
+			return true;
+		}
+
+		if (call is AssignmentExpressionSyntax assignment && ConditionalTypes.HasConditionalSource(semanticModel, assignment.Left, cancellationToken))
+			return true;
+
+		return HiddenDeclarations.HasCandidate(semanticModel, call, receiver: ConditionalCalls.FindReceiver(call), member, cancellationToken);
+	}
+
 	/// <summary>Whether another view may declare the member with other parameter names or order.</summary>
 	/// <remarks>
-	/// A conditional block that holds the declaration or the parameter list counts, and one in the body does not.
+	/// A disabled overload can win after a name goes, even when the selected declaration has no directives.
 	/// </remarks>
 	public static bool IsUnderAConditional(ISymbol member, CancellationToken cancellationToken)
 	{
@@ -18,7 +86,7 @@ internal static class ArgumentDeclarations
 
 		foreach (SyntaxReference reference in declared.OriginalDefinition.DeclaringSyntaxReferences)
 		{
-			ConditionalBlockTree blocks = GetBlocks(reference.SyntaxTree, cancellationToken);
+			var blocks = ConditionalBlockTree.GetBlocks(reference.SyntaxTree, cancellationToken);
 
 			if (blocks.IsEmpty)
 				continue;
@@ -26,22 +94,10 @@ internal static class ArgumentDeclarations
 			SyntaxNode declaration = reference.GetSyntax(cancellationToken);
 			BaseParameterListSyntax? parameterList = declaration.ChildNodes().OfType<BaseParameterListSyntax>().FirstOrDefault();
 
-			if (blocks.IsAround(declaration.Span, parameterList?.Span))
+			if (blocks.IsAround(declaration.Span, parameterList?.Span) || HiddenDeclarations.HasOverload(declaration, declared, cancellationToken))
 				return true;
 		}
 
 		return false;
 	}
-
-	private static ConditionalBlockTree GetBlocks(SyntaxTree syntaxTree, CancellationToken cancellationToken)
-	{
-		return s_blocks.GetOrCompute(
-			syntaxTree,
-			state: cancellationToken,
-			static (tree, token) => ConditionalBlockTree.Read(StanzaCommentCache.GetConditionalBlockMarkers(tree, token))
-		);
-	}
-
-	/// <summary>Pairs the markers of a tree once, so a lookup searches blocks and reads no marker before it.</summary>
-	private static readonly WeakCache<SyntaxTree, ConditionalBlockTree> s_blocks = new();
 }

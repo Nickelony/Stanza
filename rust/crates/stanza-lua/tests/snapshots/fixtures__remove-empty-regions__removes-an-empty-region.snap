@@ -1,0 +1,5 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: remove-empty-regions (DeleteLines { lines: 2..6 })

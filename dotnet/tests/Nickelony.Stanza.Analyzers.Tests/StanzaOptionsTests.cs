@@ -53,6 +53,9 @@ public sealed class StanzaOptionsTests
 	}
 
 	[TestMethod]
+	[DataRow(null, "0", "120", 0, 0)]
+	[DataRow("80", "0", "120", 0, 80)]
+	[DataRow("0", "120", "90", 120, 0)]
 	[DataRow(null, null, null, 100, 100)]
 	[DataRow(null, null, "120", 120, 120)]
 	[DataRow(null, null, "off", 100, 100)]
@@ -89,8 +92,46 @@ public sealed class StanzaOptionsTests
 
 		Assert.AreEqual(
 			expectedDocWidth,
-			read.DocLayout!.Value.ContentWidth,
+			read.DocLayout?.ContentWidth ?? 0,
 			"the width of the comments."
+		);
+	}
+
+	[TestMethod]
+	[DataRow("0", null, 0, 1)]
+	[DataRow(null, "0", 1, 0)]
+	[DataRow("4", "bad", 4, 1)]
+	[DataRow("bad", "3", 1, 3)]
+	public void CodeAndMarkupCapsHaveIndependentDefaults(
+		string? code,
+		string? markup,
+		int expectedCode,
+		int expectedMarkup
+	)
+	{
+		Dictionary<string, string> values = [];
+
+		if (code is not null)
+			values["stanza_max_blank_lines"] = code;
+
+		if (markup is not null)
+			values["stanza_markup_max_blank_lines"] = markup;
+
+		var options = StanzaOptions.From(new FixedConfigOptions(values));
+
+		Assert.AreEqual(expectedCode, options.MaxBlankLines);
+		Assert.AreEqual(expectedMarkup, options.Markup.MaxBlankLines);
+	}
+
+	[TestMethod]
+	[DataRow(" nOnE ", "")]
+	[DataRow(" * ", "*")]
+	[DataRow("None, db", "None,db")]
+	public void ReceiverRootsKeepNamesButReadNoneAloneInAnyCase(string value, string expected)
+	{
+		Assert.AreEqual(
+			expected,
+			ReadRoots("stanza_receiver_roots", value, static options => options.ReceiverRoots)
 		);
 	}
 
@@ -121,7 +162,7 @@ public sealed class StanzaOptionsTests
 	[DataRow("none", "", DisplayName = "none")]
 	[DataRow(" none ", "", DisplayName = "none with spaces around it")]
 	[DataRow("none # no roots", "", DisplayName = "none before a comment")]
-	[DataRow("None", "None", DisplayName = "None in another case")]
+	[DataRow("None", "", DisplayName = "None in another case")]
 	[DataRow("none,", "none", DisplayName = "none with a separator")]
 	[DataRow("none, Verify", "Verify,none", DisplayName = "none beside another name")]
 	[DataRow("Verify, Check", "Check,Verify", DisplayName = "a list")]
@@ -139,7 +180,7 @@ public sealed class StanzaOptionsTests
 	[DataRow(" , ,", "", DisplayName = "a value of separators only")]
 	[DataRow("none", "", DisplayName = "none")]
 	[DataRow(" none ", "", DisplayName = "none with spaces around it")]
-	[DataRow("None", "None", DisplayName = "None in another case")]
+	[DataRow("None", "", DisplayName = "None in another case")]
 	[DataRow("none, Guard", "Guard,none", DisplayName = "none beside another name")]
 	[DataRow("Guard, Check", "Check,Guard", DisplayName = "a list")]
 	public void OnlyTheWordNoneListsNoGuardRoots(string? value, string expected)
@@ -180,7 +221,7 @@ public sealed class StanzaOptionsTests
 			"stanza_comment_banner_min_run" => read.MinBannerRun,
 			"stanza_min_lines_to_name_endif" => read.MinLinesToNameEndif,
 			"stanza_markup_max_blank_lines" => read.Markup.MaxBlankLines,
-			"stanza_doc_max_line_length" => read.DocLayout!.Value.ContentWidth,
+			"stanza_doc_max_line_length" => read.DocLayout?.ContentWidth ?? 0,
 			"stanza_doc_indent_size" => read.DocLayout!.Value.IndentSize,
 			"stanza_doc_min_tail_words" => read.DocLayout!.Value.MinTailWords,
 			"stanza_doc_min_line_words" => read.DocLayout!.Value.MinLineWords,

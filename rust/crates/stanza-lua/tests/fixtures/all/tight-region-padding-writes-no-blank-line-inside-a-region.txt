@@ -1,0 +1,74 @@
+=== region-padding ===
+tight
+=== before ===
+local M = {}
+--#region Helpers
+local function a() end
+local function b() end
+--#endregion Helpers
+
+--#region Work
+if x then
+  y()
+end
+--#endregion Work
+
+--#region More
+-- a plain comment
+z()
+w()
+--#endregion More
+
+--#region Docs
+--- doc
+function M.f() end
+--#endregion Docs
+
+local function m()
+  prep()
+
+  --#region Locals
+  local c = 1
+  local d = 2
+  f(c, d)
+  --#endregion Locals
+end
+
+return M
+=== after ===
+local M = {}
+
+--#region Helpers
+local function a() end
+local function b() end
+--#endregion Helpers
+
+--#region Work
+if x then
+  y()
+end
+--#endregion Work
+
+--#region More
+-- a plain comment
+z()
+w()
+--#endregion More
+
+--#region Docs
+--- doc
+function M.f() end
+--#endregion Docs
+
+local function m()
+  prep()
+
+  --#region Locals
+  local c = 1
+  local d = 2
+
+  f(c, d)
+  --#endregion Locals
+end
+
+return M

@@ -1,0 +1,9 @@
+=== before ===
+local x = compute()
+
+local y = x + f(function() end)
+use(y)
+=== after ===
+local x = compute()
+local y = x + f(function() end)
+use(y)

@@ -50,7 +50,7 @@ a machine-owned manifest such as `AnalyzerReleases.*.md`, and a JSON value, sinc
 
 ## Code comments
 
-- The Stanza rules `.editorconfig` enables lay out `///` comments,
+- The Stanza rules the repository enables lay out `///` comments,
   from the wrap width to the element order and the closing period.
   `dotnet/format.ps1` applies them and the build reports what is left,
   so write the words and let the tooling settle the layout.
@@ -127,7 +127,9 @@ Install and a first successful command come before any explanation.
 ## Living documentation
 
 - Open work is tracked outside the repository, so no page carries a plan or a list of work to do.
-- `CHANGELOG.md` records each user-visible change under `## [Unreleased]` until its release; nothing else keeps a log of completed work.
+- `CHANGELOG.md` records user-visible changes to the C# packages under `## [Unreleased]` until release.
+  The JS packages, the Python package, `stanza-rs` and `stanza-lua` each have a changelog of their own, as [Releasing](CONTRIBUTING.md#releasing) lists.
+  Nothing else keeps a log of completed work.
 - A design note that outlives its change is rewritten as durable rationale beside the code it describes.
   The model and the rejected alternatives stay; the process identifiers and estimates go.
 - Superseded material is deleted, not kept in the tree.
@@ -153,6 +155,7 @@ A longer run is split, or its fact moves to the page that owns it; it is never c
   and the mark closing the clause stays on the line.
   A wrapped line opens on a word, never on a mark or a list bullet.
 - A line never runs past 150 columns, link targets not counted, so a longer clause breaks at a comma or a conjunction.
+  A table row is exempt, as it cannot wrap.
 - US English, with "ID" and "IDs" in capitals. Write " - ", never a typographic dash such as an em or en dash.
 
 Vale fails on a longer run, a banned phrase, a British spelling, a lowercase ID or a typographic dash,

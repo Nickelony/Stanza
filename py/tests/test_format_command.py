@@ -1,4 +1,4 @@
-"""The `format` command runs the formatter, then the rules, and checks that the formatter keeps the result."""
+"""The `format` command runs the formatter, then the rules, and checks that the two settle on the result."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+
 from pathlib import Path
 from typing import Literal
 
@@ -64,11 +65,11 @@ def test_the_formatter_runs_before_the_rules(tool: str, tmp_path: Path) -> None:
     _require(tool)
     path = write_file(tmp_path, "a.py", JOINABLE)
 
-    assert run(["format", "--formatter", tool, "--level", "moderate", str(path)]) == 0
+    assert run(["format", "--formatter", tool, "--level", "stanza", str(path)]) == 0
     assert path.read_text() == JOINED
 
     # The rules first and the formatter second leave padding beside a call the formatter joins.
-    padded = fix(JOINABLE, Config.create("moderate")).text
+    padded = fix(JOINABLE, Config.create("stanza")).text
     assert run_formatter(tool, padded) != JOINED
 
 
@@ -78,7 +79,7 @@ def test_a_second_run_changes_nothing_and_a_check_passes(tool: str, tmp_path: Pa
 
     messy = "import os\nx=1\ny = 2\ndef f(a,b):\n  if a: return b\n  return a\nprint(f(1,2))\n"
     path = write_file(tmp_path, "a.py", messy)
-    arguments = ["--formatter", tool, "--level", "strong"]
+    arguments = ["--formatter", tool, "--level", "stanza"]
 
     assert run(["format", *arguments, str(path)]) == 0
 
@@ -86,7 +87,7 @@ def test_a_second_run_changes_nothing_and_a_check_passes(tool: str, tmp_path: Pa
     stamp = path.stat().st_mtime_ns
 
     assert run_formatter(tool, formatted) == formatted
-    assert fix(formatted, Config.create("strong")).text == formatted
+    assert fix(formatted, Config.create("stanza")).text == formatted
     assert run(["format", *arguments, str(path)]) == 0
     assert path.stat().st_mtime_ns == stamp
     assert run(["format", "--check", *arguments, str(path)]) == 0
@@ -97,7 +98,7 @@ def test_a_check_changes_nothing_and_exits_with_one(tool: str, tmp_path: Path) -
     _require(tool)
     path = write_file(tmp_path, "a.py", JOINABLE)
 
-    assert run(["format", "--check", "--formatter", tool, "--level", "moderate", str(path)]) == 1
+    assert run(["format", "--check", "--formatter", tool, "--level", "recommended", str(path)]) == 1
     assert path.read_text() == JOINABLE
 
 
@@ -126,12 +127,16 @@ def test_a_formatter_that_undoes_the_fix_is_a_settle_failure(
 
     monkeypatch.setattr("nickelony_stanza.cli.find_formatter", lambda *args: _undo_formatter())
 
-    assert run(["format", "--level", "none", "--enable", "ZA3201", str(path)]) == 1
+    assert run(["format", "--level", "none", "--last-word", "formatter", "--enable", "ZA3201", str(path)]) == 1
     assert path.read_text() == SEPARATED
 
     captured = capsys.readouterr()
 
-    assert f"{path}: unsettled: fake changes what the rules wrote" in captured.err
+    assert (
+        f"{path}: unsettled: fake changes what the rules wrote. Run the command again. If this repeats, disable the rule"
+        in captured.err
+    )
+
     assert "1 file formatted, 1 unsettled." in captured.err
 
 
@@ -142,17 +147,46 @@ def test_a_check_reports_a_settle_failure_without_writing(
 
     monkeypatch.setattr("nickelony_stanza.cli.find_formatter", lambda *args: _undo_formatter())
 
-    assert run(["format", "--check", "--level", "none", "--enable", "ZA3201", str(path)]) == 1
+    assert (
+        run(["format", "--check", "--last-word", "formatter", "--level", "none", "--enable", "ZA3201", str(path)]) == 1
+    )
+
     assert path.read_text() == TIGHT
     assert "unsettled" in capsys.readouterr().err
 
 
+def test_stanza_with_the_last_word_writes_back_what_the_formatter_removes_and_settles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_file(tmp_path, "a.py", TIGHT)
+
+    monkeypatch.setattr("nickelony_stanza.cli.find_formatter", lambda *args: _undo_formatter())
+
+    # The repository's own pyproject.toml gives the formatter the last word, so the run names the default.
+    stanza = ["--last-word", "stanza", "--level", "none", "--enable", "ZA3201", str(path)]
+
+    assert run(["format", *stanza]) == 0
+    assert path.read_text() == SEPARATED
+    assert run(["format", "--check", *stanza]) == 0
+    assert ": unsettled:" not in capsys.readouterr().err
+
+
 def test_the_pipeline_reports_a_text_the_formatter_changes_as_unsettled() -> None:
     document = read_document(TIGHT.encode())
-    result = run_pipeline(document, Config.create("none", enable=["ZA3201"]), _undo_formatter(), "a.py")
+    config = Config.create("none", enable=["ZA3201"], last_word="formatter")
+    result = run_pipeline(document, config, _undo_formatter(), "a.py")
 
     assert result.text == SEPARATED
     assert not result.is_settled
+
+
+def test_the_pipeline_ends_with_the_rules_when_stanza_has_the_last_word() -> None:
+    result = run_pipeline(
+        read_document(TIGHT.encode()), Config.create("none", enable=["ZA3201"]), _undo_formatter(), "a.py"
+    )
+
+    assert result.text == SEPARATED
+    assert result.is_settled
 
 
 def test_the_pipeline_fixes_again_when_the_formatter_changes_the_fixed_text_and_settles_on_the_next_run(
@@ -160,7 +194,8 @@ def test_the_pipeline_fixes_again_when_the_formatter_changes_the_fixed_text_and_
 ) -> None:
     counter = tmp_path / "calls.txt"
     formatter = Formatter("fake", (sys.executable, "-c", ONCE, str(counter)))
-    result = run_pipeline(read_document(TIGHT.encode()), Config.create("none", enable=["ZA3201"]), formatter, "a.py")
+    config = Config.create("none", enable=["ZA3201"], last_word="formatter")
+    result = run_pipeline(read_document(TIGHT.encode()), config, formatter, "a.py")
 
     assert result.text == SEPARATED
     assert result.is_settled
@@ -272,7 +307,6 @@ def test_a_formatter_in_the_current_directory_is_never_started(tmp_path: Path, m
             find_formatter(name)
 
     real = _plant(installed, "ruff")
-
     found = find_formatter("ruff")
 
     assert found is not None

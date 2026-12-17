@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { Linter } from 'eslint';
+import { Linter } from 'eslint';
 
 import {
 	defaultAssertionRoots,
@@ -12,12 +12,14 @@ import {
 	defaultMaxLooseRunSize,
 	defaultReceiverComparison,
 	defaultReceiverRoots,
+	defaultReturnGaps,
+	defaultSuppressionBlockPadding,
 	defaultTestRoots,
 	greatestMaxLooseRunSize,
 	leastMaxLooseRunSize,
 	readSharedSettings,
 } from '../src/analysis/environment.ts';
-import { rules } from '../src/index.ts';
+import { configs, rules } from '../src/index.ts';
 
 import { fix, readRuleLevel } from './helpers.ts';
 
@@ -36,21 +38,24 @@ const filenames: Record<string, string> = {
 	'keep-single-line-jsx-children-together': 'file.tsx',
 	'keep-multi-line-jsx-children-together': 'file.tsx',
 	'separate-commented-jsx-children': 'file.tsx',
+	'remove-jsx-element-padding': 'file.tsx',
 };
 
 /** The entry of the rule for the examples of a page that show an option, by the position of the example; the others run with the defaults. */
 const fenceEntries: Record<string, Linter.RuleEntry[]> = {
 	'separate-import-groups': ['error', ['error', { typeImports: true }]],
+	'separate-region-markers': ['error', ['error', { regionPadding: 'tight' }]],
 };
 
 const fenceSettings: Record<string, Record<string, unknown>[]> = {
+	'separate-jump-statements': [{}, { stanza: { returnGaps: 'multiline-or-unrelated' } }, { stanza: { returnGaps: 'unrelated' } }],
 	'separate-receiver-groups': [{ stanza: { receiverRoots: ['*'], receiverComparison: 'path' } }, { stanza: { receiverRoots: ['*'] } }],
 	'keep-receiver-groups-together': [{ stanza: { receiverRoots: ['db'] } }],
 };
 
-/** Reads the TypeScript fences of a page. */
-function readFences(page: string): string[] {
-	return [...page.matchAll(new RegExp(`^${fence}ts\n([\\s\\S]*?)\n${fence}$`, 'gm'))].map((match) => match[1] ?? '');
+/** Reads the fences of a page for the given language. */
+function readFences(page: string, language: 'ts' | 'js' = 'ts'): string[] {
+	return [...page.matchAll(new RegExp(`^${fence}${language}\n([\\s\\S]*?)\n${fence}$`, 'gm'))].map((match) => match[1] ?? '');
 }
 
 /** Splits a Before and After example into the source to fix, the text the fix writes and the texts it leaves as written; an example of only Unchanged texts has no source. */
@@ -93,6 +98,7 @@ describe('the rule pages', () => {
 
 			for (const [index, example] of fences.entries()) {
 				const { source, expected, unchanged } = splitExample(example);
+
 				const enabled: Record<string, Linter.RuleEntry> = { [name]: fenceEntries[name]?.[index] ?? 'error', ...companions[name] };
 				const settings = fenceSettings[name]?.[index] ?? {};
 
@@ -112,6 +118,10 @@ describe('the rule pages', () => {
 		for (const name of Object.keys(rules)) {
 			const page = readFileSync(`${pagesDirectory}${name}.md`, 'utf8');
 			assert.equal(/^\*\*Level: ([a-z-]+)\.\*\*$/m.exec(page)?.[1], readRuleLevel(name), name);
+
+			if (readRuleLevel(name) === 'recommended') {
+				assert.ok(page.includes('](https://'), name);
+			}
 		}
 	});
 
@@ -156,13 +166,20 @@ describe('the loose run limit', () => {
 });
 
 describe('the readme', () => {
-	it('shows the real fix of separate-jump-statements in its example', () => {
-		const fences = readFences(readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8'));
-		const { source, expected } = splitExample(fences[0] ?? '');
+	it('shows how the Recommended preset keeps the JSDoc block with the class', () => {
+		const page = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+		const examples = readFences(page, 'js').filter((text) => text.startsWith('/**'));
 
-		assert.equal(fences.length, 1);
+		const [source, expected] = examples;
+
+		assert.equal(examples.length, 2);
 		assert.ok(source !== undefined);
-		assert.equal(fix(source, { 'separate-jump-statements': 'error' }), expected);
+
+		const result = new Linter().verifyAndFix(source, configs.recommended, { filename: 'order.js' });
+
+		assert.ok(result.fixed);
+		assert.deepEqual(result.messages, []);
+		assert.equal(result.output, expected);
 	});
 });
 
@@ -178,10 +195,12 @@ describe('the settings', () => {
 		assertionRoots: defaultAssertionRoots,
 		declarationShapes: defaultDeclarationShapes,
 		receiverRoots: defaultReceiverRoots,
+		returnGaps: defaultReturnGaps,
 		receiverComparison: defaultReceiverComparison,
 		testRoots: defaultTestRoots,
 		guardRoots: defaultGuardRoots,
 		maxLooseRunSize: defaultMaxLooseRunSize,
+		suppressionBlockPadding: defaultSuppressionBlockPadding,
 	};
 
 	/** Reads the keys a text shows as `key: ['name', ...]` or `key: 3`, with the names or the number each gives. */

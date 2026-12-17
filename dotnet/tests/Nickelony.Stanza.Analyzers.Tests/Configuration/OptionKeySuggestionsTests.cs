@@ -39,7 +39,11 @@ public sealed class OptionKeySuggestionsTests
 		string key = "stanza_doc_min_liil_words";
 
 		Assert.AreEqual(OptionKeys.DocMinLineWords, OptionKeySuggestions.FindNearest(key));
-		Assert.IsLessThan(0, string.CompareOrdinal(OptionKeys.DocMinLineWords, OptionKeys.DocMinTailWords));
+
+		Assert.IsLessThan(
+			0,
+			string.CompareOrdinal(OptionKeys.DocMinLineWords, OptionKeys.DocMinTailWords)
+		);
 	}
 
 	[TestMethod]

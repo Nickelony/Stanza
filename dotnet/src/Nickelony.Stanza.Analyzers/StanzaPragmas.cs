@@ -19,8 +19,14 @@ internal static class StanzaPragmas
 	public static bool IsSilencedByPragma(SyntaxTree syntaxTree, string ruleId, int position, CancellationToken cancellationToken) =>
 		GetPragmaIndex(syntaxTree, cancellationToken).GetTimeline(ruleId).IsSilencedAt(position);
 
-	private static PragmaIndex GetPragmaIndex(SyntaxTree syntaxTree, CancellationToken cancellationToken) =>
-		s_pragmaCache.GetOrCompute(syntaxTree, state: cancellationToken, static (tree, token) => new PragmaIndex(ReadPragmaWarningDirectives(tree, token)));
+	private static PragmaIndex GetPragmaIndex(SyntaxTree syntaxTree, CancellationToken cancellationToken)
+	{
+		return s_pragmaCache.GetOrCompute(
+			syntaxTree,
+			state: cancellationToken,
+			static (tree, token) => new PragmaIndex(ReadPragmaWarningDirectives(tree, token))
+		);
+	}
 
 	private static ImmutableArray<PragmaDirective> ReadPragmaWarningDirectives(SyntaxTree syntaxTree, CancellationToken cancellationToken)
 	{

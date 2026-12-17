@@ -162,9 +162,20 @@ internal static class RegionEdits
 		// The stack matches each closing marker with the innermost open region.
 		Stack<RegionDirectiveTriviaSyntax> open = new();
 
-		foreach (SyntaxTrivia trivia in StanzaCommentCache.GetRegionMarkers(syntaxTree, cancellationToken))
+		ImmutableArray<SyntaxTrivia> verified = StanzaCommentCache.GetRegionMarkers(syntaxTree, cancellationToken);
+		int index = 0;
+
+		foreach (SyntaxTrivia trivia in StanzaCommentCache.GetAllRegionMarkers(syntaxTree, cancellationToken))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
+
+			if (index == verified.Length || verified[index].SpanStart != trivia.SpanStart)
+			{
+				open.Clear();
+				continue;
+			}
+
+			index++;
 
 			if (trivia.GetStructure() is RegionDirectiveTriviaSyntax region)
 			{
@@ -305,9 +316,12 @@ internal static class RegionEdits
 	{
 		List<(int Start, int End)> runs = [];
 
-		foreach (SyntaxTrivia trivia in StanzaCommentCache.GetRegionMarkers(syntaxTree, cancellationToken))
+		ImmutableArray<SyntaxTrivia> markers = StanzaCommentCache.GetRegionMarkers(syntaxTree, cancellationToken);
+
+		for (int markerIndex = 0; markerIndex < markers.Length; markerIndex++)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
+			SyntaxTrivia trivia = markers[markerIndex];
 
 			if (trivia.GetStructure() is not RegionDirectiveTriviaSyntax)
 				continue;
@@ -315,7 +329,7 @@ internal static class RegionEdits
 			if (!TryReadList(trivia, out SyntaxTriviaList list, out int index))
 				continue;
 
-			if (!TryReadEmptyRegion(list, index, out int endIndex))
+			if (!TryReadEmptyRegion(list, index, markers, markerIndex, out int endIndex))
 				continue;
 
 			int startLineIndex = GetLineIndex(sourceText, trivia.SpanStart);
@@ -348,7 +362,7 @@ internal static class RegionEdits
 		return true;
 	}
 
-	private static bool TryReadEmptyRegion(SyntaxTriviaList list, int index, out int endIndex)
+	private static bool TryReadEmptyRegion(SyntaxTriviaList list, int index, ImmutableArray<SyntaxTrivia> markers, int markerIndex, out int endIndex)
 	{
 		int depth = 1;
 
@@ -358,6 +372,11 @@ internal static class RegionEdits
 
 			if (IsLayoutOrDocumentationExterior(trivia))
 				continue;
+
+			markerIndex++;
+
+			if (markerIndex == markers.Length || markers[markerIndex].SpanStart != trivia.SpanStart)
+				break;
 
 			if (trivia.GetStructure() is RegionDirectiveTriviaSyntax)
 			{

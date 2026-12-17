@@ -30,9 +30,23 @@ ReceiverComparison = Literal["root", "path"]
 
 DEFAULT_RECEIVER_COMPARISON: ReceiverComparison = "root"
 
-DeclarationShapes = Literal["merge", "split"]
+# How the region rule reads the lines inside a region: a blank line below the opening marker and above the closing one,
+# or none.
+RegionPadding = Literal["padded", "tight"]
+DEFAULT_REGION_PADDING: RegionPadding = "padded"
 
-DEFAULT_DECLARATION_SHAPES: DeclarationShapes = "merge"
+# How the suppression rules read the lines inside a suppression block, with the words of the region padding.
+SuppressionBlockPadding = RegionPadding
+DEFAULT_SUPPRESSION_BLOCK_PADDING: SuppressionBlockPadding = "tight"
+
+ReturnGaps = Literal["multiline", "multiline-or-unrelated", "unrelated"]
+DEFAULT_RETURN_GAPS: ReturnGaps = "multiline"
+
+BaseCallGaps = Literal["both", "opening", "closing"]
+DEFAULT_BASE_CALL_GAPS: BaseCallGaps = "both"
+
+DeclarationShapes = Literal["merge", "split"]
+DEFAULT_DECLARATION_SHAPES: DeclarationShapes = "split"
 
 # Whether an identifier that carries its parameter's name may stay unnamed.
 NamedArgumentMatch = Literal["allow", "require"]
@@ -73,3 +87,7 @@ class Options:
     receiver_roots: tuple[str, ...] = ()
     declaration_shapes: DeclarationShapes = DEFAULT_DECLARATION_SHAPES
     receiver_comparison: ReceiverComparison = DEFAULT_RECEIVER_COMPARISON
+    region_padding: RegionPadding = DEFAULT_REGION_PADDING
+    suppression_block_padding: SuppressionBlockPadding = DEFAULT_SUPPRESSION_BLOCK_PADDING
+    base_call_gaps: BaseCallGaps = DEFAULT_BASE_CALL_GAPS
+    return_gaps: ReturnGaps = DEFAULT_RETURN_GAPS

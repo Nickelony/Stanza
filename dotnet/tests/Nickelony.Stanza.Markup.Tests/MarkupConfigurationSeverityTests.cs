@@ -1,8 +1,9 @@
+using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Configuration;
 using Nickelony.Stanza.Markup.Core.DocComments;
-using Nickelony.Stanza.Markup.Core.Formatting;
 using Nickelony.Stanza.Markup.Core.Options;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Tests.Shared;
 
@@ -11,8 +12,9 @@ namespace Nickelony.Stanza.Markup.Tests;
 [TestClass]
 public sealed class MarkupConfigurationSeverityTests
 {
+	// Only a csharp_ key takes a severity suffix, so a colon in a stanza_ value is part of it, as Roslyn hands it to the analyzer.
 	[TestMethod]
-	public void ASeveritySuffixIsNotPartOfAStanzaValue()
+	public void AStanzaValueKeepsItsColon()
 	{
 		using TempDirectory directory = new();
 
@@ -28,8 +30,31 @@ public sealed class MarkupConfigurationSeverityTests
 			out MarkupNotices notices
 		);
 
-		Assert.AreEqual(3, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
-		Assert.IsEmpty(notices.Items);
+		Assert.AreEqual(1, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
+		Assert.HasCount(1, notices.Items);
+		Assert.Contains("'3:suggestion'", notices.Items[0].Message);
+	}
+
+	[TestMethod]
+	public void ACSharpValueDropsItsSeveritySuffix()
+	{
+		Assert.AreEqual(
+			"true",
+
+			MarkupOptionReader.StripCommentAndSeverity(
+				"csharp_style_var_elsewhere",
+				" true:suggestion # note"
+			)
+		);
+
+		Assert.AreEqual(
+			"ui:Separator",
+
+			MarkupOptionReader.StripCommentAndSeverity(
+				"stanza_markup_separated_elements",
+				" ui:Separator # note"
+			)
+		);
 	}
 
 	// A null severity writes no line for the rule.
@@ -91,11 +116,6 @@ public sealed class MarkupConfigurationSeverityTests
 			out _
 		);
 
-		Assert.IsTrue(
-			MarkupFormatter.Format(source, new MarkupOptions(MarkupProfiles.Xml.Policy)).HasEdits,
-			"the rule has to run when nothing turns it off."
-		);
-
 		MarkupFormatResult result = MarkupFormatter.Format(
 			source,
 			configuration.GetOptions(path, MarkupProfiles.Xml)
@@ -104,6 +124,52 @@ public sealed class MarkupConfigurationSeverityTests
 		Assert.IsFalse(
 			result.HasEdits,
 			$"{id} is set to none, so the tool must leave the text alone."
+		);
+
+		_ = directory.Write(
+			".editorconfig",
+
+			MarkupFixtures.EditorConfig(
+				"[*.xml]\ndotnet_analyzer_diagnostic.category-Stanza.Layout.severity = none\n"
+			)
+		);
+
+		MarkupConfiguration bulk = MarkupFixtures.CreateConfiguration(directory.Root, out _);
+
+		Assert.IsTrue(
+			MarkupFormatter.Format(source, bulk.GetOptions(path, MarkupProfiles.Xml)).HasEdits,
+			$"The analyzer category disabled {id} in stanza-markup."
+		);
+	}
+
+	// The tool ships these on, so the line that asks for the shipped setting keeps them on.
+	[TestMethod]
+	[DataRow("ZA2001", "<root>\n  <a>\n    1\n  </a>\n  <b>\n    2\n  </b>\n</root>\n")]
+	[DataRow("ZA2006", "<root>\n  <a>1</a>\n\n\n  <b>2</b>\n</root>\n")]
+	[DataRow("ZA2007", "<root>\n  <!--note-->\n  <a>1</a>\n</root>\n")]
+	public void ADefaultSeverityKeepsOnTheRulesThatAlwaysRan(string id, string source)
+	{
+		using TempDirectory directory = new();
+		string path = directory.Write("sample.xml", source);
+
+		_ = directory.Write(
+			".editorconfig",
+			MarkupFixtures.EditorConfig($"[*.xml]\ndotnet_diagnostic.{id}.severity = default\n")
+		);
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out _
+		);
+
+		MarkupFormatResult result = MarkupFormatter.Format(
+			source,
+			configuration.GetOptions(path, MarkupProfiles.Xml)
+		);
+
+		Assert.IsTrue(
+			result.Edits.Any(edit => edit.Id == id),
+			$"{id} is set to default, which the tool ships on."
 		);
 	}
 

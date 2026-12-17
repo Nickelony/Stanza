@@ -1,11 +1,13 @@
 import commentedSiblings from '../../src/rules/separate-commented-siblings.ts';
 import directives from '../../src/rules/separate-directives.ts';
+import documentedSiblings from '../../src/rules/separate-documented-siblings.ts';
+import fileHeader from '../../src/rules/separate-file-header.ts';
 import guardClauses from '../../src/rules/separate-guard-clauses.ts';
 import importSection from '../../src/rules/separate-import-section.ts';
 import jumpStatements from '../../src/rules/separate-jump-statements.ts';
 import memberGroups from '../../src/rules/separate-member-groups.ts';
 import testBlocks from '../../src/rules/separate-test-blocks.ts';
-import { createRuleTester, lines } from '../helpers.ts';
+import { createRuleTester, crlf, lines } from '../helpers.ts';
 
 const tester = createRuleTester();
 
@@ -137,8 +139,26 @@ tester.run('separate-commented-siblings', commentedSiblings as never, {
 		{ code: lines('open();', '// eslint-disable-next-line no-console', 'console.log(1);') },
 		{ code: lines('open(); // trailing', 'read();') },
 		{ code: lines('open();', '/* istanbul ignore next */', 'read();') },
+		{ code: lines('open();', '/** @ts-ignore */', 'read();'), name: 'a tool directive behind two stars stays adjacent' },
+
+		{
+			code: lines('class A {', '  a = 1;', '  /** @ts-expect-error */', '  b: number = "x";', '}'),
+			name: 'a member directive behind two stars stays adjacent',
+		},
+
 		{ code: lines('open();', '// heading', 'if (x) {', '  read();', '}') },
 		{ code: lines('class A {', '  a = 1;', '', '  // the size', '  size = 2;', '}') },
+		{ code: lines('open();', '/**', ' * Reads.', ' */', 'read();'), name: 'a JSDoc block is left to separate-documented-siblings' },
+
+		{
+			code: lines('interface A {', '  a: string;', '  /** The size. */', '  size: number;', '}'),
+			name: 'a documented member is left to separate-documented-siblings',
+		},
+
+		{
+			code: lines('open();', '// Remember this.', '/** Reads the file. */', 'read();'),
+			name: 'a run that holds a JSDoc block is left to separate-documented-siblings',
+		},
 	],
 
 	invalid: [
@@ -155,14 +175,85 @@ tester.run('separate-commented-siblings', commentedSiblings as never, {
 		},
 
 		{
+			code: lines('open();', '/* Reads the file. */', 'read();'),
+			output: lines('open();', '', '/* Reads the file. */', 'read();'),
+			errors: 1,
+			name: 'a plain block comment',
+		},
+
+		{
+			code: lines('open();', '/*', ' * Reads.', ' */', 'read();'),
+			output: lines('open();', '', '/*', ' * Reads.', ' */', 'read();'),
+			errors: 1,
+			name: 'a plain block comment of several lines',
+		},
+
+		{
+			code: lines('open();', '/*** Reads the file. ***/', 'read();'),
+			output: lines('open();', '', '/*** Reads the file. ***/', 'read();'),
+			errors: 1,
+			name: 'a banner of stars is no JSDoc block',
+		},
+
+		{
+			code: lines('class A {', '  a = 1;', '  // the size', '  size = 2;', '}'),
+			output: lines('class A {', '  a = 1;', '', '  // the size', '  size = 2;', '}'),
+			errors: 1,
+		},
+
+		{
+			code: lines('open();', '// @ts-expect-error', '// Reads the file.', 'read(1);'),
+			output: lines('open();', '', '// @ts-expect-error', '// Reads the file.', 'read(1);'),
+			errors: 1,
+		},
+	],
+});
+
+tester.run('separate-documented-siblings', documentedSiblings as never, {
+	valid: [
+		{ code: lines('/** Opens the file. */', 'open();', 'read();') },
+		{ code: lines('open();', '', '/** Reads the file. */', 'read();') },
+		{ code: lines('open(); /** trailing */', 'read();') },
+		{ code: lines('open();', '// Reads the file.', 'read();'), name: 'a plain comment is left to separate-commented-siblings' },
+		{ code: lines('open();', '/* Reads the file. */', 'read();'), name: 'a plain block comment is left to separate-commented-siblings' },
+		{ code: lines('open();', '/*** Reads the file. ***/', 'read();'), name: 'a banner of stars is no JSDoc block' },
+		{ code: lines('open();', '/**/', 'read();'), name: 'an empty block is no JSDoc block' },
+		{ code: lines('open();', '/** @ts-ignore */', 'read();'), name: 'a tool directive behind two stars is no JSDoc block' },
+
+		{
+			code: lines('open();', '/** Reads the file. */', 'if (x) {', '  read();', '}'),
+			name: 'a multi-line unit is left to separate-multi-line-constructs',
+		},
+
+		{ code: lines('class A {', '  a = 1;', '', '  /** The size. */', '  size = 2;', '}') },
+		{ code: lines('export function a() {}', '', '/** Reads. */', 'export function b() {}') },
+		{ code: lines('const a = 1;', '/** Reads. */', 'function b() {', '  return 1;', '}'), name: 'a documented function of several lines' },
+	],
+
+	invalid: [
+		{
 			code: lines('open();', '/**', ' * Reads.', ' */', 'read();'),
 			output: lines('open();', '', '/**', ' * Reads.', ' */', 'read();'),
 			errors: 1,
 		},
 
 		{
-			code: lines('class A {', '  a = 1;', '  // the size', '  size = 2;', '}'),
-			output: lines('class A {', '  a = 1;', '', '  // the size', '  size = 2;', '}'),
+			code: lines('open();', '/** v8 heap limit. */', 'read();'),
+			output: lines('open();', '', '/** v8 heap limit. */', 'read();'),
+			errors: 1,
+			name: 'a word that names a tool directive only behind one star is documentation',
+		},
+
+		{
+			code: lines('open();', '/**', '  @ts-ignore', '*/', 'read();'),
+			output: lines('open();', '', '/**', '  @ts-ignore', '*/', 'read();'),
+			errors: 1,
+			name: 'a directive below the first line of the block is documentation',
+		},
+
+		{
+			code: lines('open();', '/** Reads the file. */', 'read();'),
+			output: lines('open();', '', '/** Reads the file. */', 'read();'),
 			errors: 1,
 		},
 
@@ -173,8 +264,47 @@ tester.run('separate-commented-siblings', commentedSiblings as never, {
 		},
 
 		{
-			code: lines('open();', '// @ts-expect-error', '// Reads the file.', 'read(1);'),
-			output: lines('open();', '', '// @ts-expect-error', '// Reads the file.', 'read(1);'),
+			code: lines('class A {', '  a = 1;', '  /** The size. */', '  size = 2;', '}'),
+			output: lines('class A {', '  a = 1;', '', '  /** The size. */', '  size = 2;', '}'),
+			errors: 1,
+		},
+
+		{
+			code: lines('type A = {', '  a: string;', '  /** The size. */', '  size: number;', '};'),
+			output: lines('type A = {', '  a: string;', '', '  /** The size. */', '  size: number;', '};'),
+			errors: 1,
+		},
+
+		{
+			code: lines('export const a = 1;', '/** The size. */', 'export const size = 2;'),
+			output: lines('export const a = 1;', '', '/** The size. */', 'export const size = 2;'),
+			errors: 1,
+		},
+
+		{
+			code: lines('open();', '// @ts-expect-error', '/** Reads the file. */', 'read(1);'),
+			output: lines('open();', '', '// @ts-expect-error', '/** Reads the file. */', 'read(1);'),
+			errors: 1,
+			name: 'a tool directive above the block travels with it',
+		},
+
+		{
+			code: lines('open();', '// Remember this.', '/** Reads the file. */', 'read();'),
+			output: lines('open();', '', '// Remember this.', '/** Reads the file. */', 'read();'),
+			errors: 1,
+			name: 'a run of comments that holds a JSDoc block',
+		},
+
+		{
+			code: crlf(lines('open();', '/** Reads the file. */', 'read();')),
+			output: crlf(lines('open();', '', '/** Reads the file. */', 'read();')),
+			errors: 1,
+			name: 'a file with CRLF line endings',
+		},
+
+		{
+			code: lines('open(); // trailing', '/** Reads the file. */', 'read();'),
+			output: lines('open(); // trailing', '', '/** Reads the file. */', 'read();'),
 			errors: 1,
 		},
 	],
@@ -264,6 +394,105 @@ tester.run('separate-directives', directives as never, {
 		{
 			code: lines('#!/usr/bin/env node', '// the entry', 'run();'),
 			output: lines('#!/usr/bin/env node', '', '// the entry', 'run();'),
+			errors: 1,
+		},
+	],
+});
+
+tester.run('separate-file-header', fileHeader as never, {
+	valid: [
+		{ code: lines('// Copyright', '', "import a from 'a';") },
+		{ code: lines('// Copyright', '', '// About a', "import a from 'a';"), name: 'a comment that a blank line sets apart leads the import' },
+		{ code: lines('// Copyright') },
+		{ code: lines('// Copyright', '/* More */') },
+
+		{
+			code: lines('// Copyright', '// #region Imports', '// Header 2', "import a from 'a';", '// #endregion'),
+			name: 'a run that holds a paired region marker is no header, so the region rules judge the lines beside the marker',
+		},
+
+		{
+			code: lines('// Copyright', '// #region Imports', "import a from 'a';", '// #endregion'),
+			name: 'a header directly above a paired region opener keeps its gap as written',
+		},
+
+		{ code: lines('// Entry point.', 'run();'), name: 'a plain comment above a statement may describe it' },
+		{ code: lines('// About f.', 'function f() {}') },
+		{ code: lines('/** Runs the job. */', 'export function run() {}'), name: 'a JSDoc block belongs to its declaration' },
+		{ code: lines('// @ts-check', '', 'run();') },
+		{ code: lines('// eslint-disable-next-line no-console', "import a from 'a';"), name: 'a directive for the next line stays with it' },
+		{ code: lines('// @ts-expect-error', "import a from 'a';") },
+		{ code: lines('/** @ts-ignore */', "import a from 'a';", 'run(a);'), name: 'a directive behind two stars stays with the import' },
+		{ code: lines('/* eslint-disable no-console */', '', "import a from 'a';") },
+		{ code: lines("import a from 'a';") },
+		{ code: lines('/* Banner */ run();'), name: 'a comment on the line of the statement' },
+		{ code: lines("'use strict';", '', 'run();') },
+	],
+
+	invalid: [
+		{
+			code: lines('// Copyright', "import a from 'a';"),
+			output: lines('// Copyright', '', "import a from 'a';"),
+			errors: 1,
+		},
+
+		{
+			code: lines('// Copyright (c) Acme.', '// Licensed under the MIT license.', "import a from 'a';"),
+			output: lines('// Copyright (c) Acme.', '// Licensed under the MIT license.', '', "import a from 'a';"),
+			errors: 1,
+		},
+
+		{
+			code: lines('/*', ' * Copyright', ' */', "import a from 'a';"),
+			output: lines('/*', ' * Copyright', ' */', '', "import a from 'a';"),
+			errors: 1,
+		},
+
+		{
+			code: crlf(lines('// Copyright', "import a from 'a';")),
+			output: crlf(lines('// Copyright', '', "import a from 'a';")),
+			errors: 1,
+		},
+
+		{
+			code: lines('// Copyright', "'use strict';", 'run();'),
+			output: lines('// Copyright', '', "'use strict';", 'run();'),
+			errors: 1,
+		},
+
+		{
+			code: lines('/** @license MIT */', 'export function run() {}'),
+			output: lines('/** @license MIT */', '', 'export function run() {}'),
+			errors: 1,
+		},
+
+		{
+			code: lines('/*! Banner */', 'run();'),
+			output: lines('/*! Banner */', '', 'run();'),
+			errors: 1,
+		},
+
+		{
+			code: lines('// @ts-check', 'const a = 1;'),
+			output: lines('// @ts-check', '', 'const a = 1;'),
+			errors: 1,
+		},
+
+		{
+			code: lines('// @ts-nocheck', 'run();'),
+			output: lines('// @ts-nocheck', '', 'run();'),
+			errors: 1,
+		},
+
+		{
+			code: lines('// @ts-check', '/** Runs the job. */', 'export function run() {}'),
+			output: lines('// @ts-check', '', '/** Runs the job. */', 'export function run() {}'),
+			errors: 1,
+		},
+
+		{
+			code: lines('// Copyright', '// eslint-disable-next-line no-console', "import a from 'a';"),
+			output: lines('// Copyright', '', '// eslint-disable-next-line no-console', "import a from 'a';"),
 			errors: 1,
 		},
 	],

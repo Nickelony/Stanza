@@ -4,7 +4,7 @@
 		The level file sits at global_level -100 and the csharpier overlay at -99, so the overlay wins a key both set.
 		Roslyn gives an .editorconfig line precedence over a .globalconfig line, and a lower global_level loses to a higher one,
 		so a project that sets a rule itself keeps its setting.
-		The moderate level at suggestion is what the analyzers ship, so it adds no file.
+		The Recommended level at suggestion is what the analyzers ship, so it adds no file.
 	-->
 	<PropertyGroup>
 		<_StanzaPresetDirectory>$(MSBuildThisFileDirectory)presets\</_StanzaPresetDirectory>
@@ -13,7 +13,7 @@
 	<Target Name="_StanzaAddLevel" BeforeTargets="CoreCompile">
 		<PropertyGroup>
 			<_StanzaLevel>$(StanzaLevel.Trim().ToLowerInvariant())</_StanzaLevel>
-			<_StanzaLevel Condition="'$(_StanzaLevel)' == ''">moderate</_StanzaLevel>
+			<_StanzaLevel Condition="'$(_StanzaLevel)' == ''">recommended</_StanzaLevel>
 			<_StanzaSeverity>$(StanzaSeverity.Trim().ToLowerInvariant())</_StanzaSeverity>
 			<_StanzaSeverity Condition="'$(_StanzaSeverity)' == ''">suggestion</_StanzaSeverity>
 			<_StanzaFormatter>$(StanzaFormatter.Trim().ToLowerInvariant())</_StanzaFormatter>
@@ -21,9 +21,9 @@
 		</PropertyGroup>
 
 		<Error
-			Condition="'$(_StanzaLevel)' != 'minimal' and '$(_StanzaLevel)' != 'moderate' and '$(_StanzaLevel)' != 'strong' and '$(_StanzaLevel)' != 'none'"
+			Condition="'$(_StanzaLevel)' != 'minimal' and '$(_StanzaLevel)' != 'recommended' and '$(_StanzaLevel)' != 'stanza' and '$(_StanzaLevel)' != 'none'"
 			Code="STANZA001"
-			Text="StanzaLevel '$(StanzaLevel)' names no level. Use one of: minimal, moderate, strong, none."
+			Text="StanzaLevel '$(StanzaLevel)' names no level. Use one of: minimal, recommended, stanza, none."
 		/>
 
 		<Error
@@ -38,17 +38,20 @@
 			Text="StanzaFormatter '$(StanzaFormatter)' names no formatter. Use one of: stanza-format, csharpier."
 		/>
 
-		<!-- The csharpier overlay changes only rules of the strong level, so the levels below it take no overlay. -->
+		<!-- The csharpier overlay changes only rules of the Stanza level, so the levels below it take no overlay. -->
 		<ItemGroup>
 			<EditorConfigFiles Include="$(_StanzaPresetDirectory)none.globalconfig" Condition="'$(_StanzaLevel)' == 'none'" />
 			<EditorConfigFiles
 				Include="$(_StanzaPresetDirectory)$(_StanzaLevel).$(_StanzaSeverity).globalconfig"
-				Condition="'$(_StanzaLevel)' != 'none' and !('$(_StanzaLevel)' == 'moderate' and '$(_StanzaSeverity)' == 'suggestion')"
+				Condition="'$(_StanzaLevel)' != 'none' and !('$(_StanzaLevel)' == 'recommended' and '$(_StanzaSeverity)' == 'suggestion')"
 			/>
 			<EditorConfigFiles
 				Include="$(_StanzaPresetDirectory)csharpier.$(_StanzaSeverity).globalconfig"
-				Condition="'$(_StanzaLevel)' == 'strong' and '$(_StanzaFormatter)' == 'csharpier'"
+				Condition="'$(_StanzaLevel)' == 'stanza' and '$(_StanzaFormatter)' == 'csharpier'"
 			/>
+
+			<!-- stanza-format sets StanzaResetBlankLines in the environment of its reset pass, so ZA0099 runs there alone. -->
+			<EditorConfigFiles Include="$(MSBuildThisFileDirectory)reset.globalconfig" Condition="'$(StanzaResetBlankLines)' == 'true'" />
 		</ItemGroup>
 	</Target>
 

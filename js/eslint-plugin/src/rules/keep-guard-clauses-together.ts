@@ -10,6 +10,7 @@ export default createKeepRule({
 	claim: (container, gapIndex, context) => {
 		const previous = container.units[gapIndex];
 		const next = container.units[gapIndex + 1];
+
 		const { guardRoots } = context.environment;
 
 		if (

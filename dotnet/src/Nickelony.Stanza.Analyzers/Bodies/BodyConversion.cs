@@ -31,9 +31,63 @@ internal static class BodyConversion
 	{
 		// The fix replaces the arrow and the gaps on both sides of it, so they may hold only whitespace, as a leading arrow's do.
 		return !target.Expression.ContainsDirectives
+			&& !HasSplitSignature(target)
 			&& target.Expression.GetLastToken().GetNextToken().IsKind(SyntaxKind.SemicolonToken)
 			&& StartsItsLine(sourceText, target)
 			&& BodyArrows.CanMoveArrow(sourceText, target);
+	}
+
+	/// <summary>
+	/// A conditional return type or <see langword="async"/> modifier can change whether the block needs a return.
+	/// </summary>
+	private static bool HasSplitSignature(ExpressionBodyTarget target)
+	{
+		SyntaxNode owner = target.Owner;
+
+		if (target.Shape != BodyShape.Statement || !owner.ContainsDirectives)
+			return false;
+
+		// A conditional modifier such as static does not affect a synchronous member's return.
+		int start = owner switch
+		{
+			MethodDeclarationSyntax method when !method.Modifiers.Any(SyntaxKind.AsyncKeyword) => method.ReturnType.SpanStart,
+			LocalFunctionStatementSyntax local when !local.Modifiers.Any(SyntaxKind.AsyncKeyword) => local.ReturnType.SpanStart,
+			_ => owner.SpanStart,
+		};
+
+		// A disabled first modifier can precede a second conditional block that holds the rest of the member.
+		var header = TextSpan.FromBounds(owner.FullSpan.Start, target.Arrow.SpanStart);
+		bool disabledAsync = false;
+
+		foreach (SyntaxTrivia trivia in owner.DescendantTrivia(header))
+		{
+			if (trivia.IsKind(SyntaxKind.DisabledTextTrivia) && trivia.ToString().Contains("async"))
+				disabledAsync = true;
+
+			if (trivia.SpanStart >= start && StanzaSyntax.IsConditionalDirective(trivia))
+				return true;
+
+			if (disabledAsync && trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia))
+				return true;
+		}
+
+		return false;
+	}
+
+	private static bool HasConditionalTaskType(SyntaxNodeAnalysisContext context, SyntaxNode owner)
+	{
+		TypeSyntax? type = owner switch
+		{
+			MethodDeclarationSyntax method when method.Modifiers.Any(SyntaxKind.AsyncKeyword) => method.ReturnType,
+			LocalFunctionStatementSyntax local when local.Modifiers.Any(SyntaxKind.AsyncKeyword) => local.ReturnType,
+			_ => null,
+		};
+
+		if (type is NullableTypeSyntax nullable)
+			type = nullable.ElementType;
+
+		// An alias such as Result can stand for Task in one view and Task<int> in another.
+		return type is IdentifierNameSyntax && ConditionalTypes.HasConditionalSource(context.SemanticModel, type, context.CancellationToken);
 	}
 
 	/// <summary>
@@ -106,7 +160,7 @@ internal static class BodyConversion
 			return;
 
 		// A body that cannot convert produces no change, so no diagnostic is offered without a fix.
-		if (!CanConvert(sourceText, target, options.IndentStepColumns))
+		if (!CanConvert(sourceText, target, options.IndentStepColumns) || HasConditionalTaskType(context, target.Owner))
 			return;
 
 		context.ReportDiagnostic(
@@ -213,6 +267,10 @@ internal static class BodyConversion
 			return false;
 
 		if (target.Expression is AssignmentExpressionSyntax { Left: var deconstructed } && DeclaresInDeconstruction(deconstructed))
+			return false;
+
+		// A throw expression needs parentheses around a conditional or an assignment.
+		if (target.Statement is ThrowStatementSyntax && target.Expression is ConditionalExpressionSyntax or AssignmentExpressionSyntax)
 			return false;
 
 		bool statementIsClean =

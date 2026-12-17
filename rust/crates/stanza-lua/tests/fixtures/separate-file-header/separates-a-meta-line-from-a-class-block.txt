@@ -1,0 +1,9 @@
+=== before ===
+---@meta
+---@class Point
+local Point = {}
+=== after ===
+---@meta
+
+---@class Point
+local Point = {}

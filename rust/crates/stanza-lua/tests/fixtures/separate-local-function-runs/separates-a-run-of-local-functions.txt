@@ -1,0 +1,12 @@
+=== before ===
+local limit = 3
+local function clamp(x) return math.min(x, limit) end
+local double = function(x) return x * 2 end
+print(clamp(double(2)))
+=== after ===
+local limit = 3
+
+local function clamp(x) return math.min(x, limit) end
+local double = function(x) return x * 2 end
+
+print(clamp(double(2)))

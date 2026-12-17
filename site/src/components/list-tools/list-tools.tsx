@@ -12,6 +12,7 @@ import { Count, Filter, HiddenLabel, Row } from './parts.ts';
 /** The filter, Changed only and Reset all above the lists, and the summary of the form beside them. */
 export function ListTools() {
 	const { catalog, language, store } = usePage();
+
 	const state = useAppState();
 	const total = changedCount(catalog, state.config);
 	const onRules = state.selection?.kind !== 'option';

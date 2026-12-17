@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -12,6 +13,79 @@ public sealed class KeepNarrowingAssertionWithBindingTests
 	private static readonly IReadOnlyDictionary<string, ReportDiagnostic> s_on = TestRuleSets.Only(
 		DiagnosticDescriptors.KeepNarrowingAssertionWithBinding
 	);
+
+	[TestMethod]
+	[CrossCutting]
+	[DataRow(
+		"System.ArgumentNullException.ThrowIfNull(one);\nSystem.ArgumentNullException.ThrowIfNull(two);",
+		"ZA0060"
+	)]
+	[DataRow(
+		"Debug.Assert(one != null);\nDebug.Assert(two != null);\nif (one == two) return;",
+		"ZA0060"
+	)]
+	[DataRow("Debug.Assert(one != null);\nif (one == two) return;", "ZA0060")]
+	[DataRow(
+		"System.ArgumentNullException.ThrowIfNull(one);\nDebug.Assert(two != null);\nDebug.Assert(one == two);",
+		null
+	)]
+	[DataRow("if (one == null) return;\nSystem.ArgumentNullException.ThrowIfNull(two);", "ZA0058")]
+	[DataRow(
+		"Debug.Assert(one != null);\nDebug.Assert(two != null);\nDebug.Assert(one == two);\nif (one == two) return;",
+		null
+	)]
+	public async Task TheFirstCheckOwnsBindingsEvenWhenAGuardFollows(string checks, string? owner)
+	{
+		const string bindings =
+			"using System.Diagnostics;\n\nobject one = new();\nobject two = new();";
+
+		string source = $"{bindings}\n\n{checks}";
+		string fixedSource = owner is null ? source : $"{bindings}\n{checks}";
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.KeepGuardWithBinding,
+			DiagnosticDescriptors.KeepNarrowingAssertionWithBinding,
+		]);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules);
+
+		if (owner is null)
+		{
+			Assert.IsEmpty(result.Diagnostics);
+		}
+		else
+		{
+			Assert.HasCount(1, result.Diagnostics);
+			Assert.AreEqual(owner, result.Diagnostics[0].Id);
+		}
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task CheckingEveryGapInANarrowingPhaseCostsInStepWithItsLength()
+	{
+		(int small, int large) = await LinearCost.AssertQueryLinearAsync(
+			rule: StanzaRules.KeepNarrowingAssertionWithBinding,
+
+			buildSource: count =>
+				"class C { void M() {\nobject item = new();\n"
+				+ string.Concat(
+					Enumerable.Repeat("System.Diagnostics.Debug.Assert(item != null);\n", count)
+				)
+				+ "if (item == null) return;\n} }",
+
+			units: 50,
+			rules: s_on,
+
+			query: container =>
+				LinearCost.CountClaims(container, StanzaRules.KeepNarrowingAssertionWithBinding)
+		);
+
+		Assert.AreEqual(1, small);
+		Assert.AreEqual(1, large);
+	}
 
 	[TestMethod]
 	public async Task AnAssertionThatNarrowsTheBoundNameJoinsTheBinding()
@@ -299,7 +373,7 @@ public sealed class KeepNarrowingAssertionWithBindingTests
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
 			DiagnosticDescriptors.KeepNarrowingAssertionWithBinding,
-			DiagnosticDescriptors.SeparateCheckedStanza,
+			DiagnosticDescriptors.SeparateNarrowingAssertionStanza,
 			DiagnosticDescriptors.SeparateMultiLineConstructs
 		);
 

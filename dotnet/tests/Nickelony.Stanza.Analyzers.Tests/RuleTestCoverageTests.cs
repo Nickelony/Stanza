@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -12,6 +13,7 @@ using Microsoft.CodeAnalysis.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.BlankLines;
 using Nickelony.Stanza.Analyzers.Braces;
+using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Analyzers.Tests;
 
@@ -31,19 +33,96 @@ public sealed class RuleTestCoverageTests
 	[AssemblyCleanup]
 	public static void EachRuleHasAFixtureOfItsOwn()
 	{
-		if (!RanEveryTest())
-			return;
+		string? results = Environment.GetEnvironmentVariable("STANZA_RULE_COVERAGE_RESULTS");
 
-		List<string> problems = FindProblems(HarnessRecord.Runs, GetHomes(), GetCrossCutting());
+		if (FindUnfinishedTest() is { } test)
+		{
+			WriteMarker(results, test, count: 0);
+			return;
+		}
+
+		JudgeCoverage(
+			results,
+			runs: HarnessRecord.Runs,
+			homes: GetHomes(),
+			crossCutting: GetCrossCutting()
+		);
+	}
+
+	private static void JudgeCoverage(
+		string? results,
+		IEnumerable<RecordedRun> runs,
+		IReadOnlyDictionary<string, string> homes,
+		IReadOnlySet<RecordedTest> crossCutting
+	)
+	{
+		RecordedRun[] judged =
+		[
+			.. runs.Where(run => run.Test.Class != nameof(RuleTestCoverageTests)),
+		];
+
+		List<string> problems = FindProblems(judged, homes, crossCutting);
 
 		GuardAssert.None(
 			problems,
 			"RuleTestCoverageTests found the tests short of what each rule and each fix needs",
 			"MSTest reports an assembly cleanup under the test that ended last, which is not the test at fault."
 		);
+
+		WriteMarker(results, unfinished: null, judged.Length);
 	}
 
-	// A guard that lost its attribute would never run, and no test would say so.
+	private static void WriteMarker(string? results, RecordedTest? unfinished, int count)
+	{
+		if (results is null)
+			return;
+
+		string path = Path.Combine(results, "rule-coverage.txt");
+
+		// A second cleanup must never replace the first one's verdict.
+		using StreamWriter writer = new(File.Open(path, FileMode.CreateNew, FileAccess.Write));
+
+		writer.Write(
+			unfinished is null
+				? $"judged {count} runs"
+				: $"skipped because {unfinished.Class}.{unfinished.Method} did not finish"
+		);
+	}
+
+	[TestMethod]
+	public void TheMarkerNamesTheUnfinishedTestOrCountsOnlyTheRunsJudged()
+	{
+		using TempDirectory skipped = new(editorConfig: false);
+		using TempDirectory judged = new(editorConfig: false);
+
+		WriteMarker(skipped.Root, new RecordedTest("SomeTests", "TimesOut"), count: 0);
+
+		RecordedRun[] runs =
+		[
+			Run(className: "SeparateMemberGroupsTests", method: "Reproduces", rule: "ZA0017"),
+			Quiet(className: "SeparateMemberGroupsTests", rule: "ZA0017"),
+			Quiet(className: nameof(RuleTestCoverageTests), rule: "ZA0017"),
+		];
+
+		JudgeCoverage(
+			results: judged.Root,
+			runs,
+			homes: Homes(("ZA0017", "SeparateMemberGroupsTests")),
+			crossCutting: ImmutableHashSet<RecordedTest>.Empty
+		);
+
+		Assert.AreEqual(
+			"skipped because SomeTests.TimesOut did not finish",
+			skipped.Read("rule-coverage.txt")
+		);
+
+		Assert.AreEqual("judged 2 runs", judged.Read("rule-coverage.txt"));
+
+		Assert.ThrowsExactly<IOException>(() =>
+			WriteMarker(skipped.Root, unfinished: null, count: 3)
+		);
+	}
+
 	[TestMethod]
 	public void TheCoverageGuardIsTheOneAssemblyCleanupOfTheProject()
 	{
@@ -79,7 +158,8 @@ public sealed class RuleTestCoverageTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		RecordedRun run = HarnessRecord.Runs.Single(run => run.Reads == result.Reads);
@@ -217,7 +297,7 @@ public sealed class RuleTestCoverageTests
 	public async Task ABulkKeyThatSetsNoneSwitchesOffEachRuleThatShipsOn()
 	{
 		string categoryKey =
-			$"dotnet_analyzer_diagnostic.category-{DiagnosticDescriptors.SeparateMemberGroups.Category}.severity";
+			$"dotnet_analyzer_diagnostic.category-{DiagnosticDescriptors.SeparateImportSection.Category}.severity";
 
 		const string bulkKey = "dotnet_analyzer_diagnostic.severity";
 
@@ -267,17 +347,17 @@ public sealed class RuleTestCoverageTests
 			}
 		);
 
-		Assert.AreSequenceEqual([DiagnosticDescriptors.SeparateMemberGroups.Id], driven);
+		Assert.AreSequenceEqual([DiagnosticDescriptors.SeparateImportSection.Id], driven);
 	}
 
 	[TestMethod]
 	public async Task ARulesOwnKeyBeatsItsCategoryKeyWhichBeatsTheBulkKey()
 	{
 		string categoryKey =
-			$"dotnet_analyzer_diagnostic.category-{DiagnosticDescriptors.SeparateMemberGroups.Category}.severity";
+			$"dotnet_analyzer_diagnostic.category-{DiagnosticDescriptors.SeparateImportSection.Category}.severity";
 
 		string ownKey =
-			$"dotnet_diagnostic.{DiagnosticDescriptors.SeparateMemberGroups.Id}.severity";
+			$"dotnet_diagnostic.{DiagnosticDescriptors.SeparateImportSection.Id}.severity";
 
 		const string bulkKey = "dotnet_analyzer_diagnostic.severity";
 
@@ -314,14 +394,14 @@ public sealed class RuleTestCoverageTests
 			}
 		);
 
-		Assert.Contains(DiagnosticDescriptors.SeparateMemberGroups.Id, ownOverBulk);
-		Assert.Contains(DiagnosticDescriptors.SeparateMemberGroups.Id, categoryOverBulk);
+		Assert.Contains(DiagnosticDescriptors.SeparateImportSection.Id, ownOverBulk);
+		Assert.Contains(DiagnosticDescriptors.SeparateImportSection.Id, categoryOverBulk);
 		Assert.IsEmpty(categoryUnderBulk);
 	}
 
 	// A run of two analyzers asks for no severity, so a rule that ships off is in it and stays off.
 	private static RunOptions Both() =>
-		new([new SeparateMemberGroupsAnalyzer(), new RemoveRedundantBracesAnalyzer()]);
+		new([new SeparateImportSectionAnalyzer(), new RemoveRedundantBracesAnalyzer()]);
 
 	private static async Task<ImmutableHashSet<string>> DriveAsync(RunOptions options)
 	{
@@ -334,15 +414,25 @@ public sealed class RuleTestCoverageTests
 	{
 		RecordedTest[] declared = [new("SomeTests", "Passes"), new("SomeTests", "TimesOut")];
 
-		Assert.IsTrue(
-			RanEveryTest(declared, started: declared, finished: declared, matrixTests: [])
+		Assert.IsNull(
+			FindUnfinishedTest(declared, started: declared, finished: declared, matrixTests: [])
 		);
 
-		Assert.IsFalse(
-			RanEveryTest(declared, started: declared, finished: [declared[0]], matrixTests: [])
+		Assert.AreEqual(
+			declared[1],
+
+			FindUnfinishedTest(
+				declared,
+				started: declared,
+				finished: [declared[0]],
+				matrixTests: []
+			)
 		);
 
-		Assert.IsFalse(RanEveryTest(declared, started: [], finished: [], matrixTests: []));
+		Assert.AreEqual(
+			declared[0],
+			FindUnfinishedTest(declared, started: [], finished: [], matrixTests: [])
+		);
 	}
 
 	[TestMethod]
@@ -376,15 +466,30 @@ public sealed class RuleTestCoverageTests
 		RecordedTest[] declared = [home, matrix];
 		RecordedTest[] filtered = [matrix];
 
-		Assert.IsTrue(
-			RanEveryTest(declared, started: [home], finished: [home], matrixTests: filtered)
+		Assert.IsNull(
+			FindUnfinishedTest(declared, started: [home], finished: [home], matrixTests: filtered)
 		);
 
-		Assert.IsFalse(
-			RanEveryTest(declared, started: declared, finished: [home], matrixTests: filtered)
+		Assert.AreEqual(
+			matrix,
+			FindUnfinishedTest(declared, started: declared, finished: [home], matrixTests: filtered)
 		);
 
-		Assert.IsFalse(RanEveryTest(declared, started: [home], finished: [home], matrixTests: []));
+		Assert.AreEqual(
+			matrix,
+			FindUnfinishedTest(declared, started: [home], finished: [home], matrixTests: [])
+		);
+
+		Assert.AreEqual(
+			home,
+
+			FindUnfinishedTest(
+				declared,
+				started: [matrix],
+				finished: [matrix],
+				matrixTests: filtered
+			)
+		);
 	}
 
 	[TestMethod]
@@ -581,18 +686,13 @@ public sealed class RuleTestCoverageTests
 	// A test drives one rule alone when every run it made drove that rule and no other,
 	// and the fixture that reproduces a rule is a run in the rule's home
 	// that its test read and that reported that rule alone.
-	internal static List<string> FindProblems(
-		IEnumerable<RecordedRun> runs,
+	private static List<string> FindProblems(
+		RecordedRun[] judged,
 		IReadOnlyDictionary<string, string> homes,
 		IReadOnlySet<RecordedTest>? crossCutting = null
 	)
 	{
 		crossCutting ??= ImmutableHashSet<RecordedTest>.Empty;
-
-		RecordedRun[] judged =
-		[
-			.. runs.Where(run => run.Test.Class != nameof(RuleTestCoverageTests)),
-		];
 
 		List<string> problems = [];
 
@@ -697,9 +797,9 @@ public sealed class RuleTestCoverageTests
 	}
 
 	// A test that failed or timed out ends its runs early, so the guard would report the fixtures it cut short.
-	private static bool RanEveryTest()
+	private static RecordedTest? FindUnfinishedTest()
 	{
-		return RanEveryTest(
+		return FindUnfinishedTest(
 			declared: GetDeclaredTests(),
 			started: HarnessRecord.Started,
 			finished: HarnessRecord.Finished,
@@ -709,7 +809,7 @@ public sealed class RuleTestCoverageTests
 
 	// A filter can leave out the Matrix category, which holds no rule's home,
 	// so the guard needs only the tests of that category that started.
-	private static bool RanEveryTest(
+	private static RecordedTest? FindUnfinishedTest(
 		IEnumerable<RecordedTest> declared,
 		ICollection<RecordedTest> started,
 		ICollection<RecordedTest> finished,
@@ -718,7 +818,7 @@ public sealed class RuleTestCoverageTests
 	{
 		return declared
 			.Where(test => !matrixTests.Contains(test) || started.Contains(test))
-			.All(finished.Contains);
+			.FirstOrDefault(test => !finished.Contains(test));
 	}
 
 	// A test takes the category from its own attribute or from its class's.

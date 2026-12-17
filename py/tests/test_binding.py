@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import textwrap
+
 from pathlib import Path
 
 import pytest
@@ -125,6 +126,7 @@ def test_a_positional_argument_before_varargs_still_binds(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     ("text", "expected"),
+
     [
         ("def f(a, b): ...\ndef user():\n    f = print\n    f(1, 2)\n", Reason.LOCAL_BINDING),
         ("def f(a, b): ...\ndef f(c, d): ...\nf(1, 2)\n", Reason.NAME_REBOUND),
@@ -171,6 +173,7 @@ def test_a_project_disabled_by_the_options_binds_nothing(tmp_path: Path) -> None
 
 @pytest.mark.parametrize(
     "decorator",
+
     [
         "import abc\n@abc.abstractmethod",
         "from typing import final\n@final",
@@ -188,6 +191,7 @@ def test_a_decorator_that_keeps_the_signature_is_seen_through(tmp_path: Path, de
 
 @pytest.mark.parametrize(
     "decorator",
+
     [
         "import functools\n@functools.lru_cache",
         "from functools import cache\n@cache",
@@ -240,6 +244,7 @@ def test_a_class_binds_to_the_init_it_inherits(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("text", "expected"),
+
     [
         ("class C:\n    def __new__(cls, a, b): ...\n    def __init__(self, a, b): ...\n", Reason.CLASS_SHAPE),
         ("class M(type): pass\nclass C(metaclass=M):\n    def __init__(self, a, b): ...\n", Reason.CLASS_SHAPE),
@@ -247,6 +252,7 @@ def test_a_class_binds_to_the_init_it_inherits(tmp_path: Path) -> None:
         ("from typing import Protocol\nclass C(Protocol):\n    def __init__(self, a, b): ...\n", Reason.CLASS_SHAPE),
         ("from typing import TypedDict\nclass C(TypedDict):\n    a: int\n    b: int\n", Reason.CLASS_SHAPE),
         ("class C(Exception):\n    def __init__(self, a, b):\n        self.a = a\n", Reason.CLASS_SHAPE),
+        ("class C(ValueError):\n    def __init__(self, a, b):\n        super().__init__(a)\n", Reason.CLASS_SHAPE),
         ("class C(int):\n    def __init__(self, a, b): ...\n", Reason.BUILTIN_OR_C),
         ("class C:\n    pass\n", Reason.BUILTIN_OR_C),
         ("import _thread\nclass C(_thread.RLock):\n    def __init__(self, a, b): ...\n", Reason.UNREADABLE_MODULE),
@@ -258,12 +264,12 @@ def test_a_class_whose_constructor_is_not_modeled_is_left_alone(tmp_path: Path, 
 
 @pytest.mark.parametrize(
     "text",
+
     [
         "from typing import final\n@final\nclass C:\n    def __init__(self, a, b): ...\n",
         "import functools\n@functools.total_ordering\nclass C:\n    def __init__(self, a, b): ...\n",
         "import abc\nclass C(metaclass=abc.ABCMeta):\n    def __init__(self, a, b): ...\n",
         "class C(dict):\n    def __init__(self, a, b): ...\n",
-        "class C(ValueError):\n    def __init__(self, a, b):\n        super().__init__(a)\n",
         "from typing import Generic, TypeVar\nT = TypeVar('T')\nclass C(Generic[T]):\n    def __init__(self, a, b): ...\n",
         "from typing import Protocol\nclass P(Protocol):\n    def run(self): ...\nclass C(P):\n    def __init__(self, a, b): ...\n",
     ],
@@ -359,6 +365,7 @@ def test_a_dataclass_without_init_or_with_its_own_init_binds_to_that_init(tmp_pa
 
 @pytest.mark.parametrize(
     "body",
+
     [
         "flag = True\n@dataclass(init=flag)\nclass C:\n    a: int\n",
         "@dataclass\nclass C:\n    a: int = field(init=bool(1))\n",
@@ -375,6 +382,7 @@ def test_a_dataclass_whose_fields_depend_on_a_value_is_left_alone(tmp_path: Path
 
 @pytest.mark.parametrize(
     "declaration",
+
     [
         "from typing import NamedTuple\nclass C(NamedTuple):\n    a: int\n    b: int = 0\n    def total(self): ...\n",
         "from collections import namedtuple\nC = namedtuple('C', 'a, b', defaults=[0])\n",
@@ -393,6 +401,7 @@ def test_a_named_tuple_takes_its_fields_in_order(tmp_path: Path, declaration: st
 
 @pytest.mark.parametrize(
     ("text", "callee"),
+
     [
         ("from typing import cast\ncast(int, 1)\n", "cast"),
         ("import typing\ntyping.NewType('UserId', int)\n", "typing.NewType"),
@@ -410,6 +419,7 @@ def test_a_typed_named_tuple_call_takes_its_fields_in_order(tmp_path: Path) -> N
 
 @pytest.mark.parametrize(
     "declaration",
+
     [
         "from collections import namedtuple\nC = namedtuple('C', 'a b', rename=True)\n",
         "from collections import namedtuple\nfields = 'a b'\nC = namedtuple('C', fields)\n",
@@ -465,6 +475,7 @@ def test_a_subclass_with_an_unknown_base_that_defines_the_name_makes_the_call_un
 
 @pytest.mark.parametrize(
     ("methods", "attribute", "expected"),
+
     [
         ("private", "run", False),
         ("private", "_step", True),
@@ -485,23 +496,30 @@ def test_the_methods_option_picks_the_names_a_dispatched_call_may_bind_to(
 
 @pytest.mark.parametrize(
     ("text", "expected"),
+
     [
         (f"{_BASE}    def reset(self):\n        self._step = print\n", Reason.NAME_REBOUND),
+
         (
             "class C:\n    def _step(self, a, b): ...\n    def run(self):\n        self = other\n        self._step(1, 2)\n",
             Reason.RECEIVER_IS_VALUE,
         ),
+
         ("class C:\n    _step = print\n    def run(self):\n        self._step(1, 2)\n", Reason.ASSIGNED_VALUE),
+
         (
             "class C:\n    @property\n    def _step(self): ...\n    def run(self):\n        self._step(1, 2)\n",
             Reason.DECORATOR,
         ),
+
         ("class C:\n    def run(self):\n        self._step(1, 2)\n", Reason.UNBOUND_NAME),
         ("class C(dict):\n    def run(self):\n        self._step(1, 2)\n    _step = dict.get\n", Reason.ASSIGNED_VALUE),
+
         (
             "import sys\nif sys:\n    class C:\n        def _step(self, a, b): ...\n        def run(self):\n            self._step(1, 2)\n",
             Reason.RECEIVER_IS_VALUE,
         ),
+
         (
             "import _thread\nclass C(_thread.RLock):\n    def run(self):\n        self._step(1, 2)\n",
             Reason.UNREADABLE_MODULE,
@@ -529,6 +547,7 @@ def test_a_call_inside_a_property_binds_through_self(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("text", "expected"),
+
     [
         ("class C:\n    @staticmethod\n    def m(a, b): ...\nC.m(1, 2)\n", ("a", "b")),
         ("class C:\n    @classmethod\n    def m(cls, a, b): ...\nC.m(1, 2)\n", ("a", "b")),
@@ -607,6 +626,7 @@ def test_a_call_from_another_tree_raises(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("text", "callee", "receiver"),
+
     [
         ("class C:\n    def m(self, a): ...\nC.m(C(), 2)\n", "C.m", True),
         ("class C:\n    @staticmethod\n    def m(a, b): ...\nC.m(1, 2)\n", "C.m", False),

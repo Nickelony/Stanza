@@ -1,0 +1,17 @@
+=== before ===
+fn describe(data: &Data) -> String {
+    check(data);
+    load(data);
+
+    let message = give_message(data);
+
+    format!("{message:>8}")
+}
+=== after ===
+fn describe(data: &Data) -> String {
+    check(data);
+    load(data);
+
+    let message = give_message(data);
+    format!("{message:>8}")
+}

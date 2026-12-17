@@ -1,6 +1,6 @@
 # separate-test-blocks
 
-**Level: moderate.**
+**Level: stanza.**
 Adds a blank line between the `describe`, `it`, `test` and hook calls of a test file.
 
 ```ts

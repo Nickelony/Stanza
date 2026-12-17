@@ -1,0 +1,20 @@
+=== before ===
+load()
+
+-- stylua: ignore start
+
+local a   = 1
+local b   = 2
+
+-- stylua: ignore end
+
+apply(a, b)
+=== after ===
+load()
+
+-- stylua: ignore start
+local a   = 1
+local b   = 2
+-- stylua: ignore end
+
+apply(a, b)

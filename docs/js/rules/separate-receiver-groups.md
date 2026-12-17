@@ -43,3 +43,11 @@ The [invocation settings](separate-invocation-runs.md#settings) define selection
 ## C# counterpart
 
 [ZA0010 - Separate receiver groups](../../csharp/rules/ZA0010-Separate-receiver-groups.md).
+
+## Rust counterpart
+
+[`separate-receiver-groups`](../../rust/rules/separate-receiver-groups.md).
+
+## Lua counterpart
+
+[`separate-receiver-groups`](../../lua/rules/separate-receiver-groups.md).

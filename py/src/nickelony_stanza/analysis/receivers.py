@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import ast
+
 from dataclasses import dataclass
 
 from nickelony_stanza.analysis.model import STATEMENT_KINDS, Container
 from nickelony_stanza.analysis.sections import partition_sections
-from nickelony_stanza.analysis.syntax import matches_any
+from nickelony_stanza.analysis.syntax import matches_any, unwrap_await
 from nickelony_stanza.options import Options
 
 RECEIVER_CONSUMERS = frozenset({"ZA3004", "ZA3010", "ZA3064"})
@@ -47,14 +48,12 @@ def read_receiver_key(node: ast.AST | None, options: Options, *, writes: bool = 
     names: list[str] = []
 
     if isinstance(node, ast.Expr):
-        call = node.value.value if isinstance(node.value, ast.Await) else node.value
-
+        call = unwrap_await(node.value)
         if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
             return None
 
         call_names = _direct_path(call.func)
         path = ".".join(call_names)
-
         if matches_any(options.assertion_roots, path, call_names) or matches_any(options.guard_roots, path, call_names):
             return None
 
@@ -88,6 +87,20 @@ class ReceiverGroups:
     sections: frozenset[int]
 
 
+def can_join_receivers(container: Container, index: int) -> bool:
+    """Both operations must have a line to themselves, even on the side away from the gap."""
+    gap = container.gaps[index]
+    units = container.units
+
+    return (
+        not gap.has_comment
+        and not gap.is_joined
+        and gap.restriction is None
+        and (index == 0 or units[index - 1].last_line != units[index].first_line)
+        and (index + 2 == len(units) or units[index + 1].last_line != units[index + 2].first_line)
+    )
+
+
 def find_receiver_groups(container: Container, options: Options) -> ReceiverGroups:
     """Reads receiver groups once, leaving multi-line operations, comments and protected gaps outside groups."""
     keys = tuple(
@@ -99,12 +112,8 @@ def find_receiver_groups(container: Container, options: Options) -> ReceiverGrou
 
     # A gap joins two neighbors of one group; a group of one unit has no joined gap beside it.
     joined = tuple(
-        keys[index] is not None
-        and keys[index] == keys[index + 1]
-        and not gap.has_comment
-        and not gap.is_joined
-        and gap.restriction is None
-        for index, gap in enumerate(container.gaps)
+        keys[index] is not None and keys[index] == keys[index + 1] and can_join_receivers(container, index)
+        for index in range(len(container.gaps))
     )
 
     def joins(index: int) -> bool:

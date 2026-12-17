@@ -1,0 +1,20 @@
+=== receiver-roots ===
+svc
+=== before ===
+local function run(id)
+  local svc = Svc.new()
+  svc:write(id)
+  svc:close()
+  log(id)
+  return id
+end
+=== after ===
+local function run(id)
+  local svc = Svc.new()
+
+  svc:write(id)
+  svc:close()
+
+  log(id)
+  return id
+end

@@ -1,0 +1,8 @@
+=== before ===
+fn total(items: &[u32]) -> u32 {
+    if items.is_empty() {
+        log();
+        return 0;
+    }
+    items.len() as u32
+}

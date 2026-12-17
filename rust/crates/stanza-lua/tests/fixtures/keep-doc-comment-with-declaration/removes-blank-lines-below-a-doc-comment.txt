@@ -1,0 +1,32 @@
+=== before ===
+local M = {}
+
+--- Adds two numbers.
+
+---@param a number
+---@param b number
+
+function M.add(a, b)
+  return a + b
+end
+
+local point = {
+  ---@type number
+
+  x = 1,
+}
+=== after ===
+local M = {}
+
+--- Adds two numbers.
+
+---@param a number
+---@param b number
+function M.add(a, b)
+  return a + b
+end
+
+local point = {
+  ---@type number
+  x = 1,
+}

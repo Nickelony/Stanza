@@ -11,22 +11,23 @@ The package is not published yet.
 
 ## Install
 
+On Node.js 20, use 20.19.0 or later with `stylelint@17` as shown below.
+Stylelint 18 needs a newer Node.js release.
+
 Until the first release, pack the config at the root of a checkout of the repository, then install the tarball in your project:
 
 ```text
 npm pack ./js/stylelint-config --pack-destination <directory>
-npm install --save-dev stylelint <directory>/stylelint-config-stanza-<version>.tgz
+npm install --save-dev stylelint@17 <directory>/stylelint-config-stanza-<version>.tgz
 ```
 
 After the first release, install it from the registry:
 
 ```text
-npm install --save-dev stylelint stylelint-config-stanza
+npm install --save-dev stylelint@17 stylelint-config-stanza
 ```
 
-The config needs Stylelint 17 or 18 and an ES module config file,
-on Node.js 20.19 or later, the oldest Node.js that Stylelint 17 supports.
-Extend it:
+Extend the config in an ES module with Stylelint 17 or 18.
 
 ```js
 // stylelint.config.mjs
@@ -42,7 +43,7 @@ and a `.scss` file as SCSS through `postcss-scss`. It lints any other file as St
 ## What it does
 
 The fixes separate a multi-line rule, an at-rule block and the declaration that follows a block from their neighbors,
-and they remove the blank line that opens a block.
+and they remove the blank line that opens a block, except above a single-line rule.
 Here is a CSS-in-JS template as Prettier leaves it, and as the fix writes it:
 
 ```tsx
@@ -113,24 +114,20 @@ The config sets these Stylelint rules, and each page owns its option set:
 | [`at-rule-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/rules/at-rule-empty-line-before.md) | Separates an at-rule from the node above it, and keeps blockless at-rules compact. |
 | [`declaration-empty-line-before`](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/rules/declaration-empty-line-before.md) | Separates a declaration from the block above it, and keeps the groups of declarations as written. |
 
+Extending the config enables its rules at every JS Stanza level, including `none`.
 A rule of your own config replaces the entry of the same name, and `null` turns a rule off.
 The JS page of the [rule configurator](https://nickelony.github.io/Stanza/js/) writes a `stylelint.config.mjs` that extends this config and turns off the rules you turn off.
 
-## Emotion
+## CSS in scripts
 
-The [syntax](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/Syntax.md) wraps [`postcss-styled-syntax`](https://github.com/hudochenkov/postcss-styled-syntax), which reads the CSS in a template.
-It adds two things:
+The [syntax](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/Syntax.md#which-templates-count-as-css)
+checks imports from Emotion and styled-components before it reads a template.
+A local `css` function or a parameter named `styled` keeps its raw template text.
+Use the documented import names because the syntax skips renamed tags.
 
-- A `${...}` that stands alone, such as `${truncate}` above, is a sibling of the rules around it, so the rules separate a selector from it.
-  Its JavaScript is never reformatted, and the blank lines inside it are not CSS spacing.
-- A `keyframes` template of `@emotion/react` or `@emotion/css` is read as CSS, which the upstream parser skips.
-
-Tests cover Emotion's `css`, `styled.div`, `styled(Component)` and `keyframes`, and the `styled.div` of styled-components.
-A template under a renamed import is not read, and the Vue and HTML files are not read either.
-The `createGlobalStyle` tag and the `keyframes` of styled-components are untested.
-The [syntax page](https://github.com/Nickelony/Stanza/blob/main/docs/js/stylelint/Syntax.md#limits) lists the limits.
-
-Do not set another `customSyntax` for those files, because it replaces the syntax of this config and the fixes next to a `${...}` stop.
+A standalone `${...}` such as `${truncate}` above counts as a sibling of the surrounding rules.
+The fix keeps its JavaScript intact and formats any CSS template inside it.
+Keep this config's `customSyntax` for script files so those fixes apply.
 
 ## Relation to other tools
 
@@ -150,27 +147,34 @@ The rules are core rules of Stylelint, and no other formatting rule is needed be
 it removes the blank line between two declarations and between two blockless at-rules of one name.
 Extend this config after it to keep the groups that you wrote.
 
+`declaration-block-no-redundant-longhand-properties`, which this config does not turn on, can delete a declaration that has an effect.
+In `padding: 8px; padding-block: 0; padding-top: 8px;`, its fix removes the last declaration, so the top padding becomes `0`.
+A `${mixin}` between the two can hide such an override too. Keep the warning without the fix:
+
+```js
+export default {
+	extends: ['stylelint-config-stanza'],
+	rules: { 'declaration-block-no-redundant-longhand-properties': [true, { disableFix: true }] },
+};
+```
+
 ## Dependencies
 
 - `stylelint` is a peer dependency, because the config is a set of its rules and the project owns the version that runs them.
 - `postcss` is a peer dependency, because the syntax builds nodes that Stylelint's own copy of PostCSS must accept.
-- `postcss-styled-syntax` is the parser that finds the templates, and the syntax wraps it.
+- `postcss-styled-syntax` parses the templates that the syntax selects.
 - `postcss-scss` is the parser of a `.scss` file, so a `//` comment and a `$variable` read as SCSS.
-- `typescript` binds the names of a script, so a `keyframes` tag is traced to its import and a shadowed one is skipped.
+- `typescript` binds the names of a script, so the syntax can skip a tag that shadows an import.
   `postcss-styled-syntax` depends on it already, so it adds no second copy.
 
 ## Development
 
+Use the Node.js version in [`js/.node-version`](https://github.com/Nickelony/Stanza/blob/main/js/.node-version).
+Run the gate from the repository root.
+
 ```text
-npm ci
-npm test
-npm run format:check
-npm run lint
+pwsh -File ./verify.ps1 -Only stylelint
 ```
 
-The tests pass a glob to `node --test`, which needs Node.js 21 or later.
-The package's lint needs a build of JS Stanza,
-so the `devEngines` field of `package.json` names the Node.js versions that [JS Stanza's development](https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/README.md#development) needs,
-and npm 10.9 or later stops in this directory on a Node.js outside that range.
-
-`npm run lint` lints the package with the `strong` preset of [JS Stanza](https://github.com/Nickelony/Stanza/blob/main/js/eslint-plugin/README.md), so run `npm ci` and `npm run build` in `js/eslint-plugin/` first.
+The gate installs and builds JS Stanza before installing this package's dependencies and running its checks.
+The package's ESLint config imports the built plugin for `npm run lint`, `npm run format` and `npm run format:check`.

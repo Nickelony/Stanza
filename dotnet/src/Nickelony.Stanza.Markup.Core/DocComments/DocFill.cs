@@ -35,10 +35,6 @@ internal static class DocFill
 	/// <summary>Adds the words, and holds the last atom's text in the builder while a later line extends it.</summary>
 	public static void AddWords(List<DocAtom> atoms, string text, bool attached, bool continuesSpan, int plainBacktick, ref StringBuilder? open)
 	{
-		// The caller closes the word before it reads a line break, since the break may change which list the atoms go to.
-		if (!continuesSpan)
-			CloseWord(atoms, ref open);
-
 		bool glued = attached && text.Length > 0 && !MarkupWhitespace.IsXmlWhitespace(text[0]);
 		bool first = true;
 		bool withinSpan = continuesSpan;
@@ -254,15 +250,16 @@ internal static class DocFill
 				int slack = layout.ContentWidth - facts.GetLength(start, end);
 
 				bool isPastOverflow = -slack > layout.MaxOverflowColumns;
-				bool isGlued = end + 1 < count && atoms[end + 1].IsGlued;
+				bool isBound = end + 1 < count && facts.IsBound[end + 1];
 
 				// Past the tolerated overflow the rest of the run only adds columns, so the search goes to where the run ends.
-				if (isGlued && isPastOverflow)
+				if (isBound && isPastOverflow)
 					end = facts.RunEnds[end] - 1;
 
 				// A word that touches the one before it may not be moved onto the next line:
 				// a break there would put a space where the author wrote none.
-				if (isGlued)
+				// A word such as a hyphen may not either, as lines that start with one can read as a Markdown list or table.
+				if (isBound)
 					continue;
 
 				double cost = best[end + 1] + facts.GetLineCost(start, end, slack);
@@ -330,6 +327,7 @@ internal static class DocFill
 			_tailStarts = new int[count];
 			_nextClauseEnds = new int[count + 1];
 			RunEnds = new int[count];
+			IsBound = new bool[count];
 
 			for (int index = 0; index < count; index++)
 			{
@@ -338,6 +336,8 @@ internal static class DocFill
 
 				// A word that ends a clause wins the tie over a word that opens one, since the run after the end mark is the tail.
 				string text = atoms[index].Text;
+				IsBound[index] = atoms[index].IsGlued || DocMarkdown.OpensALine(text, next: index + 1 < count ? atoms[index + 1].Text : null);
+
 				bool endsAClause = IsClauseEnd(text);
 
 				if (endsAClause || OpensAClause(text))
@@ -357,11 +357,14 @@ internal static class DocFill
 			for (int index = count - 1; index >= 0; index--)
 			{
 				_nextClauseEnds[index] = IsClauseEnd(atoms[index].Text) ? index : _nextClauseEnds[index + 1];
-				RunEnds[index] = index + 1 < count && atoms[index + 1].IsGlued ? RunEnds[index + 1] : index;
+				RunEnds[index] = index + 1 < count && IsBound[index + 1] ? RunEnds[index + 1] : index;
 			}
 		}
 
-		/// <summary>The last atom of the glued run each atom stands in, where a line may end.</summary>
+		/// <summary>Whether each atom must stay on the line of the one before it.</summary>
+		public bool[] IsBound { get; }
+
+		/// <summary>The last atom of the bound run each atom stands in, where a line may end.</summary>
 		public int[] RunEnds { get; }
 
 		/// <summary>

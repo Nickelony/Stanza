@@ -13,6 +13,64 @@ namespace Nickelony.Stanza.Analyzers.Tests.Arguments;
 [TestClass]
 public sealed class NameArgumentsOfCallTests
 {
+	[TestMethod]
+	public async Task FixAllNamesAQueryKeywordOnlyOutsideTheQuery()
+	{
+		const string source = """
+			using System.Linq;
+
+			class C
+			{
+				int[] Items(int x, int y, int z, bool on) => new[] { x };
+				object Query() => from i in Items(1, 2, 3, true) select i;
+				object Other() => Items(1, 2, 3, true);
+			}
+			""";
+
+		const string fixedSource = """
+			using System.Linq;
+
+			class C
+			{
+				int[] Items(int x, int y, int z, bool on) => new[] { x };
+				object Query() => from i in Items(1, 2, 3, true) select i;
+				object Other() => Items(x: 1, y: 2, z: 3, on: true);
+			}
+			""";
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunFixAllAsync(source, Rule);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task AnAsyncCallerEscapesAwaitWhenNamingEveryArgument()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			class C
+			{
+				int Pick(int i, bool await, int x, int y) => 1;
+				async Task<int> Run() { await Task.Yield(); return Pick(0, true, 2, 3); }
+			}
+			""";
+
+		const string fixedSource = """
+			using System.Threading.Tasks;
+			class C
+			{
+				int Pick(int i, bool await, int x, int y) => 1;
+				async Task<int> Run() { await Task.Yield(); return Pick(i: 0, @await: true, x: 2, y: 3); }
+			}
+			""";
+
+		RoslynTestHarness.AssertFixedText(
+			fixedSource,
+			await RoslynTestHarness.RunAsync<NameArgumentsOfCallAnalyzer>(source, Rule)
+		);
+	}
+
 	private static IReadOnlyDictionary<string, ReportDiagnostic> Rule { get; } =
 		TestRuleSets.Only(DiagnosticDescriptors.NameArgumentsOfCall);
 
@@ -152,62 +210,45 @@ public sealed class NameArgumentsOfCallTests
 
 	[TestMethod]
 	[DataRow("")]
-	[DataRow("#define B\n")]
-	public async Task AConditionalDirectiveInsideALambdaArgumentStillLetsTheListBeNamed(string view)
+	[DataRow("#define A\n")]
+	public async Task AConditionalLambdaKeepsTheNamesAnInvisibleOverloadNeeds(string view)
 	{
-		// The lambda body holds the directive, so the list has the same arguments in each view.
 		string source =
 			view
 			+ """
-				internal static class Sample
+				static class Sample
 				{
-					internal static void M(System.Action a, int b)
-					{
-					}
-
-					internal static void Call() =>
-						M(
-							() =>
-							{
-				#if B
-								Call();
+					static void M(Func<int> n, bool enabled, int v, int w) { }
+				#if A
+					static void M(Func<string> s, bool cached, int v, int w) { }
 				#endif
-							},
-							2
-						);
-				}
-				""";
-
-		string fixedSource =
-			view
-			+ """
-				internal static class Sample
-				{
-					internal static void M(System.Action a, int b)
-					{
-					}
-
-					internal static void Call() =>
-						M(
-							a: () =>
-							{
-				#if B
-								Call();
+					static void Run() =>
+						M(() =>
+						{
+				#if A
+							return "s";
+				#else
+							return 1;
 				#endif
-							},
-							b: 2
-						);
+						}, true, 1, 2);
 				}
 				""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<NameArgumentsOfCallAnalyzer>(
 			source,
-			Rule,
-			analyzerConfigOptions: Config(minArguments: 2)
+			Rule
 		);
 
-		Assert.HasCount(1, result.Diagnostics);
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
+		string otherView =
+			view.Length == 0 ? "#define A\n" + result.FixedText : result.FixedText[view.Length..];
+
+		AnalyzerRunResult other = await RoslynTestHarness.ReportAsync<NameArgumentsOfCallAnalyzer>(
+			otherView,
+			Rule
+		);
+
+		Assert.IsEmpty(other.Diagnostics);
+		Assert.IsEmpty(result.Diagnostics);
 	}
 
 	[TestMethod]
@@ -2107,7 +2148,7 @@ public sealed class NameArgumentsOfCallTests
 	[TestMethod]
 	public async Task ACallInsideAnExpressionTreeIsLeftAlone()
 	{
-		// A named argument inside an expression tree is error CS0853.
+		// A named argument inside an expression tree is error CS0853 before C# 14.
 		const string source = """
 			internal sealed class Svc
 			{
@@ -2182,7 +2223,7 @@ public sealed class NameArgumentsOfCallTests
 		Assert.IsEmpty(result.Diagnostics);
 	}
 
-	// Each clause of a query over a queryable takes an expression tree, which may not hold a named argument (CS0853).
+	// Each clause of a query over a queryable takes an expression tree, which may not hold a named argument before C# 14 (CS0853).
 	[TestMethod]
 	[DataRow("where item.Run(1, 2, 3, 4) > 0 select item")]
 	[DataRow("orderby item.Run(1, 2, 3, 4) select item")]
@@ -2645,5 +2686,43 @@ public sealed class NameArgumentsOfCallTests
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task AnInlineCallCanChangeTheNamesOfTheOuterArguments()
+	{
+		const string source = """
+			#if A
+			using W = System.Int32;
+			#else
+			using W = System.Int64;
+			#endif
+			class C
+			{
+				long Get(long n) => n;
+				int Get(int n) => n;
+				int M(long n, bool enabled, int x, int y) => 1;
+				int M(int n, bool cached, int x, int y) => 2;
+				void Run(W w, long stable)
+				{
+					M(Get(w), true, 3, 4);
+					M(Get(stable), true, 3, 4);
+				}
+			}
+			""";
+
+		string fixedSource = source.Replace(
+			"M(Get(stable), true, 3, 4)",
+			"M(n: Get(stable), enabled: true, x: 3, y: 4)",
+			StringComparison.Ordinal
+		);
+
+		var options = new RunOptions([new NameArgumentsOfCallAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+		AssertBindingsKept(source, fixedSource);
 	}
 }

@@ -1,0 +1,17 @@
+=== before ===
+local function f()
+  a()
+
+  b()
+
+  c()
+
+  d()
+end
+=== after ===
+local function f()
+  a()
+  b()
+  c()
+  d()
+end

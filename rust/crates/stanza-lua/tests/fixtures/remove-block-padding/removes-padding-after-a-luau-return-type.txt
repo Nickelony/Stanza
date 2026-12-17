@@ -1,0 +1,18 @@
+=== before ===
+local function count(items: { string }): number
+
+  return #items
+
+end
+local function pair<T>(a: T, b: T): (T, T)
+
+  return a, b
+
+end
+=== after ===
+local function count(items: { string }): number
+  return #items
+end
+local function pair<T>(a: T, b: T): (T, T)
+  return a, b
+end

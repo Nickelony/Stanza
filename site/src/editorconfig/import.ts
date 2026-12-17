@@ -1,16 +1,15 @@
 import {
+	applyImportedOption,
+	applyImportedRule,
 	checkOption,
-	differsFromDefaultIn,
-	hasExplicitPairSetting,
-	isReporting,
 	isRuleChanged,
-	isRuleChangedIn,
 	readsOption,
 	severities,
+	trimHorizontal,
 	type Config,
 	type Context,
 } from '../state/config.ts';
-import type { Catalog, Option, Rule, Severity } from '../state/model.ts';
+import type { Catalog, Option, RuleSetting } from '../state/model.ts';
 import { counted } from '../util/counted.ts';
 
 /** The longest file the page reads, in characters; an `.editorconfig` that matters is far shorter. */
@@ -36,7 +35,7 @@ export interface ImportResult {
 	/** The configuration with the file applied; the configuration passed in, untouched, when the file was refused. */
 	config: Config;
 
-	/** The rules the file sets to something other than the default, and the options it sets to something other than the default. */
+	/** The changes the form counts after import. */
 	rules: number;
 	options: number;
 
@@ -50,18 +49,9 @@ export interface ImportResult {
 	refused: string | null;
 }
 
-interface Assignment {
-	value: string;
-	note: ImportNote;
-}
-
 /** What each scope assigned, by rule ID or option key. */
-type ByScope = Record<Context, Map<string, Assignment>>;
-
-interface Collected {
-	rules: ByScope;
-	options: ByScope;
-}
+type ByScope = Record<Context, Map<string, string>>;
+type Scope = 'analyzer' | `.${string}`;
 
 /** What a severity word of a rule line is stored as: Roslyn reads `refactoring` as another name for `silent`, which is how the page shows it. */
 const severityAliases: ReadonlyMap<string, string> = new Map([['refactoring', 'silent']]);
@@ -73,11 +63,11 @@ function stripComment(text: string, honorsEscapes: boolean): string {
 		if (honorsEscapes && text[offset] === '\\') {
 			offset++;
 		} else if (text[offset] === '#' || text[offset] === ';') {
-			return text.slice(0, offset).trim();
+			return trimHorizontal(text.slice(0, offset));
 		}
 	}
 
-	return text.trim();
+	return trimHorizontal(text);
 }
 
 /** The key ends at the first `=` or `:`, whichever comes first, as it does in `stanza-markup`; the result is -1 when there is neither. */
@@ -92,11 +82,11 @@ function findSeparator(line: string): number {
 	return colon < 0 ? equals : Math.min(equals, colon);
 }
 
-/** The value of a line cut of its trailing comment and, on a `stanza_` or `csharp_` key, of its `:severity` suffix. */
+/** The value of a line cut of its trailing comment and, on a `csharp_` key, of its `:severity` suffix; a `stanza_` value keeps its colon. */
 function stripCommentAndSeverity(key: string, raw: string): string {
 	const value = stripComment(raw, false);
 
-	if (key.startsWith('stanza_') || key.startsWith('csharp_')) {
+	if (key.startsWith('csharp_')) {
 		const colon = value.indexOf(':');
 		return colon < 0 ? value : value.slice(0, colon).trimEnd();
 	}
@@ -114,7 +104,7 @@ export interface BraceLimits {
 export const braceLimits: Readonly<BraceLimits> = { alternatives: 64, characters: 4096 };
 
 /**
- * Finds where the complete character class that opens at an offset ends, or -1: an empty class or an unclosed bracket is no class, as `GlobMatcher` reads it.
+ * Finds where the complete character class that opens at an offset ends, or -1: this reader skips only complete, nonempty classes.
  * The next `]` is kept between calls, so a header of many brackets is read in one pass.
  */
 function classFinder(text: string): (offset: number) => number {
@@ -198,7 +188,7 @@ export function expandBraces(glob: string, budget: BraceLimits = { ...braceLimit
 				return null;
 			}
 
-			pending.push(current.slice(0, open) + current.slice(bounds[part]! + 1, bounds[part + 1]).trim() + current.slice(close + 1));
+			pending.push(current.slice(0, open) + current.slice(bounds[part]! + 1, bounds[part + 1]) + current.slice(close + 1));
 		}
 	}
 
@@ -209,34 +199,53 @@ export function expandBraces(glob: string, budget: BraceLimits = { ...braceLimit
  * The tools whose sections the glob of a header reaches: the analyzer for C# files, `stanza-markup` for the markup files of the profiles, both for a glob of every file.
  * The result is `null` for a header that needs more than the limits to expand, which is a glob the reader cannot read and no section for other files.
  */
-function scopesOf(header: string, markupExtensions: readonly string[]): Context[] | null {
-	const alternatives = expandBraces(header.trim().toLowerCase());
+function scopesOf(header: string, markupExtensions: readonly string[]): Scope[] | null {
+	// Roslyn reads ** before expanding braces. Two stars joined by expansion still match one name.
+	// The page refuses NUL in the input, and two keep the expansion budget unchanged.
+	const doubleStar = '\0\0';
+	const alternatives = expandBraces(header.replaceAll('**', doubleStar));
 
 	if (alternatives === null) {
 		return null;
 	}
 
-	let analyzer = false;
-	let markup = false;
+	// A slash anywhere anchors every alternative to the directory of the .editorconfig.
+	// A single star then reaches only the root, and **/ needs a directory below it.
+	const anchored = header.includes('/');
+	const start = header.startsWith('/') ? 1 : 0;
+	const root = new Set<string>();
+	const nested = new Set<string>();
 
 	for (const alternative of alternatives) {
-		const match = /^(?:\*\*\/)?\*{1,2}(?:\.([a-z0-9]+))?$/.exec(alternative.trim());
+		// A run crosses directories only when it contains a double star from the header itself.
+		const glob = alternative.slice(start).replace(/[*\0]+/g, (stars) => (stars.includes(doubleStar) ? '**' : '*'));
+		const match = /^(\*\*\/)?(\*{1,2})(?:\.([a-z0-9]+))?$/.exec(glob);
 
 		if (!match) {
 			continue;
 		}
 
-		if (match[1] === undefined) {
-			analyzer = true;
-			markup = true;
-		} else if (match[1] === 'cs') {
-			analyzer = true;
-		} else if (markupExtensions.includes(match[1])) {
-			markup = true;
+		const extension = match[3] ?? '*';
+
+		if (!match[1]) {
+			root.add(extension);
+		}
+
+		if (!anchored || match[1] || match[2] === '**') {
+			nested.add(extension);
 		}
 	}
 
-	return [...(analyzer ? (['analyzer'] as const) : []), ...(markup ? (['markup'] as const) : [])];
+	const covers = (extension: string): boolean => (root.has('*') || root.has(extension)) && (nested.has('*') || nested.has(extension));
+	const scopes: Scope[] = covers('cs') ? ['analyzer'] : [];
+
+	for (const extension of markupExtensions) {
+		if (covers(extension)) {
+			scopes.push(`.${extension}`);
+		}
+	}
+
+	return scopes;
 }
 
 function quoted(line: string): string {
@@ -257,6 +266,10 @@ export function refusal(config: Config, refused: string): ImportResult {
 function checkImported<S>(option: Option<S>, value: string): ReturnType<typeof checkOption> {
 	const checked = checkOption(option, value);
 
+	if (checked.ok && checked.value === null && option.key === 'stanza_markup_separated_elements') {
+		return { ok: true, value: 'none' };
+	}
+
 	if (checked.ok || option.kind !== 'enum') {
 		return checked;
 	}
@@ -269,11 +282,13 @@ function checkImported<S>(option: Option<S>, value: string): ReturnType<typeof c
 
 /** What the lines of a file give before the values are resolved: the assignments by scope, the lines left out and the sections seen. */
 interface Reading {
-	collected: Collected;
+	analyzer: Map<string, string>;
+	markupOnCs: Map<string, string>;
+	brokenHeader: boolean;
+	markup: Map<string, Map<string, string>>;
 	skipped: ImportNote[];
 	ignored: number;
 	analyzerSeen: boolean;
-	markupSeen: boolean;
 }
 
 /** Why a text is not read at all, or `null` when it is. */
@@ -304,30 +319,67 @@ function missingReason<S>(catalog: Catalog<S>, kind: 'rule' | 'option', name: st
 	return kind === 'rule' ? `The page has no rule ${name}.` : `The page has no option ${quoted(name)}.`;
 }
 
-/** Whether the section covers markup files alone, which the analyzer does not read, so only what `stanza-markup` reads has a use. */
-const isMarkupOnly = (scopes: readonly Context[]): boolean => scopes.length === 1 && scopes[0] === 'markup';
+/** Keep the last assignment for each extension until all the sections have been read. */
+function assign(reading: Reading, scopes: readonly Scope[], key: string, assignment: string): void {
+	for (const scope of scopes) {
+		if (scope === 'analyzer') {
+			reading.analyzer.set(key, assignment);
+
+			// A profile in this file or a parent can give stanza-markup the same C# files.
+			if (!reading.brokenHeader) {
+				reading.markupOnCs.set(key, assignment);
+			}
+		} else {
+			const extension = scope.slice(1);
+			const values = reading.markup.get(extension) ?? new Map<string, string>();
+
+			values.set(key, assignment);
+			reading.markup.set(extension, values);
+		}
+	}
+}
+
+/** Drops what earlier lines assigned to the key under the scopes. */
+function unassign(reading: Reading, scopes: readonly Scope[], key: string): void {
+	for (const scope of scopes) {
+		if (scope === 'analyzer') {
+			reading.analyzer.delete(key);
+
+			if (!reading.brokenHeader) {
+				reading.markupOnCs.delete(key);
+			}
+		} else {
+			const extension = scope.slice(1);
+			const values = reading.markup.get(extension);
+
+			values?.delete(key);
+
+			// An extension with no value left needs no section.
+			if (values?.size === 0) {
+				reading.markup.delete(extension);
+			}
+		}
+	}
+}
 
 /** Notes the rule line, or collects its severity under each scope that read it. */
 function collectRule<S>(
 	catalog: Catalog<S>,
 	reading: Reading,
-	scopes: readonly Context[],
+	scopes: readonly Scope[],
 	ruleId: string,
 	value: string,
 	note: (reason: string) => ImportNote,
 ): void {
 	if (!catalog.rules.some((rule) => rule.id === ruleId)) {
 		reading.skipped.push(note(missingReason(catalog, 'rule', ruleId)));
-	} else if (!severityWords.has(value.toLowerCase())) {
+	} else if (value.toLowerCase() !== 'unset' && !severityWords.has(value.toLowerCase())) {
 		reading.skipped.push(note(`"${quoted(value)}" is not a severity; use ${[...severityWords].join(', ')}.`));
-	} else if (isMarkupOnly(scopes) && !isReadByMarkup(catalog, ruleId, '')) {
+	} else if (!scopes.includes('analyzer') && !isReadByMarkup(catalog, ruleId)) {
 		reading.skipped.push(note(`${ruleId} is a rule for C# files, but this section covers only markup files, which it does not judge.`));
 	} else {
 		const severity = value.toLowerCase();
-
-		for (const scope of scopes) {
-			reading.collected.rules[scope].set(ruleId, { value: severityAliases.get(severity) ?? severity, note: note('') });
-		}
+		assign(reading, scopes, ruleId, severityAliases.get(severity) ?? severity);
 	}
 }
 
@@ -335,7 +387,7 @@ function collectRule<S>(
 function collectOption<S>(
 	catalog: Catalog<S>,
 	reading: Reading,
-	scopes: readonly Context[],
+	scopes: readonly Scope[],
 	key: string,
 	value: string,
 	note: (reason: string) => ImportNote,
@@ -347,25 +399,37 @@ function collectOption<S>(
 		return;
 	}
 
-	const checked = checkImported(option, value);
+	// Keep a reset until a later line replaces it or the form has to represent it.
+	const checked = value.toLowerCase() === 'unset' ? { ok: true as const, value: 'unset' } : checkImported(option, value);
 
 	if (!checked.ok) {
 		reading.skipped.push(note(checked.reason));
-	} else if (checked.value === null) {
+	} else if (checked.value === null && !hasAssignment(reading, scopes, option.key)) {
 		reading.skipped.push(note('The value is empty.'));
-	} else if (isMarkupOnly(scopes) && !readsOption(option, 'markup')) {
+	} else if (!scopes.includes('analyzer') && !readsOption(option, 'markup')) {
 		reading.skipped.push(note(`${key} is an option for C# files, but this section covers only markup files, which do not read it.`));
+	} else if (checked.value === null && option.kind !== 'list') {
+		// A later empty value brings back the default, which the form writes as no line at all.
+		unassign(reading, scopes, option.key);
 	} else {
-		for (const scope of scopes) {
-			reading.collected.options[scope].set(option.key, { value: checked.value, note: note('') });
-		}
+		// A list can say the same with `unset`.
+		assign(reading, scopes, option.key, checked.value ?? 'unset');
 	}
 }
 
-/** Whether `stanza-markup` reads the rule, or the key when there is no rule ID. */
-function isReadByMarkup<S>(catalog: Catalog<S>, ruleId: string | undefined, key: string): boolean {
-	if (ruleId !== undefined) {
-		return catalog.rules.find((rule) => rule.id === ruleId)?.csharp?.readByMarkup === true;
+/** Whether an earlier line gave the key a value that a line under the scopes can clear. */
+function hasAssignment(reading: Reading, scopes: readonly Scope[], key: string): boolean {
+	return scopes.some((scope) =>
+		scope === 'analyzer'
+			? reading.analyzer.has(key) || (!reading.brokenHeader && reading.markupOnCs.has(key))
+			: reading.markup.get(scope.slice(1))?.has(key),
+	);
+}
+
+/** Whether `stanza-markup` reads the rule ID or option key. */
+function isReadByMarkup<S>(catalog: Catalog<S>, key: string): boolean {
+	if (key.startsWith('ZA')) {
+		return catalog.rules.find((rule) => rule.id === key)?.csharp?.readByMarkup === true;
 	}
 
 	const option = catalog.options.find((candidate) => candidate.key === key);
@@ -376,18 +440,16 @@ function isReadByMarkup<S>(catalog: Catalog<S>, ruleId: string | undefined, key:
 /** Walks the lines once, keeping the scope of the section it is in, and collects every Stanza setting a section reads. */
 function collectLines<S>(catalog: Catalog<S>, lines: readonly string[]): Reading {
 	const reading: Reading = {
-		collected: {
-			rules: { analyzer: new Map(), markup: new Map() },
-			options: { analyzer: new Map(), markup: new Map() },
-		},
-
+		analyzer: new Map(),
+		markupOnCs: new Map(),
+		brokenHeader: false,
+		markup: new Map(),
 		skipped: [],
 		ignored: 0,
 		analyzerSeen: false,
-		markupSeen: false,
 	};
 
-	let scopes: readonly Context[] = ['analyzer'];
+	let scopes: readonly Scope[] = ['analyzer'];
 	let header: ImportNote | null = null;
 	let tooLarge = false;
 	let unread = 0;
@@ -407,11 +469,12 @@ function collectLines<S>(catalog: Catalog<S>, lines: readonly string[]): Reading
 
 		header = null;
 		tooLarge = false;
+		reading.brokenHeader = false;
 		unread = 0;
 	};
 
 	lines.forEach((raw, index) => {
-		const line = raw.trim();
+		const line = trimHorizontal(raw);
 		const note = (reason: string): ImportNote => ({ line: index + 1, text: quoted(line), reason });
 
 		if (line === '' || line.startsWith('#') || line.startsWith(';')) {
@@ -422,7 +485,14 @@ function collectLines<S>(catalog: Catalog<S>, lines: readonly string[]): Reading
 			const bracketed = stripComment(line, true);
 
 			if (!bracketed.endsWith(']') || bracketed.length < 3) {
-				reading.skipped.push(note('Not a section header: it needs a name between [ and ].'));
+				// Roslyn keeps the previous section, but stanza-markup ignores keys until the next header.
+				closeSection();
+
+				reading.brokenHeader = true;
+				scopes = scopes.filter((scope) => scope === 'analyzer');
+
+				reading.skipped.push(note('A header needs a name between [ and ]. stanza-markup skips lines until the next section.'));
+
 				return;
 			}
 
@@ -465,11 +535,15 @@ function collectLines<S>(catalog: Catalog<S>, lines: readonly string[]): Reading
 			return;
 		}
 
-		// A section of the markup files alone gives the tool every line; one that also covers C# files gives it the lines it reads.
-		const read = scopes.filter((candidate) => candidate === 'analyzer' || scopes.length === 1 || isReadByMarkup(catalog, ruleId, key));
+		if (reading.brokenHeader && catalog.options.some((option) => option.key === key && !readsOption(option, 'analyzer'))) {
+			return;
+		}
 
-		reading.analyzerSeen ||= read.includes('analyzer');
-		reading.markupSeen ||= read.includes('markup');
+		// A section of the markup files alone gives the tool every line; one that also covers C# files gives it the lines it reads.
+		const analyzer = scopes.includes('analyzer');
+		const read: readonly Scope[] = analyzer && !isReadByMarkup(catalog, ruleId ?? key) ? ['analyzer'] : scopes;
+
+		reading.analyzerSeen ||= analyzer;
 
 		if (ruleId !== undefined) {
 			collectRule(catalog, reading, read, ruleId, value, note);
@@ -483,112 +557,115 @@ function collectLines<S>(catalog: Catalog<S>, lines: readonly string[]): Reading
 	return reading;
 }
 
-/** The value a key settles on, the scope that gave it, and whether the markup section holds that same value. */
-interface Resolved {
-	value: string;
-	from: Context;
-	inMarkup: boolean;
-}
-
-/** Picks the value of a key from the C# section, else from the markup section, and notes a markup value that disagrees. */
-function resolve(by: ByScope, key: string, skipped: ImportNote[]): Resolved | undefined {
+/** Both sections agree wherever they share a key. */
+function resolve(by: ByScope, key: string): { value: string; section: Context | 'both' } | undefined {
 	const analyzer = by.analyzer.get(key);
 	const markup = by.markup.get(key);
 
-	if (analyzer && markup && analyzer.value !== markup.value) {
-		skipped.push({
-			...markup.note,
-			reason: `The value of ${key} in the markup section (${markup.value}) differs from the one in the C# section (${analyzer.value}); the page keeps one value for both, the C# one.`,
-		});
+	if (analyzer !== undefined) {
+		return { value: analyzer, section: markup === undefined ? 'analyzer' : 'both' };
 	}
 
-	if (analyzer) {
-		return { value: analyzer.value, from: 'analyzer', inMarkup: markup?.value === analyzer.value };
-	}
-
-	return markup ? { value: markup.value, from: 'markup', inMarkup: true } : undefined;
-}
-
-/**
- * Whether a value differs from the default of the tool whose section gave it.
- * The page writes the analyzer default in the C# section where the tool has none, as `stanza_markup_scope = all`, so that line alone is no change.
- * A markup section that holds the same value gives it to the tool as well, so the value counts when it differs from the default of either tool.
- * A key only `stanza-markup` reads is held against that tool wherever it stands.
- */
-function isImportedOptionChanged<S>(option: Option<S>, resolved: Resolved): boolean {
-	const { value, from, inMarkup } = resolved;
-
-	if (from === 'markup' || !readsOption(option, 'analyzer')) {
-		return differsFromDefaultIn(option, value, 'markup');
-	}
-
-	return differsFromDefaultIn(option, value, 'analyzer') || (inMarkup && differsFromDefaultIn(option, value, 'markup'));
+	return markup === undefined ? undefined : { value: markup, section: 'markup' };
 }
 
 /** Settles each rule and option from the scopes that gave it, and builds the result the page shows. */
 function resolveReading<S>(catalog: Catalog<S>, reading: Reading, current: Config): ImportResult {
-	const { collected, skipped } = reading;
-	const rules: Record<string, Severity> = {};
-	const options: Record<string, string> = {};
-	const resolved = new Map(catalog.rules.map((rule) => [rule.id, resolve(collected.rules, rule.id, skipped)]));
+	const { analyzer, skipped } = reading;
 
-	// The page writes a `none` in the markup section for the half the tool applies by default once the other half is enabled, which says nothing the pair does not.
-	const isReplaced = (rule: Rule<S>): boolean => {
-		const value = resolved.get(rule.id);
-		const opposite = rule.opposite === undefined ? undefined : resolved.get(rule.opposite)?.value;
+	const extensions = catalog.markupExtensions.filter((extension) => reading.markup.has(extension));
+	const first = extensions[0];
+	const markup = first === undefined ? new Map<string, string>() : reading.markup.get(first)!;
 
-		return (
-			value?.from === 'markup' &&
-			value.value === 'none' &&
+	for (const key of new Set([...analyzer.keys(), ...reading.markupOnCs.keys()])) {
+		if (reading.markupOnCs.get(key) !== analyzer.get(key) && isReadByMarkup(catalog, key)) {
+			return refusal(current, `Only Roslyn reads ${key} after a broken header. Writing it under [*.cs] could also set it for stanza-markup.`);
+		}
+	}
+
+	for (const [extension, values] of reading.markup) {
+		if (values.size !== markup.size || [...values].some(([key, assignment]) => markup.get(key) !== assignment)) {
+			return refusal(current, `The extensions .${first} and .${extension} have different settings. The form can write only one markup section.`);
+		}
+	}
+
+	for (const [key, assignment] of markup) {
+		const other = analyzer.get(key);
+
+		if (other !== undefined && other !== assignment) {
+			return refusal(current, `The C# and markup sections give ${key} different values. The form holds one value for both.`);
+		}
+	}
+
+	for (const [key, value] of [...analyzer, ...markup]) {
+		if (value === 'unset' && !catalog.options.some((option) => option.key === key && option.kind === 'list')) {
+			return refusal(current, `The form cannot write unset for ${key}.`);
+		}
+	}
+
+	const collected = { analyzer, markup };
+	const config: Config = { ...current, rules: {}, options: {} };
+
+	delete config.imported;
+
+	const resolved = new Map(catalog.rules.map((rule) => [rule.id, resolve(collected, rule.id)]));
+
+	// A choice for both tools writes an extra suppression for the tool alone. Recompute it from the opposite after each edit.
+	for (const rule of catalog.rules) {
+		const line = resolved.get(rule.id);
+		const opposite = rule.opposite === undefined ? undefined : resolved.get(rule.opposite);
+
+		if (
 			rule.level === 'no-level' &&
-			rule.csharp?.markupOnByDefault === true &&
-			opposite !== undefined &&
-			opposite !== 'default' &&
-			isReporting(opposite as Severity)
-		);
-	};
-
-	const explicit = Object.fromEntries(
-		catalog.rules.flatMap((rule) => {
-			const value = resolved.get(rule.id);
-			return value === undefined || value.value === 'default' || isReplaced(rule) ? [] : [[rule.id, value.value as Severity]];
-		}),
-	);
-
-	const trial: Config = { ...current, rules: explicit };
+			rule.csharp?.markupOnByDefault &&
+			line?.section === 'markup' &&
+			line.value === 'none' &&
+			opposite?.section === 'both' &&
+			opposite.value !== 'default' &&
+			opposite.value !== 'none'
+		) {
+			resolved.delete(rule.id);
+		}
+	}
 
 	for (const rule of catalog.rules) {
-		const value = resolved.get(rule.id);
+		const line = resolved.get(rule.id);
 
-		if (value === undefined || value.value === 'default' || isReplaced(rule)) {
-			continue;
-		}
+		if (line) {
+			const opposite = rule.opposite === undefined ? undefined : resolved.get(rule.opposite);
+			const pair = opposite !== undefined && opposite.value !== 'default';
 
-		// Resolve pair settings together: an explicit default half can decide ownership when both halves are enabled.
-		// A markup line alone says nothing about the analyzer, so it is held against the markup state of the level only.
-		const changed = value.from === 'markup' ? isRuleChangedIn(rule, trial, 'markup') : isRuleChanged(rule, trial);
-
-		if (changed || hasExplicitPairSetting(rule, trial)) {
-			rules[rule.id] = value.value as Severity;
+			applyImportedRule(config, rule, line.section, line.value as RuleSetting, pair ? 'explicit' : 'infer');
 		}
 	}
 
 	for (const option of catalog.options) {
-		const value = resolve(collected.options, option.key, skipped);
+		const line = resolve(collected, option.key);
 
-		if (value !== undefined && isImportedOptionChanged(option, value)) {
-			options[option.key] = value.value;
+		if (line) {
+			applyImportedOption(config, option, line.section, line.value);
 		}
 	}
 
 	skipped.sort((a, b) => a.line - b.line);
 
-	const markupSection = reading.markupSeen ? true : reading.analyzerSeen ? false : current.markupSection;
+	// A default Markup download needs analyzer lines alone. Keep the checkbox ready for edits that require a tool line.
+	const ruleCount = catalog.rules.filter((rule) => isRuleChanged(rule, config)).length;
+	const optionCount = Object.keys(config.options).length;
+	const defaults = ruleCount === 0 && optionCount === 0 && catalog.rules.some((rule) => rule.level === 'no-level');
+
+	config.markupSection = extensions.length > 0 || ((!reading.analyzerSeen || defaults) && current.markupSection);
+
+	if (extensions.length > 0 && extensions.length < catalog.markupExtensions.length) {
+		config.markupExtensions = extensions;
+	} else {
+		delete config.markupExtensions;
+	}
 
 	return {
-		config: { ...current, rules, options, markupSection },
-		rules: Object.keys(rules).length,
-		options: Object.keys(options).length,
+		config,
+		rules: ruleCount,
+		options: optionCount,
 		skipped,
 		ignored: reading.ignored,
 		refused: null,
@@ -596,10 +673,12 @@ function resolveReading<S>(catalog: Catalog<S>, reading: Reading, current: Confi
 }
 
 /**
- * Reads the text of an `.editorconfig` and applies the Stanza settings in it to a copy of the configuration.
- * It never throws: text it cannot read as an `.editorconfig` is refused whole, and a line it cannot apply is listed in `skipped`.
- * A section that matches C# files gives the analyzer values, and one that matches the markup files the `stanza-markup` values,
- * and a section that matches both, such as `[*]`, gives both; the page keeps one value for both, so the C# one wins where they differ.
+ * Reads the text of an `.editorconfig` and gives a copy of the configuration whose rules and options are the ones the text sets.
+ * It never throws: text that is too large, and input that is not text, is refused whole, which keeps the configuration as it was.
+ * A line it cannot apply, such as a malformed header, is listed in `skipped`, so a file of such lines clears the rules and options.
+ * A section covering C# files at every depth gives the analyzer values, and one covering a markup extension at every depth gives the `stanza-markup` values,
+ * and a section that matches both, such as `[*]`, gives both. The form refuses a key set to different values for the two tools.
+ * Markup extensions with different settings need more than one section, so the file is refused.
  * A header too large to expand is a glob it cannot read, so its section is skipped like one for other files.
  */
 export function importEditorConfig<S>(catalog: Catalog<S>, text: string, current: Config): ImportResult {

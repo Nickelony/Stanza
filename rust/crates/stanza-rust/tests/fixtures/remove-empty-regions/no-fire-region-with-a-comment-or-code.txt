@@ -1,0 +1,10 @@
+=== before ===
+fn total() -> u32 {
+    // #region Notes
+    // Nothing here yet.
+    // #endregion
+    // #region Sum
+    let sum = 0;
+    // #endregion
+    sum
+}

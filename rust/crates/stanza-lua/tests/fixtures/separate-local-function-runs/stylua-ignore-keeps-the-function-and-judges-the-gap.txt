@@ -1,0 +1,11 @@
+=== before ===
+local limit = 3
+-- stylua: ignore
+local function a()  end
+local function b() end
+=== after ===
+local limit = 3
+
+-- stylua: ignore
+local function a()  end
+local function b() end

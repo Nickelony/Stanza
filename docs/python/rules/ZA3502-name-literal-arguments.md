@@ -1,6 +1,6 @@
 # ZA3502 - name-literal-arguments
 
-**Level: strong.**
+**Level: stanza.**
 Writes the name of the bound parameter before each `True`, `False` or `None` argument of a call that passes two or more arguments,
 as `named-argument-literals` picks the words, and before every argument after the first one it names.
 

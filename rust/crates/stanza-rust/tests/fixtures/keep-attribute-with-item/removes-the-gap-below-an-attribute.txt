@@ -1,0 +1,30 @@
+=== before ===
+#[derive(Debug)]
+
+#[allow(dead_code)]
+
+/// A point.
+struct Point {
+    #[allow(unused)]
+
+    x: u32,
+}
+
+fn main() {
+    #[allow(unused_variables)]
+
+    let unused = 1;
+}
+=== after ===
+#[derive(Debug)]
+#[allow(dead_code)]
+/// A point.
+struct Point {
+    #[allow(unused)]
+    x: u32,
+}
+
+fn main() {
+    #[allow(unused_variables)]
+    let unused = 1;
+}

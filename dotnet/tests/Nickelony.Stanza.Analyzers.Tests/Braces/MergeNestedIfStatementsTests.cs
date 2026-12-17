@@ -16,8 +16,50 @@ namespace Nickelony.Stanza.Analyzers.Tests.Braces;
 [TestClass]
 public sealed class MergeNestedIfStatementsTests
 {
+	[TestMethod]
+	[DataRow("i++ is int value")]
+	[DataRow("int.TryParse((i++).ToString(), out var value)")]
+	public async Task AJumpBackToACaseKeepsEachCapturedConditionVariableSeparate(string condition)
+	{
+		string source = $$"""
+			class C
+			{
+				int Run(int i)
+				{
+					Func<int> first = null;
+					switch (i)
+					{
+						case 0:
+							if (i < 2)
+							{
+								if ({{condition}})
+								{
+									first ??= () => value;
+								}
+							}
+							if (i < 2) goto case 0;
+							break;
+					}
+					return first();
+				}
+			}
+			""";
+
+		Assert.IsEmpty(
+			(
+				await RoslynTestHarness.RunAsync<MergeNestedIfStatementsAnalyzer>(
+					source,
+					RuleWithoutBraces
+				)
+			).Diagnostics
+		);
+	}
+
 	private static IReadOnlyDictionary<string, ReportDiagnostic> Rule { get; } =
-		TestRuleSets.Only(DiagnosticDescriptors.MergeNestedIfStatements);
+		TestRuleSets.Only(
+			DiagnosticDescriptors.MergeNestedIfStatements,
+			DiagnosticDescriptors.SeparateMultiLineConstructs
+		);
 
 	// The rule waits while the brace rule has braces to add, so a fixture with an unbraced branch beside a multi-line one runs with that rule off.
 	private static IReadOnlyDictionary<string, ReportDiagnostic> RuleWithoutBraces { get; } =
@@ -40,6 +82,8 @@ public sealed class MergeNestedIfStatementsTests
 	[
 		["an and", "c0 && c1", "c0 && c1"],
 		["a comparison", "x > 1", "x > 1"],
+		["a checked comparison", "checked(x > 1)", "checked(x > 1)"],
+		["an unchecked Boolean", "unchecked(c0)", "unchecked(c0)"],
 		["a negation", "!c1", "!c1"],
 		["a call", "Flag(c0, c1)", "Flag(c0, c1)"],
 		["a pattern", "x is 1 or 2", "x is 1 or 2"],
@@ -663,19 +707,39 @@ public sealed class MergeNestedIfStatementsTests
 	// A pragma that silences an if and not the one inside it stands between them, so it is inside the outer if,
 	// where the directive stops that if from merging, and the stack inside reports unless the pragma stands beside it.
 	[TestMethod]
-	[DataRow("#pragma warning disable ZA0602\nif (c0\n#pragma warning restore ZA0602\n)\n{\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}", 1)]
-	[DataRow("#pragma warning disable ZA0602\nif (c0)\n#pragma warning restore ZA0602\n{\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}", 1)]
-	[DataRow("#pragma warning disable ZA0602\nif (c0)\n{\n#pragma warning restore ZA0602\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}", 0)]
-	[DataRow("#pragma warning disable ZA0602\nif (c0)\n{\n\t#pragma warning restore ZA0602\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}", 0)]
+	[DataRow(
+		"#pragma warning disable ZA0602\nif (c0\n#pragma warning restore ZA0602\n)\n{\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}",
+		1
+	)]
+	[DataRow(
+		"#pragma warning disable ZA0602\nif (c0)\n#pragma warning restore ZA0602\n{\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}",
+		1
+	)]
+	[DataRow(
+		"#pragma warning disable ZA0602\nif (c0)\n{\n#pragma warning restore ZA0602\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}",
+		0
+	)]
+	[DataRow(
+		"#pragma warning disable ZA0602\nif (c0)\n{\n\t#pragma warning restore ZA0602\n	if (c1)\n	{\n		if (c2)\n			DoThing();\n	}\n}",
+		0
+	)]
 	public async Task APragmaBetweenTheIfsStopsEachIfItIsInsideOrBeside(string body, int expected)
 	{
 		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<MergeNestedIfStatementsAnalyzer>(Method(body), Rule);
+			await RoslynTestHarness.ReportAsync<MergeNestedIfStatementsAnalyzer>(
+				Method(body),
+				Rule
+			);
 
 		Assert.HasCount(expected, result.Diagnostics);
 
 		foreach (Diagnostic diagnostic in result.Diagnostics)
-			Assert.AreEqual(Method(body).IndexOf("if (c1)", StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
+		{
+			Assert.AreEqual(
+				Method(body).IndexOf("if (c1)", StringComparison.Ordinal),
+				diagnostic.Location.SourceSpan.Start
+			);
+		}
 	}
 
 	// A merge conflict puts the text of its other side in the trivia of the token after the stack as disabled text,
@@ -683,7 +747,8 @@ public sealed class MergeNestedIfStatementsTests
 	[TestMethod]
 	public async Task TheOtherSideOfAMergeConflictBesideTheIfsLeavesThemAlone()
 	{
-		const string body = "<<<<<<< ours\nFoo();\nif (c0)\n{\n\tif (c1)\n\t\tDoThing();\n}\n=======\nBar();\n>>>>>>> theirs";
+		const string body =
+			"<<<<<<< ours\nFoo();\nif (c0)\n{\n\tif (c1)\n\t\tDoThing();\n}\n=======\nBar();\n>>>>>>> theirs";
 
 		// A conflict does not compile, but an editor shows the rule while the conflict is open.
 		ImmutableArray<Diagnostic> diagnostics = await RoslynTestHarness.RunWithoutCompilingAsync(
@@ -691,7 +756,11 @@ public sealed class MergeNestedIfStatementsTests
 			TestRuleSets.OnSuppressingAllOthers([DiagnosticDescriptors.MergeNestedIfStatements])
 		);
 
-		Assert.IsEmpty(diagnostics.Where(static diagnostic => diagnostic.Id == DiagnosticDescriptors.MergeNestedIfStatements.Id));
+		Assert.IsEmpty(
+			diagnostics.Where(static diagnostic =>
+				diagnostic.Id == DiagnosticDescriptors.MergeNestedIfStatements.Id
+			)
+		);
 
 		// Without the other side the same stack is reported.
 		ImmutableArray<Diagnostic> control = await RoslynTestHarness.RunWithoutCompilingAsync(
@@ -699,7 +768,11 @@ public sealed class MergeNestedIfStatementsTests
 			TestRuleSets.OnSuppressingAllOthers([DiagnosticDescriptors.MergeNestedIfStatements])
 		);
 
-		Assert.IsTrue(control.Any(static diagnostic => diagnostic.Id == DiagnosticDescriptors.MergeNestedIfStatements.Id));
+		Assert.IsTrue(
+			control.Any(static diagnostic =>
+				diagnostic.Id == DiagnosticDescriptors.MergeNestedIfStatements.Id
+			)
+		);
 	}
 
 	[TestMethod]
@@ -1060,6 +1133,57 @@ public sealed class MergeNestedIfStatementsTests
 			fixedSource,
 			await RoslynTestHarness.RunAsync<MergeNestedIfStatementsAnalyzer>(source, rules)
 		);
+	}
+
+	[TestMethod]
+	[DataRow("checked(default)", true)]
+	[DataRow("checked(default)", false)]
+	[DataRow("unchecked(default)", true)]
+	[DataRow("unchecked(default)", false)]
+	[DataRow("checked((unchecked(default))!)", false)]
+	[DataRow("(default)", true)]
+	[DataRow("(default)!", false)]
+	[DataRow("default", true)]
+	[DataRow("default", false)]
+	[DataRow("new()", true)]
+	[DataRow("new()", false)]
+	[DataRow("flag ? new First() : new Second()", true)]
+	[DataRow("flag ? new First() : new Second()", false)]
+	[DataRow("flag switch { true => new First(), false => new Second() }", true)]
+	[DataRow("flag switch { true => new First(), false => new Second() }", false)]
+	public async Task ATargetTypedConditionStaysInEitherPosition(string condition, bool first)
+	{
+		const string types = """
+			struct First { public static implicit operator bool(First value) => true; }
+			struct Second { public static implicit operator bool(Second value) => false; }
+
+
+			""";
+
+		string outer = first ? condition : "flag";
+		string inner = first ? "flag" : condition;
+
+		string source =
+			types
+			+ $$"""
+				class C
+				{
+					int M(bool flag)
+					{
+						if ({{outer}})
+						{
+							if ({{inner}})
+							{
+								return 1;
+							}
+						}
+
+						return 0;
+					}
+				}
+				""";
+
+		Assert.IsEmpty((await RunAsync(source)).Diagnostics);
 	}
 
 	[TestMethod]
@@ -1426,5 +1550,234 @@ public sealed class MergeNestedIfStatementsTests
 		);
 
 		return $"class C\n{{\n\tbool c0, c1, c2, c3;\n\tbool? maybe;\n\tint x, y;\n\n\tstatic bool Flag(bool first, bool second) => first;\n\n\tstatic bool Run(Func<bool> test) => test();\n\n\tvoid M(object other)\n\t{{\n{body}\n\t}}\n}}\n";
+	}
+
+	[TestMethod]
+	[DataRow("a", "b")]
+	[DataRow("b", "a")]
+	public async Task AConditionalBooleanCanLoseTheAndOperator(string outer, string inner)
+	{
+		string source = $$"""
+			struct Flag
+			{
+				public static bool operator true(Flag f) => true;
+				public static bool operator false(Flag f) => false;
+			}
+			class C
+			{
+				void Run(bool a, bool c,
+			#if EXTRA
+					Flag
+			#else
+					bool
+			#endif
+					b)
+				{
+					if ({{outer}}) { if ({{inner}}) { return; } }
+					if (a) { if (c) { return; } }
+				}
+			}
+			""";
+
+		string fixedSource = source.Replace(
+			"if (a) { if (c) { return; } }",
+			"if (a && c) { return; }",
+			StringComparison.Ordinal
+		);
+
+		var options = new RunOptions([new MergeNestedIfStatementsAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+
+		foreach (bool extra in new[] { false, true })
+			ConditionalSnippet.Compile(fixedSource, extra);
+	}
+
+	[TestMethod]
+	public async Task LoopVariablesMembersAndDelegateResultsCanLoseTheAndOperator()
+	{
+		const string source = """
+			#if EXTRA
+			using B = Flag;
+			using Receiver = Second;
+			#else
+			using B = System.Boolean;
+			using Receiver = First;
+			#endif
+			struct Flag
+			{
+				public static bool operator true(Flag f) => true;
+				public static bool operator false(Flag f) => false;
+			}
+			class First { public bool Enabled => true; }
+			class Second { public Flag Enabled => default; }
+			delegate
+			#if EXTRA
+				Flag
+			#else
+				bool
+			#endif
+				Test();
+			class C
+			{
+				T Get<T>() => default;
+				void Run(bool a, Receiver v, Test test, System.Func<B> check, B[] items, bool[] flags)
+				{
+					foreach (B b in items)
+						if (a) { if (b) { return; } }
+					foreach (var item in items)
+						if (a) { if (item) { return; } }
+					if (a) { if (Get<B>()) { return; } }
+					if (a) { if (v.Enabled) { return; } }
+					if (a) { if (test()) { return; } }
+					if (a) { if (check()) { return; } }
+					foreach (var stable in flags)
+					{
+						if (a) { if (stable) { return; } }
+						_ = stable;
+			#if EXTRA
+						_ = a;
+			#endif
+					}
+				}
+			}
+			""";
+
+		string fixedSource = source.Replace(
+			"if (a) { if (stable) { return; } }",
+			"if (a && stable) { return; }",
+			StringComparison.Ordinal
+		);
+
+		var options = new RunOptions([new MergeNestedIfStatementsAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+
+		foreach (bool extra in new[] { false, true })
+			ConditionalSnippet.Compile(fixedSource, extra);
+	}
+
+	[TestMethod]
+	public async Task TheCallThatSuppliesAnInferredConditionCanChangeItsType()
+	{
+		const string source = """
+			#if EXTRA
+			using Width = System.Int32;
+			using Reader = Second;
+			#else
+			using Width = System.Int64;
+			using Reader = First;
+			#endif
+			struct Flag
+			{
+				public static bool operator true(Flag f) => true;
+				public static bool operator false(Flag f) => false;
+			}
+			class First { public First(out bool v) => v = true; }
+			class Second { public Second(out Flag v) => v = default; }
+			class C
+			{
+				void Construct(bool a)
+				{
+					Reader r = new(out var created);
+					var named = new Reader(out var written);
+					First known = new(out var stable);
+					if (a) { if (created) { return; } }
+					if (a) { if (written) { return; } }
+					if (a) { if (stable) { return; } }
+				}
+
+				void Read<T>(out T v) => v = default;
+				void Read(long n, out bool v) => v = true;
+				void Read(int n, out Flag v) => v = default;
+				bool Get(long n) => true;
+				Flag Get(int n) => default;
+				void Run(bool a, Width w)
+				{
+					Read<
+			#if EXTRA
+						Flag
+			#else
+						bool
+			#endif
+					>(out var typed);
+					Read(
+			#if EXTRA
+						1,
+			#else
+						1L,
+			#endif
+						out var literal);
+					Read(w, out var sibling);
+					Read(1L, out var stable);
+					if (a) { if (Get(w)) { return; } }
+					if (a) { if (typed) { return; } }
+					if (a) { if (literal) { return; } }
+					if (a) { if (sibling) { return; } }
+					if (a) { if (stable) { return; } }
+				}
+			}
+			""";
+
+		string fixedSource = source.Replace(
+			"if (a) { if (stable) { return; } }",
+			"if (a && stable) { return; }",
+			StringComparison.Ordinal
+		);
+
+		var options = new RunOptions([new MergeNestedIfStatementsAnalyzer()])
+		{
+			DiagnosticOptions = Rule,
+		};
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
+
+		foreach (bool extra in new[] { false, true })
+			ConditionalSnippet.Compile(fixedSource, extra);
+	}
+
+	[TestMethod]
+	[DataRow("\u0085")]
+	[DataRow("\u2028")]
+	[DataRow("\u2029")]
+	[DataRow("\r")]
+	[DataRow("\n")]
+	[DataRow("\r\n")]
+	public async Task MovingAStringPreservesTheSpacesAfterEachLineBreak(string separator)
+	{
+		string source = $$"""
+			class C {
+			 string Run(bool a, bool b) {
+			  if (a) {
+			   if (b) {
+			    return @"x{{separator}}    y";
+			   }
+			  }
+			  return "no";
+			 }
+			}
+			""";
+
+		string fixedSource = $$"""
+			class C {
+			 string Run(bool a, bool b) {
+			  if (a && b) {
+			    return @"x{{separator}}    y";
+			   }
+
+			  return "no";
+			 }
+			}
+			""";
+
+		AnalyzerRunResult result = await RunAsync(source);
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 }

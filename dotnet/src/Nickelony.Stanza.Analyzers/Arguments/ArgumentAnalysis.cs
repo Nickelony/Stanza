@@ -34,7 +34,7 @@ internal static class ArgumentAnalysis
 		if (argumentList.Arguments.Count < 2 || !HasAnUnnamedLiteral(argumentList, options))
 			return;
 
-		if (ArgumentBinding.HasConditionalDirectiveAmongArguments(argumentList))
+		if (ConditionalCalls.HasConditionalDirectiveInCall(argumentList, context.CancellationToken))
 			return;
 
 		if (FindPairing(context, argumentList) is not { } pairing)
@@ -64,9 +64,7 @@ internal static class ArgumentAnalysis
 		if (options.NamedArgumentMinArguments == 0)
 			return null;
 
-		// A conditional directive among the arguments can shift which parameter an argument binds to in another view,
-		// so a name written from this view could be wrong there.
-		if (ArgumentBinding.HasConditionalDirectiveAmongArguments(argumentList))
+		if (ConditionalCalls.HasConditionalDirectiveInCall(argumentList, context.CancellationToken))
 			return null;
 
 		if (argumentList.Arguments.Count < options.NamedArgumentMinArguments)
@@ -149,11 +147,12 @@ internal static class ArgumentAnalysis
 	/// <summary>Pairs the arguments with their parameters, or finds nothing for a call left as written.</summary>
 	private static IArgumentOperation?[]? FindPairing(SyntaxNodeAnalysisContext context, BaseArgumentListSyntax argumentList)
 	{
-		// An expression tree may not contain a named argument (CS0853).
+		// Before C# 14 an expression tree may not contain a named argument (CS0853).
+		// From C# 14 on it may not contain one out of position (CS9307), and the rules still leave the whole tree alone.
 		if (ExpressionTrees.IsInside(context.SemanticModel, context.Node, context.CancellationToken))
 			return null;
 
-		return FindCallBoundInEveryView(context) is { } call ? ArgumentBinding.PairArgumentsWithBindings(argumentList, call.Arguments) : null;
+		return FindStableCall(context) is { } call ? ArgumentBinding.PairArgumentsWithBindings(argumentList, call.Arguments) : null;
 	}
 
 	/// <summary>
@@ -161,6 +160,16 @@ internal static class ArgumentAnalysis
 	/// </summary>
 	private static bool KeepsTheBoundMethod(SyntaxNodeAnalysisContext context, Naming naming, bool namesThem)
 	{
+		// The speculative tree holds an identifier, but the parser reads a name such as `on:` as a query keyword.
+		if (
+			namesThem
+			&& naming.Arguments.Exists(static argument => SyntaxFacts.IsQueryContextualKeyword(SyntaxFacts.GetContextualKeywordKind(argument.Name)))
+			&& context.Node.FirstAncestorOrSelf<QueryExpressionSyntax>() is not null
+		)
+		{
+			return false;
+		}
+
 		return naming.Arguments.Count > 0
 			&& ArgumentSpeculation.KeepsTheBoundMethod(
 				semanticModel: context.SemanticModel,
@@ -229,16 +238,14 @@ internal static class ArgumentAnalysis
 		if (!options.AllowsNamedArgumentShorthand)
 			return;
 
-		// A conditional directive among the arguments can shift which parameter an argument binds to in another view,
-		// so a name this view finds redundant could be needed there.
-		if (ArgumentBinding.HasConditionalDirectiveAmongArguments(argumentList))
+		if (ConditionalCalls.HasConditionalDirectiveInCall(argumentList, context.CancellationToken))
 			return;
 
 		// A call that writes no name colon has no name to take away, so it skips the binding.
 		if (!WritesAName(argumentList))
 			return;
 
-		if (FindCallBoundInEveryView(context) is not { } call)
+		if (FindStableCall(context) is not { } call)
 			return;
 
 		int implicitArgumentCount = ArgumentBinding.CountLeadingImplicitArguments(call.Arguments, argumentList);
@@ -256,11 +263,11 @@ internal static class ArgumentAnalysis
 		// so each report carries the whole set and its fix removes all of it.
 		if (KeepsTheBoundMethod(context, removable, namesThem: false))
 		{
-			var fixOptions = new FixOptions(ArgumentNames: removable.Names.ToImmutable());
+			var properties = new FixOptions.SharedProperties(new FixOptions(ArgumentNames: removable.Names.ToImmutable()));
 
 			// CollectRedundantNames keeps only arguments that write a name, so each has its name colon.
 			foreach ((ArgumentSyntax argument, _) in removable.Arguments)
-				context.ReportDiagnostic(Diagnostic.Create(descriptor, argument.NameColon!.GetLocation(), fixOptions.ToProperties()));
+				context.ReportDiagnostic(Diagnostic.Create(descriptor, argument.NameColon!.GetLocation(), properties.Values));
 		}
 
 		// A silenced name is reported where it would be without its pragma, so the pragma suppresses a report and stays in use.
@@ -308,10 +315,20 @@ internal static class ArgumentAnalysis
 	}
 
 	/// <summary>Finds the call's binding, unless another view could declare its member differently.</summary>
-	private static ArgumentBinding.BoundCall? FindCallBoundInEveryView(SyntaxNodeAnalysisContext context)
+	private static ArgumentBinding.BoundCall? FindStableCall(SyntaxNodeAnalysisContext context)
 	{
 		ArgumentBinding.BoundCall? call = ArgumentBinding.FindBoundCall(context.SemanticModel, context.Node, context.CancellationToken);
-		return call is not null && !ArgumentDeclarations.IsUnderAConditional(call.Member, context.CancellationToken) ? call : null;
+
+		return
+			call is not null
+			&& !ArgumentDeclarations.MayVary(
+				semanticModel: context.SemanticModel,
+				call: context.Node,
+				member: call.Member,
+				cancellationToken: context.CancellationToken
+			)
+			? call
+			: null;
 	}
 
 	/// <summary>

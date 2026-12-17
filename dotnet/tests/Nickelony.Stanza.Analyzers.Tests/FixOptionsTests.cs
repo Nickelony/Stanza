@@ -65,6 +65,50 @@ public sealed class FixOptionsTests
 	}
 
 	[TestMethod]
+	public void FixAllSkipsOnlyBoundariesAnEarlierRunCouldWriteTheSameWay()
+	{
+		static Diagnostic BuildDiagnostic(FixOptions options)
+		{
+			return Diagnostic.Create(
+				DiagnosticDescriptors.KeepRunOfStatementsTogether,
+				Location.None,
+				options.ToProperties()
+			);
+		}
+
+		FixOptions first = new(RunStart: 0, RunEnd: 3, Boundaries: [3, 6]);
+		Diagnostic next = BuildDiagnostic(first with { RunStart = 3, RunEnd = 6 });
+
+		Assert.IsTrue(FixOptions.Parse(next, BuildDiagnostic(first)).Boundaries.IsDefaultOrEmpty);
+
+		foreach (
+			FixOptions other in new[]
+			{
+				first with
+				{
+					RunEnd = null,
+				},
+
+				first with
+				{
+					Boundaries = [3],
+				},
+
+				first with
+				{
+					IndentStepColumns = first.IndentStepColumns + 1,
+				},
+			}
+		)
+		{
+			Assert.AreSequenceEqual(
+				first.Boundaries,
+				FixOptions.Parse(next, BuildDiagnostic(other)).Boundaries
+			);
+		}
+	}
+
+	[TestMethod]
 	public void AMissingOrUnreadablePropertyParsesAsTheDefault()
 	{
 		ImmutableDictionary<string, string?> properties = ImmutableDictionary<

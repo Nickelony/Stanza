@@ -1,0 +1,20 @@
+=== before ===
+#[test]
+fn adds() {
+    let sum = add(1, 2);
+    assert_eq!(sum, 3);
+    assert!(sum > 0);
+    debug_assert_ne!(sum, 0);
+    log(sum);
+}
+=== after ===
+#[test]
+fn adds() {
+    let sum = add(1, 2);
+
+    assert_eq!(sum, 3);
+    assert!(sum > 0);
+    debug_assert_ne!(sum, 0);
+
+    log(sum);
+}

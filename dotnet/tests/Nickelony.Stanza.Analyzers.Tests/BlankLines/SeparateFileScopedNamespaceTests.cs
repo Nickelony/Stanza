@@ -45,9 +45,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.HasCount(1, result.Diagnostics, name);
 		RoslynTestHarness.AssertFixedText(fixedSource, result, name);
@@ -76,9 +74,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -93,9 +89,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -114,9 +108,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -135,9 +127,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -156,9 +146,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -186,9 +174,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -210,9 +196,7 @@ public sealed class SeparateFileScopedNamespaceTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(
-				source
-			);
+			await RoslynTestHarness.RunAsync<SeparateFileScopedNamespaceAnalyzer>(source);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);

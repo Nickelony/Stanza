@@ -1,0 +1,14 @@
+=== before ===
+fn describe(data: &Data) -> String {
+    let result = give_result(data);
+
+    log(&result);
+
+    result.to_string()
+}
+
+fn total() -> u32 {
+    fn one() -> u32 { 1 }
+
+    one()
+}

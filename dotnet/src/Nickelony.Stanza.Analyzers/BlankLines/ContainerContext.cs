@@ -8,6 +8,14 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
+[Flags]
+internal enum OpeningKeepers
+{
+	None = 0,
+	Jump = 1,
+	Initialization = 2,
+}
+
 /// <summary>A container a blank-line rule judges: its analysis context, the file's options and its siblings.</summary>
 /// <remarks>
 /// Copies share geometry while a receiver rule or a relationship keeper needs it, as do the rules that judge one node.
@@ -16,10 +24,21 @@ internal readonly record struct ContainerContext(SyntaxNodeAnalysisContext Conte
 {
 	private readonly Readings _readings = Readings.Get(Context.Node, Context.Compilation, Options);
 
+	/// <summary>
+	/// While reading runs, a displaced border takes the gap above a kept group without asking the runs again.
+	/// </summary>
 	public bool ReadsRuns { get; init; }
-	public bool ReadsAnchors { get; init; }
-	public int IgnoredAnchorKeepers { get; init; }
 
+	/// <summary>
+	/// While reading openings, keepers take the gap above a binding as written to avoid asking for the same openings.
+	/// </summary>
+	public bool ReadsOpenings { get; init; }
+
+	/// <summary>
+	/// A run read skips the claims of the keepers that asked for it, including those of any enclosing read.
+	/// </summary>
+	public OpeningKeepers IgnoredOpeningKeepers { get; init; }
+	public (bool Runs, bool Openings, OpeningKeepers Ignored) ClaimView => (ReadsRuns, ReadsOpenings, IgnoredOpeningKeepers);
 	public BlankLineReceiverGroups.Reading? ReceiverGroups => _readings.FindReceiverGroups(this);
 	public BlankLineDependentBindings.Reading? DependentBindings => _readings.FindDependentBindings(this);
 	public BlankLineKeptPairs.RunOwnership? RunOwnership => _readings.FindRunOwnership(this);
@@ -117,7 +136,7 @@ internal readonly record struct ContainerContext(SyntaxNodeAnalysisContext Conte
 			{
 				if (!_readsRunOwnership)
 				{
-					_runOwnership = BlankLineKeptPairs.HasEnabledRule(container.Context, container.Options) ? new(_gate) : null;
+					_runOwnership = BlankLineKeptPairs.HasRuleOn(container.Context, container.Options) ? new(_gate) : null;
 					_readsRunOwnership = true;
 				}
 

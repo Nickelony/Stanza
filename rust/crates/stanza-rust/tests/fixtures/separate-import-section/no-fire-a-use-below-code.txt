@@ -1,0 +1,8 @@
+=== before ===
+fn main() {
+    let out = std::io::stdout();
+    use std::io::Write;
+    write(out);
+}
+
+use std::fmt;

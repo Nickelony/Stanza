@@ -1,6 +1,6 @@
 # separate-import-groups
 
-**Level: strong.**
+**Level: stanza.**
 Adds a blank line between two adjacent imports of different kinds, so a side-effect import stands apart from the value imports.
 
 ```ts
@@ -38,7 +38,8 @@ import { parse } from './parse.ts';
 - A comment directly above an import moves with it, so the blank line goes above the comment.
 - The rule judges the imports of a file and of a `declare module` block, and only the gap between two imports.
   [`separate-import-section`](separate-import-section.md) owns the gap between the last leading import and the first statement.
-- `@ianvs/prettier-plugin-sort-imports` puts a blank line around each side-effect import, so the rule and the plugin agree on that kind.
+- With `@ianvs/prettier-plugin-sort-imports`, [set a separator](../Relation-to-Prettier.md) in `importOrder`
+  so the sorter keeps the blank line beside a side-effect import.
 - The plugin keeps a type import with the value imports of its group unless `importOrder` holds a `<TYPES>` group between two `""` entries.
   Without that group it removes the blank line the option writes, so the two never settle.
 - Set `typeImports` only when `importOrder` separates the types, or when no import sorter runs.
@@ -52,3 +53,11 @@ import { parse } from './parse.ts';
 ## C# counterpart
 
 [ZA0020 - Separate the import groups](../../csharp/rules/ZA0020-Separate-the-import-groups.md).
+
+## Python counterpart
+
+[ZA3020 - separate-import-groups](../../python/rules/ZA3020-separate-import-groups.md).
+
+## Rust counterpart
+
+[`separate-import-groups`](../../rust/rules/separate-import-groups.md).

@@ -1,0 +1,11 @@
+=== before ===
+fn describe(state: State) -> String {
+    match state {
+        State::Pending => describe_pending(
+            state,
+        ),
+
+        // Shipped orders are done.
+        State::Shipped => "shipped".to_string(),
+    }
+}

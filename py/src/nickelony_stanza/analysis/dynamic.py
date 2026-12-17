@@ -167,7 +167,6 @@ class NamespaceWatch:
 
     def _call_rewrites(self, call: ast.Call, in_function: bool) -> bool:
         name = _namespace_function(call.func, builtins_bound=self._binds_builtins)
-
         if name is None:
             return False
 
@@ -228,12 +227,10 @@ def _reads_function(name: str, in_function: bool) -> bool:
 def _has_own_namespace(call: ast.Call) -> bool:
     """Tells whether an `exec` or `eval` call runs in globals it is given, which are not those of the module."""
     arguments = [*call.args[1:2], *(keyword.value for keyword in call.keywords if keyword.arg == "globals")]
-
     if len(arguments) != 1:
         return False
 
     argument = arguments[0]
-
     if isinstance(argument, ast.Starred) or (isinstance(argument, ast.Constant) and argument.value is None):
         return False
 
@@ -255,7 +252,6 @@ _COPIERS = {"update_wrapper": 2, "wraps": 1}
 
 # The default lists of `functools`, which copy no code object.
 _DEFAULT_COPIES = frozenset({"WRAPPER_ASSIGNMENTS", "WRAPPER_UPDATES"})
-
 
 # Stands for every function, where a write names none that the watch can tie to a `def` or `class` of its module.
 EVERY_FUNCTION = "*"
@@ -317,7 +313,6 @@ class SignatureWatch:
 
         keyword = next((keyword.value for keyword in call.keywords if keyword.arg == "assigned"), None)
         assigned = call.args[position] if len(call.args) > position else keyword
-
         if assigned is None:
             return
 

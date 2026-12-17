@@ -12,9 +12,25 @@ namespace Nickelony.Stanza.Analyzers.Tests.Convergence;
 
 public sealed partial class ConvergenceTests
 {
-	// Each rule that shares a gap beside a base call on or off, so every state writes one text.
+	// The base call rule stays on, since its gaps are what the states contest, and each sharing rule takes both states.
+	private static readonly DiagnosticDescriptor[] s_baseCallRules =
+	[
+		DiagnosticDescriptors.SeparateJumpStatement,
+		DiagnosticDescriptors.SeparateGuardClauses,
+		DiagnosticDescriptors.GatherRunOfLooseStatements,
+		DiagnosticDescriptors.SeparateInvocationRuns,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf)> BaseCallStates =>
+		RuleStates.BuildRows(s_baseCallRules);
+
 	[TestMethod]
-	public async Task BaseCallsSettleOnOneTextInEveryStateOfTheRulesThatShareTheirGaps()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(BaseCallStates))]
+	public async Task BaseCallsSettleOnOneTextWithTheRulesThatShareTheirGaps(
+		string enabled,
+		bool crlf
+	)
 	{
 		const string source = """
 			class C : Stage
@@ -72,26 +88,21 @@ public sealed partial class ConvergenceTests
 			}
 			""";
 
-		// The base call rule stays on, since its gaps are what the states contest, and each sharing rule takes both states.
-		DiagnosticDescriptor[] sharing =
-		[
-			DiagnosticDescriptors.SeparateJumpStatement,
-			DiagnosticDescriptors.SeparateGuardClauses,
-			DiagnosticDescriptors.GatherRunOfLooseStatements,
-			DiagnosticDescriptors.SeparateInvocationRuns,
-		];
-
 		Dictionary<string, string> options = new() { ["stanza_max_loose_run_size"] = "1" };
 
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
-			toggled: sharing,
+			selection: (enabled, crlf),
+			toggled: s_baseCallRules,
 			alwaysOn: [DiagnosticDescriptors.SeparateBaseCall],
 			analyzerConfigOptions: options,
 
 			inspect: async state =>
 			{
-				AnalyzerRunResult reported = await RoslynTestHarness.ReportAsync(source, state.Run);
+				AnalyzerRunResult reported = await RoslynTestHarness.ReportAsync(
+					state.Source,
+					state.Run
+				);
 
 				if (reported.Diagnostics.Length > 0)
 					RoslynTestHarness.AssertEachGapIsClaimedOnce(reported);
@@ -108,10 +119,13 @@ public sealed partial class ConvergenceTests
 		]),
 	];
 
-	// Each run rule on or off, the await rule among them, so every state of the kinds an await can take writes one text.
+	public static IEnumerable<(string Enabled, bool CrLf)> StatementStates =>
+		RuleStates.BuildRows(s_statementRunRules);
+
 	[TestMethod]
-	[Timeout(RoslynTestHarness.RunRuleMatrixTimeout)]
-	public async Task AwaitRunsSettleOnOneTextInEveryStateOfTheRunRules()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(StatementStates))]
+	public async Task AwaitRunsSettleOnOneTextWithTheRunRules(string enabled, bool crlf)
 	{
 		const string source = """
 			class C
@@ -144,7 +158,11 @@ public sealed partial class ConvergenceTests
 			}
 			""";
 
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(source, toggled: s_statementRunRules);
+		await RoslynTestHarness.AssertStateSettlesAsync(
+			source,
+			(enabled, crlf),
+			toggled: s_statementRunRules
+		);
 	}
 
 	private static readonly Dictionary<string, string> s_splitOptions = new()
@@ -167,7 +185,9 @@ public sealed partial class ConvergenceTests
 
 	// Each run rule on or off, with the assignments split by their targets, so every owner of a gap the split adds writes one text.
 	[TestMethod]
-	public async Task SplitAssignmentRunsSettleOnOneTextInEveryStateOfTheRunRules()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(StatementStates))]
+	public async Task SplitAssignmentRunsSettleOnOneTextWithTheRunRules(string enabled, bool crlf)
 	{
 		const string source = """
 			class C
@@ -216,8 +236,9 @@ public sealed partial class ConvergenceTests
 			}
 			""";
 
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
+			selection: (enabled, crlf),
 			toggled: s_statementRunRules,
 			analyzers: s_runRuleAnalyzers,
 			analyzerConfigOptions: s_splitOptions

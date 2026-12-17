@@ -2061,7 +2061,8 @@ public sealed partial class GatherRunOfLooseStatementsTests
 			""";
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
-			DiagnosticDescriptors.GatherRunOfLooseStatements
+			DiagnosticDescriptors.GatherRunOfLooseStatements,
+			DiagnosticDescriptors.SeparateRegionMarker
 		);
 
 		AnalyzerRunResult reported = await RoslynTestHarness.ReportAllAsync(RegionSource, rules);
@@ -2108,9 +2109,7 @@ public sealed partial class GatherRunOfLooseStatementsTests
 			new Dictionary<string, ReportDiagnostic>
 			{
 				[DiagnosticDescriptors.GatherRunOfLooseStatements.Id] = ReportDiagnostic.Warn,
-
-				[DiagnosticDescriptors.SeparateRegionMarker.Id] =
-					ReportDiagnostic.Suppress,
+				[DiagnosticDescriptors.SeparateRegionMarker.Id] = ReportDiagnostic.Suppress,
 			},
 
 			new Dictionary<string, string> { [LimitKey] = "2" }
@@ -2900,8 +2899,15 @@ public sealed partial class GatherRunOfLooseStatementsTests
 
 	// A deconstruction, a discard and a chain are named as the declaration run rule reads them, and the jump rule reads the same borders.
 	[TestMethod]
-	public async Task TheBordersOfADeconstructionADiscardAndAChainSettleInEveryFixOrder()
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task TheBordersOfADeconstructionADiscardAndAChainSettleInEveryFixOrder(bool merge)
 	{
+		var options = new Dictionary<string, string> { [LimitKey] = "1" };
+
+		if (merge)
+			options["stanza_declaration_shapes"] = "merge";
+
 		(string Name, string Body, string Expected, bool IsAsync)[] cases =
 		[
 			(
@@ -2917,14 +2923,22 @@ public sealed partial class GatherRunOfLooseStatementsTests
 				return;
 				""",
 
-				"""
-				first = 1;
+				merge
+					? """
+					first = 1;
 
-				var (a, b) = Read();
-				var c = 1;
+					var (a, b) = Read();
+					var c = 1;
 
-				return;
-				""",
+					return;
+					"""
+					: """
+					first = 1;
+					var (a, b) = Read();
+					var c = 1;
+
+					return;
+					""",
 
 				false
 			),
@@ -3050,7 +3064,7 @@ public sealed partial class GatherRunOfLooseStatementsTests
 				options: new RunOptions(RoslynTestHarness.AllAnalyzers)
 				{
 					DiagnosticOptions = rules,
-					AnalyzerConfigOptions = new Dictionary<string, string> { [LimitKey] = "1" },
+					AnalyzerConfigOptions = options,
 				},
 
 				name
@@ -3600,6 +3614,9 @@ public sealed partial class GatherRunOfLooseStatementsTests
 
 			TestRuleSets.Only(
 				DiagnosticDescriptors.GatherRunOfLooseStatements,
+				DiagnosticDescriptors.SeparateDeclarationRuns,
+				DiagnosticDescriptors.SeparateInvocationRuns,
+				DiagnosticDescriptors.SeparateAssertionRuns,
 				DiagnosticDescriptors.SeparateSameTypeDeclarationRuns
 			),
 

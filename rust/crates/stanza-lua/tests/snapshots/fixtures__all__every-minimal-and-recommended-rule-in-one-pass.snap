@@ -1,0 +1,10 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 5: separate-import-section (InsertBlankLine { before: 4 })
+line 7: collapse-extra-blank-lines (DeleteLines { lines: 6..7 })
+line 17: remove-block-padding (DeleteLines { lines: 16..17 })
+line 21: remove-block-padding (DeleteLines { lines: 20..22 })
+line 26: keep-doc-comment-with-declaration (DeleteLines { lines: 25..26 })
+line 42: collapse-extra-blank-lines (DeleteLines { lines: 41..43 })

@@ -28,6 +28,13 @@ internal sealed class MarkupRealPaths
 		return directory is null ? filePath : ResolveEntry(GetRealDirectory(directory), Path.GetFileName(filePath));
 	}
 
+	/// <summary>Section headers match each name as listed, including the name of a link in the path.</summary>
+	public string GetListedPath(string path)
+	{
+		string? parent = Path.GetDirectoryName(path);
+		return parent is null ? ResolveRoot(path) : ResolveEntry(GetListedPath(parent), Path.GetFileName(path));
+	}
+
 	private string GetRealDirectory(string directory)
 	{
 		if (_directories.TryGetValue(directory, out string? cached))

@@ -56,7 +56,7 @@ internal static class DocTextRules
 	/// <remarks>
 	/// A <c>null</c> counts anywhere; a <c>true</c> or <c>false</c> needs its phrase; a bare <c>default</c> never.
 	/// </remarks>
-	public static List<DocKeyword> FindKeywords(string text, MarkupNameSet words, bool startsElement)
+	public static List<DocKeyword> FindKeywords(string text, MarkupNameSet words, bool startsElement, bool followedByKeyword = false)
 	{
 		List<DocKeyword> found = [];
 
@@ -91,7 +91,7 @@ internal static class DocTextRules
 				if (
 					!IsLiteral(text, offset, withinSpan, ref word)
 					&& !IsQuoted(text, offset, end)
-					&& (keyword == NullWord || IsProvedByItsPhrase(text, start: offset, end, startsElement))
+					&& (keyword == NullWord || IsProvedByItsPhrase(text, start: offset, end, startsElement, followedByKeyword))
 				)
 				{
 					found.Add(new DocKeyword(offset, keyword));
@@ -102,6 +102,31 @@ internal static class DocTextRules
 		}
 
 		return found;
+	}
+
+	/// <summary>The words a text may open on in lowercase: the listed keywords, then the lowercase words.</summary>
+	/// <remarks>
+	/// With no lowercase word the result is the keywords as read, so a file without the key is unchanged.
+	/// </remarks>
+	public static MarkupNameSet? MergeKeptWords(MarkupNameSet? keywords, MarkupNameSet? lowercaseWords) =>
+		lowercaseWords is null ? keywords : (keywords ?? DefaultKeywords).Merge(lowercaseWords);
+
+	/// <summary>Whether an entry of the lowercase word list can equal the first word of a text.</summary>
+	/// <remarks>
+	/// An entry is a run of letters, digits and underscores that opens on a lowercase letter.
+	/// </remarks>
+	public static bool CanKeepLowercase(string word)
+	{
+		if (word.Length == 0 || !HasOneCapital(word[0]))
+			return false;
+
+		foreach (char character in word)
+		{
+			if (!IsKeywordCharacter(character))
+				return false;
+		}
+
+		return true;
 	}
 
 	/// <summary>Whether the text may hold a listed keyword in any case, so a text with none skips the scan.</summary>
@@ -148,11 +173,18 @@ internal static class DocTextRules
 		string.Compare(strA: text, indexA: start, strB: word, indexB: 0, length: word.Length, comparisonType: comparison) == 0;
 
 	/// <summary>Whether the phrase around the word proves it is the keyword and not the English word.</summary>
-	private static bool IsProvedByItsPhrase(string text, int start, int end, bool startsElement)
+	private static bool IsProvedByItsPhrase(string text, int start, int end, bool startsElement, bool followedByKeyword)
 	{
 		// The phrase opens on the word with `if` or `when` next, follows `returns` or `otherwise`, or precedes `otherwise`.
 		// Punctuation between the words does not break it, and a noun after the keyword does, as in `returns true positives`.
 		(int Start, int End)? next = FindWordAfter(text, end);
+
+		// The next paragraph closes the phrase even when it opens on a keyword element.
+		if (HasBlankLine(text, end, next?.Start ?? text.Length))
+		{
+			next = null;
+			followedByKeyword = false;
+		}
 
 		if (OpensAPhrase(text, start, startsElement) && (SpellsWord(text, next, "if") || SpellsWord(text, next, "when")))
 			return true;
@@ -162,14 +194,18 @@ internal static class DocTextRules
 
 		(int Start, int End)? previous = FindWordBefore(text, start);
 
-		return (SpellsWord(text, previous, "returns") || SpellsWord(text, previous, "otherwise")) && ClosesTheKeyword(text, end, next);
+		return previous is { } word
+			&& (SpellsWord(text, word, "returns") || SpellsWord(text, word, "otherwise"))
+			&& !HasBlankLine(text, word.End, start)
+			&& ClosesTheKeyword(text, end, next, followedByKeyword);
 	}
 
 	/// <summary>Whether a mark, the text's end, <c>if</c>, <c>when</c> or <c>or</c> follows the keyword.</summary>
-	private static bool ClosesTheKeyword(string text, int end, (int Start, int End)? next)
+	private static bool ClosesTheKeyword(string text, int end, (int Start, int End)? next, bool followedByKeyword)
 	{
+		// A keyword still counts as the next word after it gains a tag, so marking it cannot end the phrase before it.
 		if (next is not { } word)
-			return true;
+			return !followedByKeyword || !MarkupWhitespace.IsBlank(text, end, text.Length);
 
 		for (int offset = end; offset < word.Start; offset++)
 		{
@@ -197,10 +233,31 @@ internal static class DocTextRules
 			offset--;
 		}
 
-		if (offset == 0)
-			return startsElement;
+		return lineBreaks >= 2 || (offset == 0 ? startsElement : text[offset - 1] is '.' or '!' or '?');
+	}
 
-		return lineBreaks >= 2 || text[offset - 1] is '.' or '!' or '?';
+	private static bool HasBlankLine(string text, int start, int end)
+	{
+		bool sawBreak = false;
+
+		for (int offset = start; offset < end; offset++)
+		{
+			KeywordScanSteps++;
+
+			if (text[offset] == '\n')
+			{
+				if (sawBreak)
+					return true;
+
+				sawBreak = true;
+			}
+			else if (!MarkupWhitespace.IsXmlWhitespace(text[offset]))
+			{
+				sawBreak = false;
+			}
+		}
+
+		return false;
 	}
 
 	private static (int Start, int End)? FindWordBefore(string text, int offset)
@@ -349,7 +406,7 @@ internal static class DocTextRules
 	/// <summary>
 	/// A <c>&lt;see langword&gt;</c> element stands for a word of the sentence, so the sentence closes after it.
 	/// </summary>
-	private static bool EndsOnKeywordElement(string text, int end)
+	public static bool EndsOnKeywordElement(string text, int end)
 	{
 		if (end < 2 || text[end - 1] != '>' || text[end - 2] != '/')
 			return false;
@@ -359,11 +416,51 @@ internal static class DocTextRules
 		if (open < 0 || end - open < 5)
 			return false;
 
-		string tag = text.Substring(open, end - open);
+		int offset = open + 1;
 
-		return tag.StartsWith("<see", StringComparison.Ordinal)
-			&& MarkupWhitespace.IsXmlWhitespace(tag[4])
-			&& tag.IndexOf("langword", StringComparison.Ordinal) >= 0;
+		while (offset < end && !MarkupWhitespace.IsXmlWhitespace(text[offset]))
+			offset++;
+
+		if (DocElementNames.GetLocalName(text.Substring(open + 1, offset - open - 1)) != "see")
+			return false;
+
+		// A name inside a quoted value, or the tail of another attribute's name, is not the attribute.
+		char quote = '\0';
+
+		for (; offset < end; offset++)
+		{
+			char current = text[offset];
+
+			if (quote != '\0')
+			{
+				if (current == quote)
+					quote = '\0';
+
+				continue;
+			}
+
+			if (current is '"' or '\'')
+				quote = current;
+			else if (current == 'l' && MarkupWhitespace.IsXmlWhitespace(text[offset - 1]) && IsLangwordAttribute(text, offset, end))
+				return true;
+		}
+
+		return false;
+	}
+
+	private static bool IsLangwordAttribute(string text, int offset, int end)
+	{
+		const string name = "langword";
+
+		if (offset + name.Length >= end || !Spells(text, offset, name))
+			return false;
+
+		offset += name.Length;
+
+		while (offset < end && MarkupWhitespace.IsXmlWhitespace(text[offset]))
+			offset++;
+
+		return offset < end && text[offset] == '=';
 	}
 
 	/// <summary>A keyword between two quotes of one kind names a string, not the language keyword.</summary>

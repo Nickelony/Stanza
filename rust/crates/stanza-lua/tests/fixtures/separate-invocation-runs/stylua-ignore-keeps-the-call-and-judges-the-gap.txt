@@ -1,0 +1,11 @@
+=== before ===
+-- stylua: ignore
+log( "a" )
+log("b")
+x()
+=== after ===
+-- stylua: ignore
+log( "a" )
+log("b")
+
+x()

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -19,7 +20,15 @@ internal sealed class CollapseExtraBlankLinesAnalyzer() : StanzaTreeAnalyzer(Dia
 		SyntaxNode root = context.Tree.GetRoot(context.CancellationToken);
 		SourceText sourceText = context.Tree.GetText(context.CancellationToken);
 
-		List<TextSpan> surpluses = BlankLineSurplus.CollectSurplusSpans(root, sourceText, cap, cancellationToken: context.CancellationToken);
+		Action? onFollowed = context.Options is SurveyOptions survey ? () => survey.AddFollowed(Descriptor.Id) : null;
+
+		List<TextSpan> surpluses = BlankLineSurplus.CollectSurplusSpans(
+			root,
+			sourceText,
+			cap,
+			cancellationToken: context.CancellationToken,
+			onFollowed
+		);
 
 		foreach (TextSpan surplus in surpluses)
 		{

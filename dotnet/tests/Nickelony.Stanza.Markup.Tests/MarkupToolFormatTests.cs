@@ -5,11 +5,11 @@ using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Cli;
 using Nickelony.Stanza.Markup.Core;
-using Nickelony.Stanza.Markup.Core.Formatting;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Tests.Shared;
 
 using static Nickelony.Stanza.Markup.Tests.MarkupFixtures;
-using static Nickelony.Stanza.Tests.Shared.MarkupFormatFixtures;
+using static Nickelony.Stanza.Markup.Tests.MarkupFormatFixtures;
 
 namespace Nickelony.Stanza.Markup.Tests;
 
@@ -95,6 +95,7 @@ public sealed class MarkupToolFormatTests
 
 		RunResult result = Run(directory, "check", "sample.xml");
 
+		Assert.AreEqual(result, Run(directory, "format", "--check", "sample.xml"), name);
 		Assert.AreEqual(exitCode, result.ExitCode, name);
 		Assert.AreEqual(report, LineFeed(result.Output), name);
 		Assert.AreEqual(string.Empty, result.Error, name);
@@ -119,6 +120,29 @@ public sealed class MarkupToolFormatTests
 
 		Assert.AreEqual(2, result.ExitCode);
 		Assert.Contains("1 file(s) need formatting.", result.Output);
+	}
+
+	// stanza-format always checks with --strict, so a key of another tool above the first section must not fail it.
+	[TestMethod]
+	[DataRow("indent_style = space", 0)]
+	[DataRow("stanza_markup_max_blank_lines = 2", 2)]
+	public void OnlyAKeyTheToolReadsAboveTheFirstSectionFailsAStrictCheck(
+		string preamble,
+		int exitCode
+	)
+	{
+		using TempDirectory directory = new();
+
+		_ = directory.Write(
+			".editorconfig",
+			$"root = true\n{preamble}\n\n[*.xml]\nindent_size = 2\n"
+		);
+
+		_ = directory.Write("sample.xml", "<root>\n  <a>1</a>\n</root>\n");
+
+		RunResult result = Run(directory, "check", "--strict", ".");
+
+		Assert.AreEqual(exitCode, result.ExitCode, result.Output + result.Error);
 	}
 
 	[TestMethod]
@@ -180,7 +204,14 @@ public sealed class MarkupToolFormatTests
 	}
 
 	[TestMethod]
-	public void AFindingIsAWarningWhateverSeverityTheFileSetsForItsRule()
+	[DataRow("Error", "error")]
+	[DataRow("warning", "warning")]
+	[DataRow("SUGGESTION", "suggestion")]
+	[DataRow("silent", "silent")]
+	[DataRow("refactoring", "silent")]
+	[DataRow("default", "warning")]
+	[DataRow("bogus", "warning")]
+	public void ACheckReportsTheSeverityOfEachRuleEvenUnderStrict(string severity, string level)
 	{
 		using TempDirectory directory = new();
 
@@ -188,14 +219,55 @@ public sealed class MarkupToolFormatTests
 
 		_ = directory.Write(
 			".editorconfig",
-			MarkupFixtures.EditorConfig("[*.xml]\ndotnet_diagnostic.ZA2007.severity = error\n")
+
+			MarkupFixtures.EditorConfig(
+				$"[*.xml]\ndotnet_diagnostic.ZA2007.severity = {severity}\n"
+			)
 		);
 
 		RunResult result = Run(directory, "check", "--format", "msbuild", "--strict", "sample.xml");
 
 		Assert.AreEqual(1, result.ExitCode);
-		Assert.Contains("sample.xml(2,3): warning ZA2007:", result.Output);
-		Assert.DoesNotContain("error ZA2007", result.Output);
+		Assert.Contains($"sample.xml(2,3): {level} ZA2007:", result.Output);
+		Assert.Contains($"sample.xml(2,13): {level} ZA2007:", result.Output);
+	}
+
+	[TestMethod]
+	public void TheDryRunReportsOnlyTheSelectedEditsAtEachFilesSeverity()
+	{
+		using TempDirectory directory = new();
+		const string source = "<root>\n  <!--note-->\n  <a/>\n</root>\n";
+
+		foreach (string file in new[] { "a.xml", "b.xml", "c.xml" })
+			_ = directory.Write(file, source);
+
+		_ = directory.Write(
+			".editorconfig",
+
+			MarkupFixtures.EditorConfig(
+				"[*.xml]\ndotnet_diagnostic.ZA2007.severity = error\ndotnet_diagnostic.ZA2008.severity = warning\n"
+					+ "[b.xml]\ndotnet_diagnostic.ZA2007.severity = suggestion\n"
+					+ "[c.xml]\ndotnet_diagnostic.ZA2007.severity = none\n"
+			)
+		);
+
+		RunResult result = Run(
+			directory,
+			"format",
+			"--check",
+			"--format=msbuild",
+			"--diagnostics=ZA2007",
+			"."
+		);
+
+		Assert.AreEqual(1, result.ExitCode);
+		Assert.Contains("a.xml(2,3): error ZA2007:", result.Output);
+		Assert.Contains("b.xml(2,3): suggestion ZA2007:", result.Output);
+		Assert.DoesNotContain("c.xml", result.Output);
+		Assert.DoesNotContain("ZA2008", result.Output);
+		Assert.AreEqual(source, directory.Read("a.xml"));
+		Assert.AreEqual(source, directory.Read("b.xml"));
+		Assert.AreEqual(source, directory.Read("c.xml"));
 	}
 
 	[TestMethod]
@@ -223,7 +295,7 @@ public sealed class MarkupToolFormatTests
 	}
 
 	[TestMethod]
-	public void TheReprintOptionForcesTheMemberBodies()
+	public void TheReprintKeyGovernsTheWriteAndBothChecks()
 	{
 		using TempDirectory directory = new();
 
@@ -232,13 +304,17 @@ public sealed class MarkupToolFormatTests
 			LineFeed("<member name=\"X\">\n  <summary>alpha beta gamma</summary>\n</member>\n")
 		);
 
-		// The member body takes its layout from the documentation keys; the width is the one key set here.
 		_ = directory.Write(
 			".editorconfig",
-			MarkupFixtures.EditorConfig("[*.xml]\nstanza_max_line_length = 12\n")
+
+			MarkupFixtures.EditorConfig(
+				"[*.xml]\nstanza_markup_doc_reprint = members\nstanza_max_line_length = 12\n"
+			)
 		);
 
-		RunResult result = Run(directory, "format", "--reprint", "sample.xml");
+		Assert.AreEqual(1, Run(directory, "format", "--check", "sample.xml").ExitCode);
+
+		RunResult result = Run(directory, "format", "sample.xml");
 
 		Assert.AreEqual(0, result.ExitCode);
 		Assert.Contains("formatted sample.xml", result.Output);
@@ -251,7 +327,7 @@ public sealed class MarkupToolFormatTests
 			directory.Read("sample.xml")
 		);
 
-		Assert.AreEqual(0, Run(directory, "check", "--reprint", "sample.xml").ExitCode);
+		Assert.AreEqual(0, Run(directory, "check", "sample.xml").ExitCode);
 	}
 
 	[TestMethod]
@@ -337,14 +413,15 @@ public sealed class MarkupToolFormatTests
 			)
 		);
 
-		RunResult result = Run(
-			directory,
-			"check",
-			"--format",
-			"msbuild",
-			"--reprint",
-			"member.xml"
+		_ = directory.Write(
+			".editorconfig",
+
+			MarkupFixtures.EditorConfig(
+				"[*.xml]\nstanza_markup_doc_reprint = members\ndotnet_diagnostic.ZA2902.severity = error\n"
+			)
 		);
+
+		RunResult result = Run(directory, "check", "--format", "msbuild", "member.xml");
 
 		Assert.Contains(
 			"member.xml(3,1): warning ZA2902: Reprint the body of this member",
@@ -377,7 +454,12 @@ public sealed class MarkupToolFormatTests
 		foreach (RunResult result in new[] { format, strictCheck })
 		{
 			Assert.AreEqual(0, result.ExitCode);
-			Assert.Contains("note: sample.txt: is not a file type any profile claims", result.Error);
+
+			Assert.Contains(
+				"note: sample.txt: is not a file type any profile claims",
+				result.Error
+			);
+
 			Assert.Contains("--profile", result.Error);
 		}
 	}
@@ -588,7 +670,6 @@ public sealed class MarkupToolFormatTests
 		Assert.AreEqual(LineFeed(Formatted), directory.Read("sample.xml"));
 	}
 
-	// A forced profile replaces the profile and its scope, but the budget of blank lines still comes from the file's chain.
 	[TestMethod]
 	public void AForcedProfileStillReadsTheBlankLineBudgetOfTheEditorConfig()
 	{
@@ -737,23 +818,34 @@ public sealed class MarkupToolFormatTests
 	}
 
 	[TestMethod]
-	public void AForcedProfileOnTheCommandLineIgnoresTheScopeKey()
+	[DataRow("xml", "containers", 0)]
+	[DataRow("msbuild", "all", 1)]
+	public void TheScopeKeyOverridesTheProfileHoweverItIsChosen(
+		string profile,
+		string scope,
+		int expected
+	)
 	{
 		using TempDirectory directory = new();
-
-		// Text-only children are layout under the xml profile but content under a containers scope.
-		_ = directory.Write(
-			"sample.xml",
-			LineFeed("<root>\n  <a>\n    one\n  </a>\n  <b>\n    two\n  </b>\n</root>\n")
-		);
+		_ = directory.Write("sample.xml", LineFeed(Source));
 
 		_ = directory.Write(
 			".editorconfig",
-			MarkupFixtures.EditorConfig("[*.xml]\nstanza_markup_scope = containers\n")
+
+			MarkupFixtures.EditorConfig(
+				$"[*.xml]\nstanza_markup_profile = {profile}\nstanza_markup_scope = {scope}\n"
+			)
 		);
 
-		Assert.AreEqual(0, Run(directory, "check", "sample.xml").ExitCode);
-		Assert.AreEqual(1, Run(directory, "check", "--profile", "xml", "sample.xml").ExitCode);
+		Assert.AreEqual(expected, Run(directory, "check", "sample.xml").ExitCode);
+
+		Assert.AreEqual(
+			expected,
+			Run(directory, "check", "--profile", profile, "sample.xml").ExitCode
+		);
+
+		Assert.AreEqual(0, Run(directory, "format", "--profile", profile, "sample.xml").ExitCode);
+		Assert.AreEqual(LineFeed(expected == 0 ? Source : Formatted), directory.Read("sample.xml"));
 	}
 
 	[TestMethod]
@@ -771,7 +863,6 @@ public sealed class MarkupToolFormatTests
 		Assert.AreEqual(fails, result.FailsTheRun(strict));
 	}
 
-	// Only the overlap guard of the formatter yields a defect, so the report is checked on the failure it would give.
 	[TestMethod]
 	[DataRow(true, false, "error: a.xml(2,3): produced boom, so it was left alone.", "Defect")]
 	[DataRow(true, true, "error: a.xml(2,3): produced boom, so it was left alone.", "Defect")]

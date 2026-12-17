@@ -1,0 +1,9 @@
+=== before ===
+local function load(path)
+  if path then
+    read(path)
+  end
+  while busy() do
+    wait()
+  end
+end

@@ -31,7 +31,7 @@ switch (state) {
 - A comment in the gap, a trailing comment included, keeps the blank line.
 - Two single-line cases belong to [`keep-single-line-switch-cases-together`](keep-single-line-switch-cases-together.md).
 - Prettier keeps a blank line the author wrote between cases, so the rule removes what the formatter leaves.
-- No preset enables the rule, because [`separate-multi-line-switch-cases`](separate-multi-line-switch-cases.md) separates the cases at the `moderate` level.
+- No preset enables the rule, because [`separate-multi-line-switch-cases`](separate-multi-line-switch-cases.md) separates the cases at the `stanza` level.
 
 ## C# counterpart
 

@@ -1,0 +1,6 @@
+=== before ===
+local function outer()
+  local function inner() end
+
+  return inner
+end

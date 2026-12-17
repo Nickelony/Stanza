@@ -1,0 +1,16 @@
+=== before ===
+//! The crate.
+
+// A plain note.
+
+fn add() {}
+
+/// First part.
+
+/// Second part.
+fn sub() {}
+
+/// A doc comment.
+// A note between.
+
+fn mul() {}

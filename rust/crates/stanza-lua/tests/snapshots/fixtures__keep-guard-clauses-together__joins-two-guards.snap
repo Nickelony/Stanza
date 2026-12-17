@@ -1,0 +1,5 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 5: keep-guard-clauses-together (DeleteLines { lines: 4..5 })

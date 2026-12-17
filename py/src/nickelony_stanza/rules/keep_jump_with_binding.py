@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import ast
+
 from typing import cast
 
-from nickelony_stanza.analysis.model import STATEMENT_KINDS, Container
+from nickelony_stanza.analysis.model import STATEMENT_KINDS, Container, opens_body
 from nickelony_stanza.analysis.session import ClaimContext
 from nickelony_stanza.analysis.syntax import bound_names, read_value_names
 from nickelony_stanza.rules.base import Rule
@@ -24,16 +25,17 @@ def _jump_value(node: ast.AST | None) -> list[ast.expr]:
 
 def _is_candidate(container: Container, index: int, context: ClaimContext) -> bool:
     previous, following = container.units[index], container.units[index + 1]
-
     if container.kind not in STATEMENT_KINDS or container.gaps[index].has_comment:
         return False
 
     if previous.is_multi_line or following.is_multi_line:
         return False
 
-    # A native planned boundary can open the lone binding stanza in the same analysis pass.
-    if index > 0 and not (container.gaps[index - 1].is_blank or context.is_claimed_by_others(index - 1)):
-        return False
+    # A native planned boundary can open the stanza in the same analysis pass.
+    if not opens_body(container, index):
+        upper = container.gaps[index - 1]
+        if not (upper.is_blank or context.is_claimed_by_others(index - 1)):
+            return False
 
     bound = bound_names(previous.node)
 

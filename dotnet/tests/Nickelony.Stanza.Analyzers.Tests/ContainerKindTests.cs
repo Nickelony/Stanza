@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Analyzers.BlankLines;
 using Nickelony.Stanza.Analyzers.Braces;
@@ -56,7 +57,10 @@ public sealed class ContainerKindTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineConstructsAnalyzer>(
+				source,
+				TestRuleSets.GroupingRules
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -91,7 +95,8 @@ public sealed class ContainerKindTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -127,7 +132,8 @@ public sealed class ContainerKindTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -161,7 +167,8 @@ public sealed class ContainerKindTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateMemberGroupsAnalyzer>(
-			source
+			source,
+			TestRuleSets.GroupingRules
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -237,7 +244,8 @@ public sealed class ContainerKindTests
 			""";
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<CollapseEmptyBlocksAnalyzer>(
-			source
+			source,
+			TestRuleSets.Only(DiagnosticDescriptors.CollapseEmptyBlocks)
 		);
 
 		Assert.HasCount(1, result.Diagnostics);
@@ -292,7 +300,12 @@ public sealed class ContainerKindTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source);
+		Dictionary<string, ReportDiagnostic> rules = new(TestRuleSets.GroupingRules)
+		{
+			[DiagnosticDescriptors.CollapseEmptyBlocks.Id] = ReportDiagnostic.Warn,
+		};
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}

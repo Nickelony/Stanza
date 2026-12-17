@@ -11,7 +11,7 @@ namespace Nickelony.Stanza.Analyzers.Arguments;
 internal static class ArgumentBinding
 {
 	/// <summary>Writes a parameter named after a keyword with <c>@</c>, so the name reads as an identifier.</summary>
-	public static string EscapeName(string name) => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : $"@{name}";
+	public static string EscapeName(string name) => name == "await" || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? $"@{name}" : name;
 
 	/// <summary>Whether a named argument may precede a positional one, which C# 7.2 first allows.</summary>
 	public static bool AllowsNamesBeforePositions(SyntaxTree syntaxTree) => StanzaSyntax.SupportsLanguage(syntaxTree, LanguageVersion.CSharp7_2);
@@ -87,55 +87,12 @@ internal static class ArgumentBinding
 	private static bool IsInside(ArgumentSyntax argument, SyntaxNode syntax) =>
 		syntax.Span.Start >= argument.SpanStart && syntax.Span.End <= argument.Span.End;
 
-	/// <summary>Whether a conditional directive stands among the arguments or between the tokens of one.</summary>
-	public static bool HasConditionalDirectiveAmongArguments(BaseArgumentListSyntax argumentList)
+	public static bool CanCheckOwner(SyntaxNode owner, CancellationToken cancellationToken)
 	{
-		if (!argumentList.ContainsDirectives)
-			return false;
+		if (owner is BinaryExpressionSyntax or AssignmentExpressionSyntax)
+			return !ConditionalCalls.HasConditionalDirectiveInCall(owner, cancellationToken);
 
-		// A directive starts its line, so it sits in the leading trivia of the token after it.
-		// The tokens that can follow one among the arguments are the brackets and the commas.
-		foreach (SyntaxToken token in argumentList.ChildTokens())
-		{
-			if (StanzaSyntax.HasConditionalDirective(token.LeadingTrivia))
-				return true;
-		}
-
-		foreach (SyntaxToken separator in argumentList.Arguments.GetSeparators())
-		{
-			if (StanzaSyntax.HasConditionalDirective(separator.LeadingTrivia))
-				return true;
-		}
-
-		foreach (ArgumentSyntax argument in argumentList.Arguments)
-		{
-			if (argument.ContainsDirectives && HasConditionalDirectiveBesideTheArgumentsOwnTokens(argument))
-				return true;
-		}
-
-		return false;
-	}
-
-	/// <summary>Whether a conditional directive stands in an argument outside its brackets and braces.</summary>
-	/// <remarks>
-	/// A directive inside a bracket or a brace, as in a lambda body, leaves the arguments of the list as they are.
-	/// </remarks>
-	private static bool HasConditionalDirectiveBesideTheArgumentsOwnTokens(ArgumentSyntax argument)
-	{
-		int depth = 0;
-
-		foreach (SyntaxToken token in argument.DescendantTokens())
-		{
-			if (depth == 0 && StanzaSyntax.HasConditionalDirective(token.LeadingTrivia))
-				return true;
-
-			if (token.Kind() is SyntaxKind.OpenParenToken or SyntaxKind.OpenBracketToken or SyntaxKind.OpenBraceToken)
-				depth++;
-			else if (token.Kind() is SyntaxKind.CloseParenToken or SyntaxKind.CloseBracketToken or SyntaxKind.CloseBraceToken)
-				depth--;
-		}
-
-		return false;
+		return FindArgumentList(owner) is { } list && !ConditionalCalls.HasConditionalDirectiveInCall(list, cancellationToken);
 	}
 
 	public static BaseArgumentListSyntax? FindArgumentList(SyntaxNode node)

@@ -1,0 +1,16 @@
+=== before ===
+fn f() {
+    log(1);
+    let x = 1;
+    send(x);
+    send(2);
+}
+=== after ===
+fn f() {
+    log(1);
+
+    let x = 1;
+
+    send(x);
+    send(2);
+}

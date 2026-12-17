@@ -4,8 +4,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Nickelony.Stanza.Analyzers.Regions;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-internal sealed class SeparateConditionalBlockAnalyzer()
-	: StanzaTreeAnalyzer(DiagnosticDescriptors.SeparateConditionalBlock)
+internal sealed class SeparateConditionalBlockAnalyzer() : StanzaTreeAnalyzer(DiagnosticDescriptors.SeparateConditionalBlock)
 {
 	protected override void Analyze(SyntaxTreeAnalysisContext context)
 	{

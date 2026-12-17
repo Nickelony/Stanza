@@ -15,16 +15,20 @@ export type ContainerKind =
 	| 'array'
 	| 'enum'
 	| 'arguments'
-	| 'parameters';
+	| 'parameters'
+	| 'declarators';
 
 /** One sibling of a container: a statement, a member, a case, a JSX child or an element of a list. */
 export interface Unit {
-	/** The node of the unit; the shebang of a file has none, so it holds the `Program` node. */
+	/** The node of the unit; the shebang and the header of a file have none, so they hold the `Program` node. */
 	readonly node: TSESTree.Node;
 	readonly firstLine: number;
 	readonly lastLine: number;
 	readonly isMultiLine: boolean;
 	readonly isShebang: boolean;
+
+	/** True for the comments that open a file above its first statement, which are no node and so need a unit of their own. */
+	readonly isHeader: boolean;
 
 	/** True for JSX text that holds content, which no blank line may split from its neighbors. */
 	readonly isText: boolean;

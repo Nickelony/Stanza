@@ -1,6 +1,6 @@
 # ZA3113 - keep-single-line-cases-together
 
-**Level: minimal.**
+**Level: stanza.**
 Removes the blank line between two `case` clauses of a `match` statement when each of them spans one line.
 
 ```python

@@ -5,7 +5,7 @@
 
 .DESCRIPTION
 	package-ids.txt beside this script lists the IDs, and PackageLayoutGuardTests reads the same file,
-	so the packages a publish sends are the ones the tests pack.
+	so the package checks and the publish job require the same set.
 
 .PARAMETER Directory
 	The directory the pack wrote to; defaults to artifacts.
@@ -34,7 +34,7 @@ if ($ids.Count -eq 0) {
 	throw 'package-ids.txt names no package.'
 }
 
-$files = @(Get-ChildItem -Path $Directory -Filter *.nupkg -File)
+$files = @(Get-ChildItem -LiteralPath $Directory -Filter *.nupkg -File)
 $claimed = @()
 
 foreach ($id in $ids) {

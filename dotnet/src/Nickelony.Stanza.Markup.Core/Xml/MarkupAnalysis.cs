@@ -12,10 +12,11 @@ internal static class MarkupAnalysis
 	public static MarkupFindings Measure(
 		MarkupSourceText sourceText,
 		MarkupOptions options,
+		MarkupJudged judged,
 		bool skipsMembers,
 		long maxDocumentCharacters,
 		CancellationToken cancellationToken
-	) => Measure(sourceText, parse: Parse(sourceText, maxDocumentCharacters, cancellationToken), options, skipsMembers, cancellationToken);
+	) => Measure(sourceText, parse: Parse(sourceText, maxDocumentCharacters, cancellationToken), options, judged, skipsMembers, cancellationToken);
 
 	/// <summary>Parses the document once, so rules with different options can measure the one parse.</summary>
 	public static MarkupParse Parse(MarkupSourceText sourceText, long maxDocumentCharacters, CancellationToken cancellationToken)
@@ -40,6 +41,7 @@ internal static class MarkupAnalysis
 		MarkupSourceText sourceText,
 		MarkupParse parse,
 		MarkupOptions options,
+		MarkupJudged judged,
 		bool skipsMembers,
 		CancellationToken cancellationToken
 	)
@@ -66,17 +68,17 @@ internal static class MarkupAnalysis
 		if (root is not null)
 		{
 			// Padding, slash gaps and empty elements are measured only for a file that enables a rule that judges them, as they cost nothing otherwise.
-			bool judgesPadding = options.Rules.Contains(MarkupDiagnostics.RemoveMarkupElementPaddingId);
-			bool judgesEmptyElements = options.Rules.Contains(MarkupDiagnostics.WriteEmptyMarkupElementAsSelfClosingTagId);
+			bool judgesPadding = judged.Measured.Contains(MarkupDiagnostics.RemoveMarkupElementPaddingId);
+			bool judgesEmptyElements = judged.Measured.Contains(MarkupDiagnostics.WriteEmptyMarkupElementAsSelfClosingTagId);
 
 			bool judgesSlash =
-				options.Rules.Contains(MarkupDiagnostics.SeparateSlashOfSelfClosingMarkupElementId)
-				|| options.Rules.Contains(MarkupDiagnostics.KeepSlashOfSelfClosingMarkupElementTightId);
+				judged.Measured.Contains(MarkupDiagnostics.SeparateSlashOfSelfClosingMarkupElementId)
+				|| judged.Measured.Contains(MarkupDiagnostics.KeepSlashOfSelfClosingMarkupElementTightId);
 
 			foreach (MarkupElement element in EnumerateElements(root, policy: options.Policy, skipsMembers, cancellationToken))
 			{
 				if (CanLayOut(element))
-					CollectContainerGaps(element, options, sourceText, lists: gapLists, cancellationToken);
+					CollectContainerGaps(element, options, gapOwners: judged.GapOwners, sourceText, lists: gapLists, cancellationToken);
 
 				if (judgesPadding && !element.HasCharacterData && !element.IsSpacePreserved)
 					CollectPadding(element, sourceText, gapLists.Removals);
@@ -139,6 +141,7 @@ internal static class MarkupAnalysis
 	private static void CollectContainerGaps(
 		MarkupElement element,
 		MarkupOptions options,
+		MarkupRuleSet gapOwners,
 		MarkupSourceText sourceText,
 		GapLists lists,
 		CancellationToken cancellationToken
@@ -147,8 +150,8 @@ internal static class MarkupAnalysis
 		IReadOnlyList<IMarkupItem> items = element.Items;
 		int previousIndex = -1;
 
-		// ZA2003 owns the gap above a comment where it is enabled, so ZA2004 leaves it and no commented gap stands.
-		bool yieldsToTightRule = options.Rules.Contains(MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId);
+		bool separatesComments = gapOwners.Contains(MarkupDiagnostics.SeparateCommentedMarkupElementId);
+		bool keepsCommentsTight = !separatesComments && gapOwners.Contains(MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId);
 
 		for (int index = 0; index < items.Count; index++)
 		{
@@ -179,19 +182,19 @@ internal static class MarkupAnalysis
 			{
 				if (IsMultiLine(previous, options) || IsMultiLine(next, options))
 					lists.Gaps.Add(new MarkupGap(previousEndLineIndex, nextStartLineIndex));
-				else if (hasLeadingComment && !SpansMoreThanOneLine(previous) && !SpansMoreThanOneLine(next) && !yieldsToTightRule)
+				else if (hasLeadingComment && !SpansMoreThanOneLine(previous) && !SpansMoreThanOneLine(next) && !keepsCommentsTight)
 					lists.CommentedGaps.Add(new MarkupGap(previousEndLineIndex, nextStartLineIndex));
 			}
 			else if (IsBlankLineOnly(sourceText, previousEndLineIndex, nextStartLineIndex))
 			{
 				MarkupGap gap = new(previousEndLineIndex, nextStartLineIndex);
 
-				string? tightRuleId = FindTightRuleId(previous, next, options);
+				string? tightRuleId = FindTightRuleId(previous, next, options, separatesComment: hasLeadingComment && separatesComments);
 				bool aboveCap = options.MaxBlankLines >= 1 && blankLines > options.MaxBlankLines;
 
 				// A tight rule the file enables owns the whole gap, so the cap never cuts what it removes anyway.
 				// Without one, a gap above the cap is cut back to the cap, and any other gap goes to the tight rule.
-				if (tightRuleId is not null && (!aboveCap || options.Rules.Contains(tightRuleId)))
+				if (tightRuleId is not null && (!aboveCap || gapOwners.Contains(tightRuleId)))
 				{
 					lists.Removals.Add(new MarkupRemoval(gap, tightRuleId, 0));
 				}
@@ -343,18 +346,22 @@ internal static class MarkupAnalysis
 	/// <remarks>
 	/// ZA2003 judges only single-line neighbors, so it never owns a gap beside a multi-line one.
 	/// </remarks>
-	private static string? FindTightRuleId(MarkupElement previous, MarkupElement next, MarkupOptions options)
+	private static string? FindTightRuleId(MarkupElement previous, MarkupElement next, MarkupOptions options, bool separatesComment)
 	{
 		if (IsMultiLine(previous, options) || IsMultiLine(next, options))
 			return MarkupDiagnostics.KeepMultiLineMarkupElementsTogetherId;
 
-		return !SpansMoreThanOneLine(previous) && !SpansMoreThanOneLine(next) ? MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId : null;
+		if (separatesComment || SpansMoreThanOneLine(previous) || SpansMoreThanOneLine(next))
+			return null;
+
+		return MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId;
 	}
 
 	/// <summary>Whether the element takes the blank lines of a multi-line one: it spans lines or is listed.</summary>
 	private static bool IsMultiLine(MarkupElement element, MarkupOptions options)
 	{
-		if (options.SeparatedElements?.Contains(element.LocalName) == true)
+		// A plain entry names the local name, and a prefixed entry such as `ui:Separator` the name as written.
+		if (options.SeparatedElements is { } listed && (listed.Contains(element.LocalName) || listed.Contains(element.Name)))
 			return true;
 
 		return SpansMoreThanOneLine(element) && (!options.Policy.ContainersOnly || element.HasElementChildren);

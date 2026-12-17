@@ -1,0 +1,11 @@
+=== before ===
+local x = compute()
+
+if not run(function() print(x) local x = 2 return x end) then
+  return
+end
+=== after ===
+local x = compute()
+if not run(function() print(x) local x = 2 return x end) then
+  return
+end

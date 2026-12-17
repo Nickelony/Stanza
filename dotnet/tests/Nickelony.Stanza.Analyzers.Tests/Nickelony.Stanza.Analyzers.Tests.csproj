@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<TargetFramework>net8.0</TargetFramework>
+		<TargetFramework Condition="'$(StanzaNewestRoslyn)' == 'true'">net10.0</TargetFramework>
 		<DefineConstants Condition="'$(StanzaNewestRoslyn)' == 'true'">$(DefineConstants);STANZA_NEWEST_ROSLYN</DefineConstants>
 	</PropertyGroup>
 
@@ -21,23 +22,9 @@
 		<ProjectReference Update="$(StanzaFixProject)" ReferenceOutputAssembly="true" />
 	</ItemGroup>
 
-	<!--
-		PackageLayoutGuardTests packs the solution without building it, so a targeted run of this project builds what the pack reads.
-		The newest-Roslyn leg builds this project alone and that test is inconclusive there, so it takes no references.
-	-->
-	<ItemGroup Condition="'$(StanzaNewestRoslyn)' != 'true'">
-		<ProjectReference
-			Include="..\..\src\Nickelony.Stanza.Analyzers.Package\Nickelony.Stanza.Analyzers.Package.csproj"
-			ReferenceOutputAssembly="false"
-		/>
-
-		<ProjectReference Include="..\..\src\Nickelony.Stanza.Markup\Nickelony.Stanza.Markup.csproj" ReferenceOutputAssembly="false" />
-		<ProjectReference Include="..\..\src\Nickelony.Stanza.Format\Nickelony.Stanza.Format.csproj" ReferenceOutputAssembly="false" />
-	</ItemGroup>
-
 	<ItemGroup>
+		<Compile Include="..\Shared\PresetFiles.cs" Link="PresetFiles.cs" />
 		<Compile Include="..\Shared\RepositoryPaths.cs" Link="RepositoryPaths.cs" />
-		<Compile Include="..\Shared\ChildBuild.cs" Link="ChildBuild.cs" />
 		<Compile Include="..\Shared\ChildProcess.cs" Link="ChildProcess.cs" />
 		<Compile Include="..\Shared\DotnetHost.cs" Link="DotnetHost.cs" />
 		<Compile Include="..\Shared\ExpectedSkip.cs" Link="ExpectedSkip.cs" />

@@ -1,0 +1,9 @@
+=== before ===
+fn read(handle: &Handle) -> Stream {
+    let file = handle.file();
+    let bytes = file.bytes();
+
+    let stream = Stream::new(bytes);
+    let reader = Reader::new(stream);
+    reader.finish()
+}

@@ -1,0 +1,13 @@
+=== before ===
+-- License.
+---@diagnostic disable-next-line: deprecated
+local m = require("m")
+-- selene: allow(unused_variable)
+local n = require("n")
+=== after ===
+-- License.
+
+---@diagnostic disable-next-line: deprecated
+local m = require("m")
+-- selene: allow(unused_variable)
+local n = require("n")

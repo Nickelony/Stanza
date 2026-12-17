@@ -7,5 +7,5 @@ namespace Nickelony.Stanza.Analyzers.BlankLines;
 internal sealed class SeparateYieldRunsAnalyzer() : StanzaRuleAnalyzer(StanzaRules.SeparateYieldRuns)
 {
 	protected override void Analyze(SyntaxNodeAnalysisContext context) =>
-		RequiredBlankLineAnalysis.ReportRunBoundaries(context, Rule, BlankLineGrouping.RunFamily.Yield);
+		RequiredBlankLineAnalysis.ReportRunBoundaries(context, Rule, RunFamily.Yield);
 }

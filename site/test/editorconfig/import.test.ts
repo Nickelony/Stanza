@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { decodeHash, encodeHash } from '../../src/address/hash.ts';
 import { findConflicts } from '../../src/editorconfig/conflicts.ts';
 import {
 	braceLimits,
@@ -12,7 +13,8 @@ import {
 	sizeRefusal,
 	summarize,
 } from '../../src/editorconfig/import.ts';
-import { changedCount, emptyConfig, isRuleChanged, type Config } from '../../src/state/config.ts';
+import { markup } from '../../src/languages/markup.ts';
+import { changedCount, emptyConfig, isRuleChanged, withRule, type Config } from '../../src/state/config.ts';
 import { generateEditorConfig } from '../../src/writers/editorconfig.ts';
 import { catalog, markupConfig, option, realCatalog, realMarkup, rule } from '../fixtures.ts';
 
@@ -58,10 +60,15 @@ describe('an imported .editorconfig', () => {
 	});
 
 	it('reads the keys without regard to case, as an .editorconfig does', () => {
-		const result = read('[*.CS]\nDOTNET_DIAGNOSTIC.za0018.SEVERITY = Warning\nSTANZA_MAX_LINE_LENGTH = 90\n');
+		const result = read('[*.cs]\nDOTNET_DIAGNOSTIC.za0018.SEVERITY = Warning\nSTANZA_MAX_LINE_LENGTH = 90\n');
 
 		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
 		expect(result.config.options).toEqual({ stanza_max_line_length: '90' });
+	});
+
+	it('reads a header with its case, as Roslyn matches it, so [*.CS] reaches no C# file', () => {
+		const result = read('[*.CS]\ndotnet_diagnostic.ZA0018.severity = warning\n');
+		expect(result.config.rules).toEqual({});
 	});
 
 	it('cuts a trailing # comment from an option and from a severity', () => {
@@ -92,11 +99,12 @@ describe('an imported .editorconfig', () => {
 		expect(result.skipped).toEqual([]);
 	});
 
-	it('drops the :severity suffix of a stanza_ value, as stanza-markup does', () => {
-		const result = read('[*.cs]\nstanza_max_line_length = 120:suggestion\nstanza_named_argument_match = require : warning # note\n');
+	it('keeps the colon of a stanza_ value, as stanza-markup and the analyzer read it', () => {
+		const result = read('[*.cs]\nstanza_max_line_length = 120:suggestion\nstanza_named_argument_match = require # note\n');
 
-		expect(result.config.options).toEqual({ stanza_max_line_length: '120', stanza_named_argument_match: 'require' });
-		expect(result.skipped).toEqual([]);
+		expect(result.config.options).toEqual({ stanza_named_argument_match: 'require' });
+		expect(result.skipped).toHaveLength(1);
+		expect(result.skipped[0]).toMatchObject({ line: 2 });
 	});
 
 	it('reads a refactoring severity as silent, which Roslyn treats as another name for it', () => {
@@ -124,8 +132,72 @@ describe('an imported .editorconfig', () => {
 		expect(read('is_global = true\ndotnet_diagnostic.ZA0018.severity = warning\n').config.rules).toEqual({ ZA0018: 'warning' });
 	});
 
-	it.each(['[*]', '[*.cs]', '[*.{cs,vb}]', '[**.cs]', '[**/*.cs]', '[*.{vb, cs}]'])('reads the section %s, which matches C# files', (header) => {
-		expect(read(`${header}\ndotnet_diagnostic.ZA0018.severity = warning\n`).config.rules).toEqual({ ZA0018: 'warning' });
+	it.each([
+		'[*]',
+		'[*.cs]',
+		'[*.{cs,vb}]',
+		'[**.cs]',
+		'[*{*,**/*}.cs]',
+		'[**]',
+		'[/**.cs]',
+		'[/{*.cs,**/*.cs}]',
+		'[*.{cs, vb}]',
+		'[{*.cs,**/*.cs}]',
+		'[{**.cs,src/*.xml}]',
+	])(
+		'reads the section %s, which matches C# files',
+
+		(header) => {
+			expect(read(`${header}\ndotnet_diagnostic.ZA0018.severity = warning\n`).config.rules).toEqual({ ZA0018: 'warning' });
+		},
+	);
+
+	it.each([
+		'[**/*.cs]',
+		'[**/*] ; nested',
+		'[**/**.cs]',
+		'[**/*.{xml,csproj}]',
+		'[/*.cs]',
+		'[{/*.cs,**/*.cs}]',
+		'[*{*,a/b}.cs]',
+		'[*{*,a/b}.xml]',
+		'[{*,a/b}*.cs]',
+		'[/**/*.cs]',
+		'[*.{vb, cs}]',
+		'[ *.cs ]',
+		'[{*.cs,**/*.xml}]',
+		'[{**/*.cs,*.xml}]',
+		'[{*.xml,**/*.csproj}]',
+		'[{tests/**/*.cs,*.cs}]',
+		'[{**/*.cs,x\\#y}] # nested',
+	])('skips %s because it covers no extension at every depth', (header) => {
+		const result = read(
+			[
+				'[*.cs]',
+				'dotnet_diagnostic.ZA0018.severity = warning',
+				header,
+				'dotnet_diagnostic.ZA0018.severity = error',
+				'stanza_markup_enabled = false',
+				'indent_style = tab',
+			].join('\n'),
+		);
+
+		expect(result.config.rules).toEqual({ ZA0018: 'warning' });
+		expect(result.config.options).toEqual({});
+		expect(result.config.markupSection).toBe(false);
+		expect(result.ignored).toBe(1);
+
+		expect(result.skipped).toEqual([
+			{ line: 3, text: header, reason: 'Not a section for all C# files or the markup files, so its 2 Stanza lines are not read.' },
+		]);
+	});
+
+	it('takes only the extension covered at both depths from a mixed section', () => {
+		const result = read('[{*.cs,**/*.{cs,xml}}]\nstanza_max_line_length = 120\n');
+
+		expect(result.config.options).toEqual({ stanza_max_line_length: '120' });
+		expect(result.config.markupSection).toBe(false);
+		expect(result.skipped).toEqual([]);
 	});
 
 	it('reads a markup section and takes the markup keys from it', () => {
@@ -154,13 +226,11 @@ describe('an imported .editorconfig', () => {
 		expect(read('[*.xml]\ndotnet_diagnostic.ZA2001.severity = error\n').config.rules).toEqual({});
 	});
 
-	it('reports a rule whose markup line differs from its C# line, and keeps the C# line', () => {
+	it('declines a rule with conflicting severities', () => {
 		const result = read('[*.cs]\ndotnet_diagnostic.ZA2001.severity = warning\n[*.xml]\ndotnet_diagnostic.ZA2001.severity = error\n');
 
-		expect(result.config.rules).toEqual({ ZA2001: 'warning' });
-		expect(result.skipped).toHaveLength(1);
-		expect(result.skipped[0]).toMatchObject({ line: 4 });
-		expect(result.skipped[0]!.reason).toMatch(/differs/);
+		expect(result.refused).toContain('ZA2001');
+		expect(result.config.rules).toEqual({});
 	});
 
 	it('writes the markup section only when the file has one', () => {
@@ -169,21 +239,28 @@ describe('an imported .editorconfig', () => {
 	});
 
 	describe('a section that matches the C# files and the markup files', () => {
-		it.each(['[*]', '[*.{cs,xml}]', '[*.xml]', '[**/*.{xml, csproj}]'])('keeps a markup key of %s, and writes it back', (header) => {
-			const result = read(`${header}\nstanza_markup_enabled = false\n`);
+		it.each(['[*]', '[*.{cs,xml}]', '[*.xml]', '[**.xml]', '[*{*,**/*}.xml]', '[{**/*.xml,*.xml}]'])(
+			'keeps a markup key of %s, and writes it back',
 
-			expect(result.config.options).toEqual({ stanza_markup_enabled: 'false' });
-			expect(result.config.markupSection).toBe(true);
-			expect(result.skipped).toEqual([]);
-			expect(generateEditorConfig(small, result.config)).toContain('stanza_markup_enabled = false');
-		});
+			(header) => {
+				const result = read(`${header}\nstanza_markup_enabled = false\n`);
+
+				expect(result.config.options).toEqual({ stanza_markup_enabled: 'false' });
+				expect(result.config.markupSection).toBe(true);
+				expect(result.skipped).toEqual([]);
+				expect(generateEditorConfig(small, result.config)).toContain('stanza_markup_enabled = false');
+			},
+		);
 
 		it.each(['[*]', '[*.{cs,xml}]'])('gives a rule of %s to both tools', (header) => {
 			const result = read(`${header}\ndotnet_diagnostic.ZA2001.severity = none\n`);
 
 			expect(result.config.rules).toEqual({ ZA2001: 'none' });
 			expect(result.config.markupSection).toBe(true);
-			expect(generateEditorConfig(small, result.config).split('[*.{xml,csproj}]')[1]).toContain('dotnet_diagnostic.ZA2001.severity = none');
+
+			expect(generateEditorConfig(small, result.config).split(header === '[*]' ? '[*.{xml,csproj}]' : '[*.xml]')[1]).toContain(
+				'dotnet_diagnostic.ZA2001.severity = none',
+			);
 		});
 
 		it('leaves the markup section off for a file whose shared section holds only what the analyzer reads', () => {
@@ -193,12 +270,11 @@ describe('an imported .editorconfig', () => {
 			expect(result.config.markupSection).toBe(false);
 		});
 
-		it('keeps the C# value where a later C# section differs, and says the markup value differs for a key the tool reads', () => {
+		it('declines a later C# section that disagrees with a shared section', () => {
 			const result = read('[*]\ndotnet_diagnostic.ZA2001.severity = warning\n[*.cs]\ndotnet_diagnostic.ZA2001.severity = error\n');
 
-			expect(result.config.rules).toEqual({ ZA2001: 'error' });
-			expect(result.skipped.map((note) => note.line)).toEqual([2]);
-			expect(result.skipped[0]!.reason).toMatch(/differs/);
+			expect(result.refused).toContain('ZA2001');
+			expect(result.config.rules).toEqual({});
 		});
 
 		it('says nothing of a markup value for a rule the tool does not read', () => {
@@ -228,16 +304,16 @@ describe('an imported .editorconfig', () => {
 	});
 
 	describe('against a level', () => {
-		const strong: Config = { ...emptyConfig(), level: 'strong', severity: 'warning' };
+		const stanza: Config = { ...emptyConfig(), level: 'stanza', severity: 'warning' };
 
 		it('keeps the pickers of the page, which no file holds', () => {
-			const result = importEditorConfig(realCatalog, '[*.cs]\ndotnet_diagnostic.ZA0003.severity = none\n', { ...strong, formatter: 'csharpier' });
+			const result = importEditorConfig(realCatalog, '[*.cs]\ndotnet_diagnostic.ZA0003.severity = none\n', { ...stanza, formatter: 'csharpier' });
 
-			expect(result.config).toMatchObject({ level: 'strong', severity: 'warning', formatter: 'csharpier' });
+			expect(result.config).toMatchObject({ level: 'stanza', severity: 'warning', formatter: 'csharpier' });
 			expect(result.config.rules).toEqual({ ZA0003: 'none' });
 		});
 
-		it('drops a line that says what the level gives, and counts the others', () => {
+		it('counts a suppression even when the level leaves the rule off', () => {
 			const text = [
 				'[*.cs]',
 				'dotnet_diagnostic.ZA0003.severity = warning',
@@ -247,11 +323,11 @@ describe('an imported .editorconfig', () => {
 				'',
 			].join('\n');
 
-			const result = importEditorConfig(realCatalog, text, strong);
+			const result = importEditorConfig(realCatalog, text, stanza);
 
-			// ZA0003 is strong, so warning is its state; ZA0055 is opt-in, so none is its state; the other two differ.
+			// ZA0003 follows the picker. The suppression of ZA0055 can override a parent.
 			expect(result.config.rules).toEqual({ ZA0018: 'error', ZA0001: 'suggestion' });
-			expect(result.rules).toBe(2);
+			expect(result.rules).toBe(3);
 			expect(result.skipped).toEqual([]);
 		});
 
@@ -260,12 +336,12 @@ describe('an imported .editorconfig', () => {
 			expect(result.config.rules).toEqual({ ZA2001: 'none' });
 		});
 
-		it('reads a markup line that says what the tool does already as no change', () => {
+		it('reads a markup line as a change only when the corresponding rule is off', () => {
 			const result = read('[*.xml]\ndotnet_diagnostic.ZA2001.severity = suggestion\n');
 			const real = importEditorConfig(realCatalog, '[*.xml]\ndotnet_diagnostic.ZA0909.severity = suggestion\n', emptyConfig());
 
 			expect(result.config.rules).toEqual({});
-			expect(real.config.rules).toEqual({});
+			expect(real.config.rules).toEqual({ ZA0909: 'suggestion' });
 		});
 
 		it('reads the lines of a file written without a level against the default level', () => {
@@ -273,7 +349,7 @@ describe('an imported .editorconfig', () => {
 			const result = importEditorConfig(realCatalog, old, emptyConfig());
 
 			expect(result.config.rules).toEqual({ ZA0002: 'warning', ZA0003: 'warning' });
-			expect(result.config.level).toBe('moderate');
+			expect(result.config.level).toBe('recommended');
 		});
 	});
 
@@ -404,6 +480,67 @@ describe('an import that skips', () => {
 		expect(result.skipped[1]!.reason).toMatch(/empty/i);
 	});
 
+	it.each(['', '   ', ' # back to the defaults'])('resets a list that a later empty line %j clears', (value) => {
+		const result = read(`[*.cs]\nstanza_assertion_roots = none\nstanza_assertion_roots =${value}\n`);
+
+		expect(result.config.options).toEqual({ stanza_assertion_roots: 'unset' });
+		expect(result.skipped).toEqual([]);
+		expect(read('[*.cs]\nstanza_assertion_roots =\nstanza_assertion_roots = none\n').config.options).toEqual({ stanza_assertion_roots: 'none' });
+	});
+
+	it.each([
+		['stanza_base_call_gaps', 'opening'],
+		['stanza_comment_banner_min_run', '7'],
+	])('drops an earlier value of %s that a later empty line clears', (key, value) => {
+		for (const text of [`[*.cs]\n${key} = ${value}\n${key} =\n`, `[*]\n${key} = ${value}\n\n[*.cs]\n${key} = # default\n`]) {
+			const result = importEditorConfig(realCatalog, text, emptyConfig());
+
+			expect(result.refused).toBeNull();
+			expect(result.config.options).toEqual({});
+			expect(result.skipped).toEqual([]);
+		}
+
+		const again = `[*.cs]\n${key} = ${value}\n${key} =\n${key} = ${value}\n`;
+
+		expect(importEditorConfig(realCatalog, again, emptyConfig()).config.options).toEqual({ [key]: value });
+	});
+
+	it('writes no section for an extension whose last value a later empty line clears', () => {
+		const key = 'stanza_doc_max_line_length';
+		const alone = importEditorConfig(realCatalog, `[*.xaml]\n${key} = 90\n${key} =\n`, emptyConfig());
+
+		expect(alone.refused).toBeNull();
+		expect(alone.config.options).toEqual({});
+		expect(alone.config.markupExtensions).toBeUndefined();
+
+		const beside = importEditorConfig(realCatalog, `[*.{xaml,xml}]\n${key} = 90\n[*.xml]\n${key} =\n`, emptyConfig());
+
+		expect(beside.refused).toBeNull();
+		expect(beside.config.markupExtensions).toEqual(['xaml']);
+	});
+
+	it('refuses an empty line after a broken header that only Roslyn reads', () => {
+		const key = 'stanza_doc_max_line_length';
+		const result = importEditorConfig(realCatalog, `[*.cs]\n${key} = 90\n[\n${key} =\n`, emptyConfig());
+
+		expect(result.refused).toMatch(/Only Roslyn reads/);
+	});
+
+	it('reads a file whose last empty line clears the key for both tools after a broken header', () => {
+		const key = 'stanza_doc_max_line_length';
+		const result = importEditorConfig(realCatalog, `[*.cs]\n${key} = 90\n[\n${key} =\n[*.cs]\n${key} =\n`, emptyConfig());
+
+		expect(result.refused).toBeNull();
+		expect(result.config.options).toEqual({});
+	});
+
+	it('names an empty list that no earlier line set, as empty', () => {
+		const result = read('[*.cs]\nstanza_assertion_roots =\n');
+
+		expect(result.config.options).toEqual({});
+		expect(result.skipped).toHaveLength(1);
+	});
+
 	it('cuts a long line in the note, not in the reading', () => {
 		const result = read(`[*.cs]\nstanza_unknown_${'x'.repeat(5000)} = 1\n`);
 
@@ -506,7 +643,7 @@ describe('an import that cannot be read', () => {
 		const nested = `[{{${'a,'.repeat(150000)}b},c}]\ndotnet_diagnostic.ZA0018.severity = warning\n`;
 
 		for (const text of [wide, nested]) {
-			const result = read(text);
+			const result = importEditorConfig(realCatalog, text, emptyConfig());
 
 			expect(result.refused).toBeNull();
 			expect(result.config.rules).toEqual({});
@@ -550,7 +687,7 @@ describe('an import that cannot be read', () => {
 
 describe('the expansion of the braces of a section header', () => {
 	it('splits every group into its alternatives', () => {
-		expect(expandBraces('*.{cs, vb}')!.sort()).toEqual(['*.cs', '*.vb']);
+		expect(expandBraces('*.{cs, vb}')!.sort()).toEqual(['*. vb', '*.cs']);
 		expect(expandBraces('{a,b}.{c,d}')!.sort()).toEqual(['a.c', 'a.d', 'b.c', 'b.d']);
 		expect(expandBraces('{a,{b,c}}')!.sort()).toEqual(['a', 'b', 'c']);
 		expect(expandBraces('*.{cs}')).toEqual(['*.{cs}']);
@@ -722,11 +859,11 @@ describe('an import of a key the tool has no default for', () => {
 		expect(importEditorConfig(realMarkup, generateEditorConfig(realMarkup, config), markupConfig({})).config.options).toEqual(config.options);
 	});
 
-	it('keeps the value of the C# section where the markup section holds another', () => {
+	it('declines conflicting values even where one matches the analyzer default', () => {
 		const result = readScoped('[*.cs]\nstanza_markup_scope = all\n[*.xml]\nstanza_markup_scope = containers\n');
 
 		expect(result.config.options).toEqual({});
-		expect(result.skipped).toHaveLength(1);
+		expect(result.refused).toContain('stanza_markup_scope');
 	});
 
 	it('holds a key only the tool reads against the tool default wherever its line stands', () => {
@@ -901,5 +1038,265 @@ describe('an import across the C# page and the Markup page', () => {
 	it('keeps the none level of the Markup page, which no file holds', () => {
 		const result = importEditorConfig(realMarkup, file, markupConfig({ everySetting: true }));
 		expect(result.config).toMatchObject({ level: 'none', everySetting: true });
+	});
+});
+
+describe('imported markup extensions', () => {
+	const xml = '[*.xml]\nstanza_markup_enabled = false\n';
+	const current = markupConfig({ rules: { ZA2006: 'none' } });
+
+	it.each([
+		[xml, '[*.xml]'],
+		[xml + '[*.xaml]\nstanza_markup_enabled = false\n', '[*.{xml,xaml}]'],
+		['[*.{xml,csproj}]\nstanza_markup_enabled = false\n', '[*.{xml,csproj}]'],
+	])('keeps the scope through export, import and a link for %s', (input, header) => {
+		const result = importEditorConfig(realMarkup, input, current);
+
+		expect(result.refused).toBeNull();
+		expect(result.skipped).toEqual([]);
+
+		const text = generateEditorConfig(realMarkup, result.config);
+
+		expect(text).toContain(header);
+		expect(text).toContain('stanza_markup_enabled = false');
+		expect(generateEditorConfig(realMarkup, importEditorConfig(realMarkup, text, current).config)).toBe(text);
+
+		const hash = encodeHash(realMarkup, { config: result.config, selection: null }, markup);
+		expect(generateEditorConfig(realMarkup, decodeHash(realMarkup, hash, markup).config)).toBe(text);
+	});
+
+	it.each(['[*.xaml]\nstanza_markup_enabled = true', '[*.xaml]\ndotnet_diagnostic.ZA2006.severity = none'])(
+		'leaves the selection intact when a second section needs different settings for %s',
+
+		(section) => {
+			const result = importEditorConfig(realMarkup, xml + section, current);
+
+			expect(result.refused).toMatch(/extensions/);
+			expect(result.config).toBe(current);
+		},
+	);
+
+	it('settles overlapping sections before comparing their extensions', () => {
+		const result = importEditorConfig(realMarkup, xml + '[*.{xml,xaml}]\nstanza_markup_enabled = true\n', current);
+
+		expect(result.refused).toBeNull();
+		expect(result.config.options).toEqual({});
+		expect(result.config.markupExtensions).toEqual(['xml', 'xaml']);
+	});
+
+	it('keeps markup files enabled for editing after importing the default download', () => {
+		const initial = markupConfig({});
+		const imported = importEditorConfig(realMarkup, generateEditorConfig(realMarkup, initial), initial);
+		const changed = withRule(imported.config, 'ZA2006', 'none');
+
+		expect(generateEditorConfig(realMarkup, changed)).toContain('dotnet_diagnostic.ZA2006.severity = none');
+	});
+
+	it('leaves the tool at its defaults for an analyzer-only disable', () => {
+		const result = importEditorConfig(realMarkup, '[*.cs]\ndotnet_diagnostic.ZA2006.severity = none', current);
+
+		expect(result.config.markupSection).toBe(false);
+		expect(generateEditorConfig(realMarkup, result.config)).toContain('stanza-markup settings are left out');
+	});
+});
+
+describe('the imported settings of each tool', () => {
+	const initial = markupConfig({});
+	const disable = 'dotnet_diagnostic.ZA2006.severity = none';
+	const enabled = 'stanza_markup_enabled = true';
+	const limit = 'stanza_markup_max_blank_lines = 5';
+
+	const roundTrip = (input: string, everySetting = false) => {
+		const start = { ...initial, everySetting };
+		const result = importEditorConfig(realMarkup, input, start);
+
+		expect(result.refused).toBeNull();
+
+		const hash = encodeHash(realMarkup, { config: result.config, selection: null }, markup);
+		const config = decodeHash(realMarkup, hash, markup).config;
+		const text = generateEditorConfig(realMarkup, config);
+		const back = importEditorConfig(realMarkup, text, start);
+
+		expect(back.refused).toBeNull();
+		expect(generateEditorConfig(realMarkup, back.config)).toBe(text);
+
+		return { text, config: back.config };
+	};
+
+	it.each([
+		[disable, enabled],
+		[disable, 'stanza_markup_max_blank_lines = 2'],
+		[limit, enabled],
+		[limit, 'dotnet_diagnostic.ZA2005.severity = warning'],
+	])('keeps %s in C# alone and %s in XML alone', (analyzer, tool) => {
+		const { text } = roundTrip(`[*.cs]\n${analyzer}\n[*.xml]\n${tool}\n`);
+		const [cs, xml] = text.split('[*.xml]');
+
+		expect(cs).not.toContain(tool);
+		expect(xml).not.toContain(analyzer);
+		expect(cs).toContain(analyzer);
+		expect(xml).toContain(tool);
+	});
+
+	it.each([false, true])('keeps opposite choices in separate sections with Every setting %s', (everySetting) => {
+		const first = 'dotnet_diagnostic.ZA2002.severity = error';
+		const second = 'dotnet_diagnostic.ZA2001.severity = none';
+
+		const { text } = roundTrip(`[*.cs]\n${first}\n[*.xml]\n${second}\n`, everySetting);
+		const [cs, xml] = text.split('[*.xml]');
+
+		expect(cs).toContain(first);
+		expect(cs).not.toContain(second);
+		expect(xml).toContain(second);
+		expect(xml).not.toContain(first);
+	});
+
+	it('keeps one-sided choices in their own section even with Every setting', () => {
+		const first = 'dotnet_diagnostic.ZA2001.severity = error';
+		const { text } = roundTrip(`[*.cs]\n${first}\n[*.xml]\n${disable}\n`, true);
+		const [cs, xml] = text.split('[*.xml]');
+
+		expect(cs).toContain(first);
+		expect(cs).not.toContain(disable);
+		expect(xml).toContain(disable);
+		expect(xml).not.toContain(first);
+	});
+
+	it.each([
+		['ZA0903', realCatalog, emptyConfig(), true],
+		['ZA2003', realMarkup, initial, true],
+		['ZA2006', realMarkup, initial, false],
+	] as const)('keeps analyzer suppressions when the markup section is off for %s', (id, catalog, base, everySetting) => {
+		const config = { ...base, everySetting, markupSection: false };
+		const text = generateEditorConfig(catalog, withRule(config, id, 'none'));
+		const back = importEditorConfig(catalog, text, config);
+
+		expect(text).toContain(`dotnet_diagnostic.${id}.severity = none`);
+		expect(back.refused).toBeNull();
+		expect(generateEditorConfig(catalog, back.config)).toBe(text);
+	});
+
+	it.each([false, true])('keeps an XML choice from suppressing an inherited opposite with Every setting %s', (everySetting) => {
+		const line = 'dotnet_diagnostic.ZA2002.severity = warning';
+		const { config, text } = roundTrip(`[*.xml]\n${line}\n`, everySetting);
+		const [cs, xml] = text.split('[*.xml]');
+
+		expect(cs).not.toContain(line);
+		expect(xml).toContain(line);
+		expect(xml).not.toContain('ZA2001.severity = none');
+
+		const edited = withRule(config, 'ZA2002', 'default');
+
+		expect(generateEditorConfig(realMarkup, edited)).not.toContain('ZA2001.severity = none');
+	});
+
+	it('keeps the implicit opposite of an analyzer choice out of the XML section', () => {
+		const { text } = roundTrip(`[*.cs]\ndotnet_diagnostic.ZA2002.severity = warning\n[*.xml]\n${enabled}\n`);
+		expect(text.split('[*.xml]')[1]).not.toContain('ZA2001');
+	});
+
+	it.each(['stanza_markup_enabled', 'dotnet_diagnostic.ZA2006.severity'])('resolves unset for %s before merging extensions', (key) => {
+		const value = key === 'stanza_markup_enabled' ? 'false' : 'none';
+		const both = `[*.{xml,xaml}]\n${key} = ${value}`;
+		const reset = `[*.xml]\n${key} = UnSeT`;
+		const current = withRule(initial, 'ZA2002', 'error');
+		const mixed = importEditorConfig(realMarkup, [both, reset].join('\n'), current);
+
+		expect(mixed.refused).toContain('different settings');
+		expect(mixed.config).toBe(current);
+		expect(importEditorConfig(realMarkup, reset, current).refused).toContain('unset');
+
+		const overwritten = importEditorConfig(realMarkup, [reset, both].join('\n'), current);
+
+		expect(overwritten).toMatchObject({ refused: null, skipped: [] });
+		expect(generateEditorConfig(realMarkup, overwritten.config)).toContain(`${key} = ${value}`);
+	});
+
+	it('declines two values of one key before replacing any choices', () => {
+		const result = importEditorConfig(realMarkup, `[*.cs]\n${limit}\n[*.xml]\nstanza_markup_max_blank_lines = 2\n`, initial);
+
+		expect(result.refused).toContain('stanza_markup_max_blank_lines');
+		expect(result.config).toBe(initial);
+	});
+
+	it('keeps the XML default that overrides a parent and scopes the next edit to XML', () => {
+		const { config, text } = roundTrip(`[*.xml]\n${enabled}\n`);
+		expect(text).toContain(enabled);
+		const edited = generateEditorConfig(realMarkup, withRule(config, 'ZA2006', 'none'));
+
+		expect(edited.split('[*.xml]')[1]).toContain(disable);
+		expect(edited).not.toContain('xaml');
+	});
+
+	it('keeps a default severity that resets an inherited disable', () => {
+		const line = 'dotnet_diagnostic.ZA2006.severity = default';
+		const { text } = roundTrip(`[*.xml]\n${line}\n`);
+
+		expect(text.split('[*.xml]')[1]).toContain(line);
+	});
+
+	it('ends only the markup scope at a broken header', () => {
+		const source = `[*.xml]\n${enabled}\n[*.xaml\nstanza_markup_enabled = false`;
+		const result = importEditorConfig(realMarkup, source, initial);
+
+		expect(result.skipped.map((note) => note.line)).toEqual([3]);
+		expect(roundTrip(source).text.split('[*.xml]')[1]).toContain(enabled);
+		expect(importEditorConfig(realMarkup, source.replace('[*.xaml', '[*.xaml]'), initial).refused).toContain('different settings');
+
+		const mixed = roundTrip(`[*.{cs,xml}]\n${enabled}\n[*.vb\nstanza_markup_enabled = false\n[*.cs]\n${limit}\n[*.xml]\n${disable}`);
+		const [cs, xml] = mixed.text.split('[*.xml]');
+
+		expect(cs).toContain(enabled);
+		expect(cs).toContain(limit);
+		expect(cs).not.toContain(disable);
+		expect(xml).not.toContain(limit);
+		expect(xml).toContain(disable);
+	});
+
+	it.each([limit, disable])('refuses a broken header that would give %s to a markup profile on C# files', (line) => {
+		const current = withRule(initial, 'ZA2002', 'error');
+
+		for (const section of ['[*.cs]\nstanza_markup_profile = xml', '[*.{cs,xml}]']) {
+			const source = `${section}\n[*.xaml\n${line}`;
+			const result = importEditorConfig(realMarkup, source, current);
+
+			expect(result.refused).toContain('stanza-markup');
+			expect(result.refused).toContain(line === limit ? 'stanza_markup_max_blank_lines' : 'ZA2006');
+			expect(result.config).toBe(current);
+
+			expect(roundTrip(`${source}\n[*.cs]\n${line}`).text).toContain(line);
+			expect(roundTrip(`${section}\n${line}\n[*.xaml\n${line}`).text).toContain(line);
+		}
+	});
+
+	it.each(['', ', ,', 'none'])('keeps an empty element list written as "%s" over a parent or earlier list', (value) => {
+		const key = 'stanza_markup_separated_elements';
+
+		for (const earlier of ['', `[*.xml]\n${key} = Separator\n`]) {
+			const source = `${earlier}[*.xml]\n${key} = ${value}`;
+
+			expect(importEditorConfig(realMarkup, source, initial).skipped).toEqual([]);
+			expect(roundTrip(source).text.split('[*.xml]')[1]).toContain(`${key} = none`);
+		}
+
+		expect(read(`[*.cs]\nstanza_assertion_roots = ${value}`).skipped).toHaveLength(value === 'none' ? 0 : 1);
+	});
+
+	it('lists empty values that the form cannot import', () => {
+		const result = importEditorConfig(realMarkup, '[*.xml]\nstanza_markup_enabled =\ndotnet_diagnostic.ZA2006.severity =', initial);
+
+		expect(result.skipped.map((note) => note.line)).toEqual([2, 3]);
+		expect(result.skipped[0]?.reason).toContain('empty');
+		expect(result.skipped[1]?.reason).toContain('severity');
+	});
+
+	it('keeps an explicit markup default for a rule', () => {
+		const { text } = roundTrip('[*.xml]\ndotnet_diagnostic.ZA2006.severity = warning\n');
+		expect(text.split('[*.xml]')[1]).toContain('dotnet_diagnostic.ZA2006.severity = warning');
+	});
+
+	it('keeps an existing unchecked choice when importing the default download', () => {
+		const result = importEditorConfig(realMarkup, generateEditorConfig(realMarkup, initial), markupConfig({ markupSection: false }));
+		expect(result.config.markupSection).toBe(false);
 	});
 });

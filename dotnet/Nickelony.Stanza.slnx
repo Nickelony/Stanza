@@ -14,5 +14,6 @@
 		<Project Path="tests/Nickelony.Stanza.Format.Tests/Nickelony.Stanza.Format.Tests.csproj" />
 		<Project Path="tests/Nickelony.Stanza.Markup.Core.Tests/Nickelony.Stanza.Markup.Core.Tests.csproj" />
 		<Project Path="tests/Nickelony.Stanza.Markup.Tests/Nickelony.Stanza.Markup.Tests.csproj" />
+		<Project Path="tests/Nickelony.Stanza.Packages.Tests/Nickelony.Stanza.Packages.Tests.csproj" />
 	</Folder>
 </Solution>

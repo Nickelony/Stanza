@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -497,52 +499,6 @@ public sealed class SeparateCommentedSiblingTests
 		],
 
 		[
-			"a documentation comment",
-
-			"""
-				class C
-				{
-					int first;
-					/// <summary>The second field.</summary>
-					int second;
-				}
-				""",
-
-			"""
-				class C
-				{
-					int first;
-
-					/// <summary>The second field.</summary>
-					int second;
-				}
-				""",
-		],
-
-		[
-			"a delimited documentation comment",
-
-			"""
-				class C
-				{
-					int first;
-					/** <summary>The second field.</summary> */
-					int second;
-				}
-				""",
-
-			"""
-				class C
-				{
-					int first;
-
-					/** <summary>The second field.</summary> */
-					int second;
-				}
-				""",
-		],
-
-		[
 			"a run of comments",
 
 			"""
@@ -911,6 +867,46 @@ public sealed class SeparateCommentedSiblingTests
 					void Prepare() { }
 
 					void Run() { }
+				}
+				""",
+		],
+
+		[
+			"a documentation comment",
+
+			"""
+				class C
+				{
+					int first;
+					/// <summary>The second field.</summary>
+					int second;
+				}
+				""",
+		],
+
+		[
+			"a delimited documentation comment",
+
+			"""
+				class C
+				{
+					int first;
+					/** <summary>The second field.</summary> */
+					int second;
+				}
+				""",
+		],
+
+		[
+			"a documentation comment above a plain comment",
+
+			"""
+				class C
+				{
+					int first;
+					/// <summary>The second field.</summary>
+					// Not a summary.
+					int second;
 				}
 				""",
 		],
@@ -1384,19 +1380,263 @@ public sealed class SeparateCommentedSiblingTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules, Scope(scope));
 
-		Assert.HasCount(1, result.Diagnostics, scope);
+		Assert.HasCount(scope == "unknown" ? 2 : 1, result.Diagnostics, scope);
 
-		Assert.AreEqual(
-			DiagnosticDescriptors.SeparateCommentedSibling.Id,
-			result.Diagnostics[0].Id,
+		Assert.HasCount(
+			1,
+
+			result.Diagnostics.Where(diagnostic =>
+				diagnostic.Id == DiagnosticDescriptors.SeparateCommentedSibling.Id
+			),
+
 			scope
 		);
+
+		if (scope == "unknown")
+		{
+			Diagnostic warning = Assert.ContainsSingle(
+				result.Diagnostics.Where(diagnostic =>
+					diagnostic.Id == DiagnosticDescriptors.UseValidStanzaValue.Id
+				)
+			);
+
+			Assert.Contains(
+				"'stanza_commented_sibling_scope' set to 'unknown'",
+				warning.GetMessage(CultureInfo.InvariantCulture)
+			);
+		}
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result, scope);
 
 		AnalyzerRunResult all = await RoslynTestHarness.RunFixAllAsync(source, rules, Scope(scope));
 
 		RoslynTestHarness.AssertFixedText(fixedSource, all, scope);
+	}
+
+	// C# documents only declarations, so a documentation comment on a list element is a plain comment, and this rule's under `all`.
+	[TestMethod]
+	[DynamicData(
+		nameof(SeparateDocumentedSiblingTests.DocumentedListElements),
+		typeof(SeparateDocumentedSiblingTests),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task ThisRuleSeparatesADocumentationCommentInAListWhereTheTightRuleIsOn(
+		string name,
+		DiagnosticDescriptor tight,
+		string source,
+		string fixedSource
+	)
+	{
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			tight,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateDocumentedSibling
+		);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules, Scope("all"));
+
+		Assert.HasCount(1, result.Diagnostics, name);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.SeparateCommentedSibling.Id,
+			result.Diagnostics[0].Id,
+			name
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result, name);
+
+		AnalyzerRunResult quiet = await RoslynTestHarness.RunAllAsync(
+			fixedSource,
+			rules,
+			Scope("all")
+		);
+
+		Assert.IsEmpty(quiet.Diagnostics, name);
+	}
+
+	// Under `blocks` this rule leaves the list, so the tight rule removes the blank line above a documentation comment there.
+	[TestMethod]
+	[DynamicData(
+		nameof(SeparateDocumentedSiblingTests.DocumentedListElements),
+		typeof(SeparateDocumentedSiblingTests),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task UnderBlocksTheTightRuleRemovesTheBlankLineAboveADocumentationCommentInAList(
+		string name,
+		DiagnosticDescriptor tight,
+		string fixedSource,
+		string source
+	)
+	{
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			tight,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateDocumentedSibling
+		);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+			rules,
+			Scope("blocks")
+		);
+
+		Assert.HasCount(1, result.Diagnostics, name);
+		Assert.AreEqual(tight.Id, result.Diagnostics[0].Id, name);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result, name);
+
+		AnalyzerRunResult quiet = await RoslynTestHarness.RunAllAsync(
+			fixedSource,
+			rules,
+			Scope("blocks")
+		);
+
+		Assert.IsEmpty(quiet.Diagnostics, name);
+	}
+
+	// Each row is a list whose multi-line element stands above a documentation comment with a blank line below it.
+	public static IEnumerable<object[]> ListElementsBelowADetachedDocumentationComment { get; } =
+	[
+		[
+			"an initializer member",
+			DiagnosticDescriptors.SeparateMultiLineInitializerMembers,
+
+			"""
+				class C
+				{
+					int First { get; set; }
+					int Second { get; set; }
+
+					C Make()
+					{
+						return new C
+						{
+							First = Max(
+								1,
+								2
+							),
+							/// <summary>The second value.</summary>
+
+							Second = 2,
+						};
+					}
+
+					static int Max(int first, int second) => first;
+				}
+				""",
+		],
+
+		[
+			"a collection element",
+			DiagnosticDescriptors.SeparateMultiLineCollectionElements,
+
+			"""
+				class C
+				{
+					static int[] numbers =
+					[
+						Max(
+							1,
+							2
+						),
+						/// <summary>Skip two.</summary>
+
+						2,
+					];
+
+					static int Max(int first, int second) => first;
+				}
+				""",
+		],
+
+		[
+			"an argument",
+			DiagnosticDescriptors.SeparateMultiLineArguments,
+
+			"""
+				class C
+				{
+					void M()
+					{
+						Add(
+							Max(
+								1,
+								2
+							),
+							/// <summary>The second value.</summary>
+
+							2
+						);
+					}
+
+					void Add(int first, int second) { }
+
+					static int Max(int first, int second) => first;
+				}
+				""",
+		],
+
+		[
+			"a switch expression arm",
+			DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms,
+
+			"""
+				class C
+				{
+					int Map(int value)
+					{
+						return value switch
+						{
+							0 => Max(
+								1,
+								2
+							),
+							/// <summary>The rest.</summary>
+
+							_ => 3,
+						};
+					}
+
+					static int Max(int first, int second) => first;
+				}
+				""",
+		],
+	];
+
+	// C# documents only declarations, so a documentation comment in a list is a plain one,
+	// and the blank line below it parts it from the element as it parts a `//`, which leaves the gap separated.
+	[TestMethod]
+	[DynamicData(
+		nameof(ListElementsBelowADetachedDocumentationComment),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public async Task ADocumentationCommentInAListReachesNoFurtherThanALineCommentAcrossABlankLine(
+		string name,
+		DiagnosticDescriptor separating,
+		string source
+	)
+	{
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			separating,
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateDocumentedSibling
+		);
+
+		string plain = source.Replace("/// ", "// ", StringComparison.Ordinal);
+
+		AnalyzerRunResult plainResult = await RoslynTestHarness.RunAllAsync(
+			plain,
+			rules,
+			Scope("all")
+		);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules, Scope("all"));
+
+		Assert.IsEmpty(plainResult.Diagnostics, name);
+		Assert.IsEmpty(result.Diagnostics, name);
 	}
 
 	[TestMethod]
@@ -1846,8 +2086,11 @@ public sealed class SeparateCommentedSiblingTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
+	// A documentation comment there is this rule's too, so a pragma over this rule hands its gap back as well.
 	[TestMethod]
-	public async Task APragmaOverThisRuleHandsTheListGapBackToTheTightRule()
+	[DataRow("// Skip two.")]
+	[DataRow("/// <summary>Skip two.</summary>")]
+	public async Task APragmaOverThisRuleHandsTheListGapBackToTheTightRule(string comment)
 	{
 		string source = $$"""
 			class C
@@ -1857,7 +2100,7 @@ public sealed class SeparateCommentedSiblingTests
 			#pragma warning disable {{DiagnosticDescriptors.SeparateCommentedSibling.Id}}
 					1,
 
-					// Skip two.
+					{{comment}}
 					2,
 			#pragma warning restore {{DiagnosticDescriptors.SeparateCommentedSibling.Id}}
 				};
@@ -1871,7 +2114,7 @@ public sealed class SeparateCommentedSiblingTests
 				{
 			#pragma warning disable {{DiagnosticDescriptors.SeparateCommentedSibling.Id}}
 					1,
-					// Skip two.
+					{{comment}}
 					2,
 			#pragma warning restore {{DiagnosticDescriptors.SeparateCommentedSibling.Id}}
 				};
@@ -1880,23 +2123,25 @@ public sealed class SeparateCommentedSiblingTests
 
 		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
 			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether,
-			DiagnosticDescriptors.SeparateCommentedSibling
+			DiagnosticDescriptors.SeparateCommentedSibling,
+			DiagnosticDescriptors.SeparateDocumentedSibling
 		);
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules);
 
-		Assert.HasCount(1, result.Diagnostics);
+		Assert.HasCount(1, result.Diagnostics, comment);
 
 		Assert.AreEqual(
 			DiagnosticDescriptors.KeepSingleLineCollectionElementsTogether.Id,
-			result.Diagnostics[0].Id
+			result.Diagnostics[0].Id,
+			comment
 		);
 
-		RoslynTestHarness.AssertFixedText(fixedSource, result);
+		RoslynTestHarness.AssertFixedText(fixedSource, result, comment);
 
 		AnalyzerRunResult all = await RoslynTestHarness.RunFixAllAsync(source, rules);
 
-		RoslynTestHarness.AssertFixedText(fixedSource, all);
+		RoslynTestHarness.AssertFixedText(fixedSource, all, comment);
 	}
 
 	[TestMethod]
@@ -2079,11 +2324,11 @@ public sealed class SeparateCommentedSiblingTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result, importRule.Id);
 	}
 
-	// A build that writes no documentation file parses a documentation comment as a plain one, and it counts all the same.
+	// A build that writes no documentation file parses a documentation comment as a plain one, and it is still no business of this rule.
 	[TestMethod]
 	[DataRow(DocumentationMode.Parse)]
 	[DataRow(DocumentationMode.None)]
-	public async Task ADocumentationCommentCountsWhetherOrNotTheBuildParsesIt(
+	public async Task ADocumentationCommentIsLeftToTheDocumentedSiblingRuleWhetherOrNotTheBuildParsesIt(
 		DocumentationMode mode
 	)
 	{
@@ -2098,19 +2343,59 @@ public sealed class SeparateCommentedSiblingTests
 			}
 			""";
 
+		AnalyzerRunResult result = await RunAsync(source);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task OnlyTheDocumentedSiblingRuleReportsTheGapAboveADocumentationComment()
+	{
+		const string source = """
+			class C
+			{
+				int first;
+				// The second field.
+				int second;
+				/// <summary>The third field.</summary>
+				int third;
+			}
+			""";
+
 		const string fixedSource = """
 			class C
 			{
 				int first;
 
-				/// <summary>The second field.</summary>
+				// The second field.
 				int second;
+
+				/// <summary>The third field.</summary>
+				int third;
 			}
 			""";
 
-		AnalyzerRunResult result = await RunAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
 
-		Assert.HasCount(1, result.Diagnostics);
+			TestRuleSets.Only(
+				DiagnosticDescriptors.SeparateCommentedSibling,
+				DiagnosticDescriptors.SeparateDocumentedSibling
+			)
+		);
+
+		Assert.HasCount(2, result.Diagnostics);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.SeparateCommentedSibling.Id,
+			result.Diagnostics[0].Id
+		);
+
+		Assert.AreEqual(
+			DiagnosticDescriptors.SeparateDocumentedSibling.Id,
+			result.Diagnostics[1].Id
+		);
+
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 

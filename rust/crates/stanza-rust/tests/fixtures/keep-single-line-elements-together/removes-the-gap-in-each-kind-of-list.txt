@@ -1,0 +1,50 @@
+=== before ===
+fn area(
+    width: u32,
+
+    height: u32,
+) -> u32 {
+    let point = Point {
+        x: 1,
+
+        y: 2,
+    };
+    let sizes = [
+        1,
+
+        2,
+    ];
+    let repeated = [
+        0;
+
+        4
+    ];
+    scale(
+        width,
+
+        height,
+    )
+}
+=== after ===
+fn area(
+    width: u32,
+    height: u32,
+) -> u32 {
+    let point = Point {
+        x: 1,
+        y: 2,
+    };
+    let sizes = [
+        1,
+        2,
+    ];
+    let repeated = [
+        0;
+
+        4
+    ];
+    scale(
+        width,
+        height,
+    )
+}

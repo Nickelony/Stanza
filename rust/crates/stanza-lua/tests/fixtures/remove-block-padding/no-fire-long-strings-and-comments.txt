@@ -1,0 +1,13 @@
+=== before ===
+do
+  --[==[
+
+  a long comment that starts with a blank line
+
+  ]==]
+  local text = [[
+
+kept
+
+]]
+end

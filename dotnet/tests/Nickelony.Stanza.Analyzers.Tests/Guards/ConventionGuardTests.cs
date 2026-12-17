@@ -83,7 +83,6 @@ public sealed partial class ConventionGuardTests
 			["DocComments"] = [""],
 			["Options"] = ["", "DocComments"],
 			["Xml"] = ["", "DocComments", "Options"],
-			["Formatting"] = ["", "DocComments", "Options", "Xml"],
 		},
 
 		["Nickelony.Stanza.Markup"] = new()
@@ -91,9 +90,10 @@ public sealed partial class ConventionGuardTests
 			["Paths"] = [],
 			["Notices"] = [],
 			["Files"] = [],
+			["Formatting"] = [],
 			["Configuration"] = ["Paths", "Notices"],
 			["Collection"] = ["Paths", "Notices", "Configuration"],
-			["Cli"] = ["Paths", "Notices", "Files", "Configuration", "Collection"],
+			["Cli"] = ["Paths", "Notices", "Files", "Formatting", "Configuration", "Collection"],
 		},
 
 		["Nickelony.Stanza.Format"] = new()

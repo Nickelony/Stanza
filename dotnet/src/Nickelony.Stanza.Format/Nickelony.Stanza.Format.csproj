@@ -13,8 +13,13 @@
 	</ItemGroup>
 
 	<!-- The tools compile in the code they share from src/Shared, kept out of Markup.Core because the analyzer compiles it. -->
+	<!-- It compiles in the option keys and list reader, so the key it reads is named where the guards look for every key, -->
+	<!-- and the markup diagnostic IDs, so it names the IDs that only stanza-markup reports. -->
 	<ItemGroup>
 		<Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+		<Compile Include="..\Nickelony.Stanza.Markup.Core\Options\OptionKeys.cs" LinkBase="Shared" />
+		<Compile Include="..\Nickelony.Stanza.Markup.Core\Options\OptionList.cs" LinkBase="Shared" />
+		<Compile Include="..\Nickelony.Stanza.Markup.Core\MarkupDiagnostics.cs" LinkBase="Shared" />
 	</ItemGroup>
 
 	<ItemGroup>

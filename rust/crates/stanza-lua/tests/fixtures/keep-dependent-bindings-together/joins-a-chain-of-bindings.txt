@@ -1,0 +1,12 @@
+=== before ===
+local path = root .. "/config"
+
+local text = read(path)
+
+local config = decode(text)
+use(config)
+=== after ===
+local path = root .. "/config"
+local text = read(path)
+local config = decode(text)
+use(config)

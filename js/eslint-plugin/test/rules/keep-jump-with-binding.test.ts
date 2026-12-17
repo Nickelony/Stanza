@@ -76,16 +76,16 @@ describe('keep-jump-with-binding beside separate-jump-statements', () => {
 		assert.equal(stable(lines('function f(a) {', '  log(a);', '  const b = load(a);', '  return b;', '}'), rules), code);
 	});
 
-	it('settles at the strong level with every opt-in rule enabled', () => {
+	it('settles at the Stanza level with every opt-in rule enabled', () => {
 		const code = lines('function f(a) {', '  log(a);', '  run(a);', '', '  const b = load(a);', '', '  return b;', '}');
-		const fixed = stable(code, readPresetRules('strong', true));
+		const fixed = stable(code, readPresetRules('stanza', true));
 
 		assert.ok(fixed.includes('  const b = load(a);\n  return b;'), fixed);
 	});
 
-	it('joins a binding whose upper gap a separation keeps out of every loose run at the strong level', () => {
+	it('joins a binding whose upper gap a separation keeps out of every loose run at the Stanza level', () => {
 		const code = lines('function f() {', "  print('test');", '', "  print('more');", '', '  const total = load();', '', '  return total;', '}');
-		assert.equal(settled(code, { ...readPresetRules('strong'), 'keep-jump-with-binding': 'error' }), code.replace('load();\n\n', 'load();\n'));
+		assert.equal(settled(code, { ...readPresetRules('stanza'), 'keep-jump-with-binding': 'error' }), code.replace('load();\n\n', 'load();\n'));
 	});
 });
 

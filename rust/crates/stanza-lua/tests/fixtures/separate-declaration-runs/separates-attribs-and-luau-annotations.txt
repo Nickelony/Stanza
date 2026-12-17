@@ -1,0 +1,12 @@
+=== before ===
+start()
+local limit <const> = 10
+local name: string = "x"
+finish(limit, name)
+=== after ===
+start()
+
+local limit <const> = 10
+local name: string = "x"
+
+finish(limit, name)

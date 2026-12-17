@@ -1,0 +1,15 @@
+=== before ===
+local names = {}
+local count = 0
+
+for _, user in ipairs(users) do
+  table.insert(names, user.name)
+  count = count + 1
+end
+=== after ===
+local names = {}
+local count = 0
+for _, user in ipairs(users) do
+  table.insert(names, user.name)
+  count = count + 1
+end

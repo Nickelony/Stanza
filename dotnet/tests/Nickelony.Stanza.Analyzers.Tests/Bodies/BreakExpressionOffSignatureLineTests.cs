@@ -57,6 +57,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				PickSource,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(60)
 			);
 
@@ -70,15 +71,19 @@ public sealed class BreakExpressionOffSignatureLineTests
 	{
 		const string source = "class C\n{\n\tbyte _value;\n\n\tbyte\tGetValue() => _value;\n}\n";
 
-		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(30)
-		);
+		AnalyzerRunResult fits =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(30)
+			);
 
-		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(29)
-		);
+		AnalyzerRunResult oneShort =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(29)
+			);
 
 		Assert.IsEmpty(fits.Diagnostics);
 		Assert.HasCount(1, oneShort.Diagnostics);
@@ -96,15 +101,19 @@ public sealed class BreakExpressionOffSignatureLineTests
 			}
 			""";
 
-		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(73)
-		);
+		AnalyzerRunResult fits =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(73)
+			);
 
-		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(72)
-		);
+		AnalyzerRunResult oneShort =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(72)
+			);
 
 		Assert.IsEmpty(fits.Diagnostics);
 		Assert.HasCount(1, oneShort.Diagnostics);
@@ -127,15 +136,19 @@ public sealed class BreakExpressionOffSignatureLineTests
 			}
 			""";
 
-		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(75)
-		);
+		AnalyzerRunResult fits =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(75)
+			);
 
-		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(74)
-		);
+		AnalyzerRunResult oneShort =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(74)
+			);
 
 		Assert.IsEmpty(fits.Diagnostics);
 		Assert.HasCount(1, oneShort.Diagnostics);
@@ -151,15 +164,19 @@ public sealed class BreakExpressionOffSignatureLineTests
 			}
 			""";
 
-		AnalyzerRunResult fits = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(110)
-		);
+		AnalyzerRunResult fits =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(110)
+			);
 
-		AnalyzerRunResult oneShort = await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
-			source,
-			analyzerConfigOptions: Width(109)
-		);
+		AnalyzerRunResult oneShort =
+			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
+				analyzerConfigOptions: Width(109)
+			);
 
 		Assert.IsEmpty(fits.Diagnostics, "The member is 4 + 34 + 70 + 2 = 110 columns.");
 		Assert.HasCount(1, oneShort.Diagnostics);
@@ -171,6 +188,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult atTheContentWidth =
 			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				PickSource,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(72)
 			);
 
@@ -179,6 +197,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult oneColumnShort =
 			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				PickSource,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(71)
 			);
 
@@ -189,7 +208,10 @@ public sealed class BreakExpressionOffSignatureLineTests
 	public async Task AMemberThatFitsOneLineIsLeftAlone()
 	{
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(PickSource);
+			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
+				PickSource,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine)
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -200,6 +222,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				WideSource,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(0)
 			);
 
@@ -214,6 +237,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 			AnalyzerRunResult result =
 				await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
 					WideSource,
+					TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 
 					analyzerConfigOptions: new Dictionary<string, string>
 					{
@@ -228,6 +252,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult atTheDefault =
 			await RoslynTestHarness.ReportAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				WideSource,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(100)
 			);
 
@@ -289,6 +314,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(40)
 			);
 
@@ -310,6 +336,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(10)
 			);
 
@@ -330,6 +357,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(10)
 			);
 
@@ -357,6 +385,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult trailing =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(40)
 			);
 
@@ -386,6 +415,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(10)
 			);
 
@@ -405,6 +435,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(20)
 			);
 
@@ -424,6 +455,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(50)
 			);
 
@@ -443,6 +475,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(40)
 			);
 
@@ -474,6 +507,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(35)
 			);
 
@@ -483,6 +517,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 		AnalyzerRunResult narrow =
 			await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 				source,
+				TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 				analyzerConfigOptions: Width(30)
 			);
 
@@ -514,6 +549,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 			AnalyzerRunResult result =
 				await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 					source,
+					TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 					analyzerConfigOptions: WidthAndMemberPart(31, charged)
 				);
 
@@ -528,6 +564,7 @@ public sealed class BreakExpressionOffSignatureLineTests
 			AnalyzerRunResult result =
 				await RoslynTestHarness.RunAsync<BreakExpressionOffSignatureLineAnalyzer>(
 					source,
+					TestRuleSets.Only(DiagnosticDescriptors.BreakExpressionOffSignatureLine),
 					analyzerConfigOptions: WidthAndMemberPart(31, free)
 				);
 
@@ -579,15 +616,24 @@ public sealed class BreakExpressionOffSignatureLineTests
 			}
 			""";
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
-			source,
-			TestRuleSets.ArrowRulesEnabled,
+		// The editorconfig enables the leading rule and a level enables the trailing one, so the leading rule owns the gap
+		// and only the pragma over it hands the gap to the trailing rule.
+		RunOptions options = new(RoslynTestHarness.AllAnalyzers)
+		{
+			DiagnosticOptions = TestRuleSets.Only(
+				DiagnosticDescriptors.BreakExpressionOffSignatureLine
+			),
 
-			analyzerConfigOptions: new Dictionary<string, string>
+			TreeOptions = TestRuleSets.Only(DiagnosticDescriptors.PutArrowOnLineAfterSignature),
+			GlobalOptions = TestRuleSets.Only(DiagnosticDescriptors.KeepArrowOnSignatureLine),
+
+			AnalyzerConfigOptions = new Dictionary<string, string>
 			{
 				["stanza_max_line_length"] = "60",
-			}
-		);
+			},
+		};
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source, options);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
@@ -629,7 +675,11 @@ public sealed class BreakExpressionOffSignatureLineTests
 
 		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
 			source,
-			TestRuleSets.Only(DiagnosticDescriptors.KeepArrowOnSignatureLine),
+
+			TestRuleSets.Only(
+				DiagnosticDescriptors.KeepArrowOnSignatureLine,
+				DiagnosticDescriptors.BreakExpressionOffSignatureLine
+			),
 
 			analyzerConfigOptions: new Dictionary<string, string>
 			{

@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 5: separate-multi-line-match-arms (InsertBlankLine { before: 4 })
+line 10: separate-multi-line-match-arms (InsertBlankLine { before: 8 })

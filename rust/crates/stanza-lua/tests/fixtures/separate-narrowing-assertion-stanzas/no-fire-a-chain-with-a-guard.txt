@@ -1,0 +1,8 @@
+=== before ===
+local function ship(id)
+  audit(id)
+  local order = find(id)
+  if not ready then return false end
+  assert(order ~= nil)
+  send(order)
+end

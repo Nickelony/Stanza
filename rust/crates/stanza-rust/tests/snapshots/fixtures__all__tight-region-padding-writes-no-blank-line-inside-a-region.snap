@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: separate-region-markers (InsertBlankLine { before: 1 })
+line 25: separate-declaration-runs (InsertBlankLine { before: 24 })

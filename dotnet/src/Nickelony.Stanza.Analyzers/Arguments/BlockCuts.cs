@@ -8,7 +8,7 @@ namespace Nickelony.Stanza.Analyzers.Arguments;
 
 /// <summary>Reads once which statements of a block a speculation keeps.</summary>
 /// <remarks>
-/// Every call in the block reads these facts, so a large block costs its size and not its square.
+/// Calls share the scan, but each binding still needs the declarations and exits that can affect it.
 /// </remarks>
 internal sealed class BlockCuts
 {
@@ -33,6 +33,7 @@ internal sealed class BlockCuts
 	private BlockCuts(BlockSyntax block)
 	{
 		_block = block;
+		HashSet<string>? reads = FindLocalReads(block);
 
 		ImmutableArray<Kept>.Builder plain = ImmutableArray.CreateBuilder<Kept>();
 		ImmutableArray<Kept>.Builder keepingExits = ImmutableArray.CreateBuilder<Kept>();
@@ -41,7 +42,7 @@ internal sealed class BlockCuts
 		{
 			StatementSyntax statement = block.Statements[index];
 
-			switch (ReadRole(statement))
+			switch (ReadRole(statement, reads))
 			{
 				case Role.Keep:
 					plain.Add(new Kept(index, WalksIn: false));
@@ -137,10 +138,47 @@ internal sealed class BlockCuts
 		return low;
 	}
 
-	/// <summary>Reads whether a statement beside the path is cut, kept, or a guard kept for its condition.</summary>
-	private static Role ReadRole(StatementSyntax statement)
+	/// <summary>Finds possible uses of locals once, so independent initializers cost one binding each.</summary>
+	private static HashSet<string>? FindLocalReads(BlockSyntax block)
 	{
-		if (statement is LocalDeclarationStatementSyntax or LocalFunctionStatementSyntax)
+		// With a lambda parameter, even an unused initializer can rule out an overload by reading that parameter.
+		// A nested lambda can capture the parameter from an enclosing one.
+		if (
+			block.Parent is not ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 0 } lambda
+			|| lambda.Ancestors().Any(static node => node is AnonymousFunctionExpressionSyntax)
+		)
+		{
+			return null;
+		}
+
+		HashSet<string> reads = [];
+
+		foreach (SyntaxNode node in block.DescendantNodes())
+		{
+			if (node is IdentifierNameSyntax name)
+				reads.Add(name.Identifier.ValueText);
+		}
+
+		return reads;
+	}
+
+	/// <summary>Reads whether a statement beside the path is cut, kept, or a guard kept for its condition.</summary>
+	private static Role ReadRole(StatementSyntax statement, HashSet<string>? reads)
+	{
+		if (statement is LocalDeclarationStatementSyntax local)
+		{
+			// An initializer can declare another name in an out argument or pattern.
+			return
+				reads is not null
+				&& local.Declaration.Variables.Count == 1
+				&& local.Declaration.Variables[0] is { Initializer.Value: InvocationExpressionSyntax } variable
+				&& !reads.Contains(variable.Identifier.ValueText)
+				&& !DeclaresAVariable(local)
+				? Role.Cut
+				: Role.Keep;
+		}
+
+		if (statement is LocalFunctionStatementSyntax)
 			return Role.Keep;
 
 		if (statement is not IfStatementSyntax ifStatement)

@@ -1,0 +1,8 @@
+=== before ===
+fn main() {
+    work();
+
+    more();
+}
+
+fn one_line() { work(); }

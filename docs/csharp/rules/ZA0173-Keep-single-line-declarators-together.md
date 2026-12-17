@@ -1,6 +1,6 @@
 # ZA0173 - Keep single-line declarators together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line when both declarators span one line.
 
 ```csharp

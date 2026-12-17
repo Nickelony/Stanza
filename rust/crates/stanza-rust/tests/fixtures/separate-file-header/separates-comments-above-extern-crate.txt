@@ -1,0 +1,9 @@
+=== before ===
+// Copyright.
+extern crate alloc;
+use alloc::vec::Vec;
+=== after ===
+// Copyright.
+
+extern crate alloc;
+use alloc::vec::Vec;

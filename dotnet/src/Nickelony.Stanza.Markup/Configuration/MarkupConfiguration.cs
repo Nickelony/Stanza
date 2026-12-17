@@ -9,12 +9,19 @@ using Nickelony.Stanza.Markup.Paths;
 namespace Nickelony.Stanza.Markup.Configuration;
 
 /// <summary>Resolves the <c>.editorconfig</c> settings of a file into its profile, rules and options.</summary>
-internal sealed class MarkupConfiguration(MarkupPaths paths, MarkupNotices notices, bool reprintForced = false)
+internal sealed class MarkupConfiguration(
+	MarkupPaths paths,
+	MarkupNotices notices,
+	MarkupRuleSet excludedFixes = default,
+	MarkupRuleSet? onlyFixes = null
+)
 {
 	private readonly EditorConfigReader _reader = new(paths, notices);
 
-	/// <summary>The values of each path, so the questions a run asks about one file evaluate its chain once.</summary>
-	private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _values = new(StringComparer.Ordinal);
+	/// <summary>
+	/// The collector asks about one file at a time, so only its values need to survive between calls.
+	/// </summary>
+	private (string Path, IReadOnlyDictionary<string, string> Values)? _current;
 
 	public bool IsEnabled(string path)
 	{
@@ -26,20 +33,18 @@ internal sealed class MarkupConfiguration(MarkupPaths paths, MarkupNotices notic
 	/// <summary>The forced profile wins over the profile key, which wins over the extension map.</summary>
 	public MarkupProfile? FindProfile(string path, MarkupProfile? forced) => forced ?? FindProfileFromKey(path) ?? MarkupProfiles.FindByPath(path);
 
-	public MarkupOptions GetOptions(string path, MarkupProfile profile, bool profileWasForced = false)
+	public MarkupOptions GetOptions(string path, MarkupProfile profile)
 	{
 		IReadOnlyDictionary<string, string> values = GetValues(path);
 
-		MarkupOptions options = MarkupOptionReader.ReadOptions(
-			read: key => FindValue(values, key),
-			fallbackPolicy: profile.Policy,
-			isPolicyForced: profileWasForced
-		);
+		MarkupOptions options = MarkupOptionReader.ReadOptions(read: key => FindValue(values, key), fallbackPolicy: profile.Policy);
 
 		return options with
 		{
-			Rules = ReadRules(values),
+			Rules = ReadRules(values, ReadReprint(values) is DocReprint.Cleanup),
 			DisabledRules = ReadDisabledRules(values),
+			ExcludedFixes = excludedFixes,
+			OnlyFixes = onlyFixes,
 		};
 	}
 
@@ -47,18 +52,17 @@ internal sealed class MarkupConfiguration(MarkupPaths paths, MarkupNotices notic
 	{
 		IReadOnlyDictionary<string, string> values = GetValues(path);
 
-		if (
-			!reprintForced
-			&& (
-				!values.TryGetValue(OptionKeys.MarkupDocReprint, out string? reprint) || !OptionValues.MarkupDocReprint.Read(reprint, fallback: false)
-			)
-		)
-		{
+		if (ReadReprint(values) is DocReprint.Off)
 			return null;
-		}
 
 		return MarkupOptionReader.ResolveDocLayout(key => FindValue(values, key));
 	}
+
+	private static DocReprint ReadReprint(IReadOnlyDictionary<string, string> values) =>
+		OptionValues.MarkupDocReprint.Read(FindValue(values, OptionKeys.MarkupDocReprint), DocReprint.Off);
+
+	public static string? FindSeverity(IReadOnlyDictionary<string, string> values, string id) =>
+		FindValue(values, OptionKeys.SeverityPrefix + id.ToLowerInvariant() + OptionKeys.SeveritySuffix);
 
 	private static string? FindValue(IReadOnlyDictionary<string, string> values, string key) =>
 		values.TryGetValue(key, out string? value) ? value : null;
@@ -66,7 +70,41 @@ internal sealed class MarkupConfiguration(MarkupPaths paths, MarkupNotices notic
 	private MarkupProfile? FindProfileFromKey(string path) =>
 		GetValues(path).TryGetValue(OptionKeys.MarkupProfile, out string? name) && name.Length > 0 ? MarkupProfiles.FindByName(name) : null;
 
-	private static MarkupRuleSet ReadRules(IReadOnlyDictionary<string, string> values) => MarkupRuleSet.From(ReadRuleIds(values, IsEnablingSeverity));
+	/// <summary>The rules the severity lines enable, and the <c>stanza</c> clean-ups under <c>cleanup</c>.</summary>
+	/// <remarks>
+	/// A clean-up applies as at the <c>stanza</c> level, and an enabled <c>ZA0907</c> replaces <c>ZA0908</c>.
+	/// </remarks>
+	private static MarkupRuleSet ReadRules(IReadOnlyDictionary<string, string> values, bool withCleanups)
+	{
+		List<string> ids = ReadRuleIds(values, IsEnablingSeverity);
+
+		if (!withCleanups)
+			return MarkupRuleSet.From(ids);
+
+		foreach (DocCleanupEntry cleanup in DocCleanupTable.Entries)
+		{
+			bool spacedSlash =
+				cleanup.Id == MarkupDiagnostics.KeepSlashOfSelfClosingTagTightId && ids.Contains(MarkupDiagnostics.SeparateSlashOfSelfClosingTagId);
+
+			if (!ids.Contains(cleanup.Id) && !spacedSlash && IsLeftOnByItsLine(values, cleanup))
+				ids.Add(cleanup.Id);
+		}
+
+		return MarkupRuleSet.From(ids);
+	}
+
+	// The Stanza level names each clean-up, so no bulk key reaches one; `default` asks for the shipped state.
+
+	/// <summary>Whether the clean-up's own line leaves it on, as <c>none</c> does not.</summary>
+	private static bool IsLeftOnByItsLine(IReadOnlyDictionary<string, string> values, DocCleanupEntry cleanup)
+	{
+		string? severity = FindSeverity(values, cleanup.Id);
+
+		if (MarkupOptionReader.Names(severity, "default"))
+			return cleanup.ShipsOn;
+
+		return !MarkupOptionReader.Names(severity, "none");
+	}
 
 	private static MarkupRuleSet ReadDisabledRules(IReadOnlyDictionary<string, string> values) =>
 		MarkupRuleSet.From(ReadRuleIds(values, static severity => MarkupOptionReader.Names(severity, "none")));
@@ -111,13 +149,13 @@ internal sealed class MarkupConfiguration(MarkupPaths paths, MarkupNotices notic
 			&& !MarkupOptionReader.Names(severity, "default");
 	}
 
-	private IReadOnlyDictionary<string, string> GetValues(string path)
+	public IReadOnlyDictionary<string, string> GetValues(string path)
 	{
-		if (_values.TryGetValue(path, out IReadOnlyDictionary<string, string>? cached))
-			return cached;
+		if (_current is { } current && current.Path == path)
+			return current.Values;
 
 		IReadOnlyDictionary<string, string> values = _reader.GetChain(path).Evaluate(path);
-		_values.Add(path, values);
+		_current = (path, values);
 
 		return values;
 	}

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Xml;
 using Nickelony.Stanza.Markup.Core.DocComments;
 
 namespace Nickelony.Stanza.Markup.Core.Options;
@@ -10,14 +12,15 @@ internal static class MarkupOptionReader
 {
 	public const int DefaultMaxLineLength = 100;
 
-	/// <summary>
-	/// Returns a value cut of its comment and, on a <c>stanza_</c> or <c>csharp_</c> key, of its severity suffix.
-	/// </summary>
+	/// <summary>Returns a value cut of its comment and, on a <c>csharp_</c> key, of its severity suffix.</summary>
+	/// <remarks>
+	/// Only a <c>csharp_</c> key takes a severity suffix, so <c>ui:Separator</c> keeps its colon.
+	/// </remarks>
 	public static string StripCommentAndSeverity(string key, string rawValue)
 	{
 		string value = StripComment(rawValue, honorsEscapes: false);
 
-		if (key.StartsWith(OptionKeys.StanzaPrefix, StringComparison.Ordinal) || key.StartsWith("csharp_", StringComparison.Ordinal))
+		if (key.StartsWith("csharp_", StringComparison.Ordinal))
 		{
 			int separator = value.IndexOf(':');
 
@@ -47,23 +50,19 @@ internal static class MarkupOptionReader
 	}
 
 	/// <summary>Reads the markup options of a file, falling back to the policy an unset scope key leaves.</summary>
-	/// <remarks>
-	/// A forced policy keeps its own scope; the rule sets stay empty, since only the tool reads them.
-	/// </remarks>
-	public static MarkupOptions ReadOptions(Func<string, string?> read, MarkupPolicy fallbackPolicy, bool isPolicyForced = false)
+	public static MarkupOptions ReadOptions(Func<string, string?> read, MarkupPolicy fallbackPolicy)
 	{
-		MarkupPolicy policy = isPolicyForced
-			? fallbackPolicy
-			: fallbackPolicy with
-			{
-				ContainersOnly = OptionValues.MarkupScope.Read(read(OptionKeys.MarkupScope), fallback: fallbackPolicy.ContainersOnly),
-			};
+		MarkupPolicy policy = fallbackPolicy with
+		{
+			ContainersOnly = OptionValues.MarkupScope.Read(read(OptionKeys.MarkupScope), fallback: fallbackPolicy.ContainersOnly),
+		};
 
 		return new MarkupOptions(
 			Policy: policy,
 			MaxBlankLines: ReadCount(read, OptionKeys.MarkupMaxBlankLines, MarkupOptions.DefaultMaxBlankLines),
 			Langwords: ReadLangwords(read),
-			SeparatedElements: ReadSeparatedElements(read)
+			SeparatedElements: ReadSeparatedElements(read),
+			LowercaseWords: ReadLowercaseWords(read)
 		);
 	}
 
@@ -168,7 +167,7 @@ internal static class MarkupOptionReader
 
 		HashSet<string> words = new(StringComparer.Ordinal);
 
-		foreach (string word in ReadKeywords(value))
+		foreach (string word in OptionList.Read(OptionKeys.DocLangwords, value))
 		{
 			string lowered = word.ToLowerInvariant();
 
@@ -179,25 +178,61 @@ internal static class MarkupOptionReader
 		return words.Count == 0 ? null : new MarkupNameSet([.. words]);
 	}
 
+	/// <summary>Reads the words <c>ZA0910</c> leaves in lowercase, or <see langword="null"/> for none.</summary>
+	/// <remarks>
+	/// A word is kept as written, only <c>none</c> lists none, and an entry no first word can equal is skipped.
+	/// </remarks>
+	public static MarkupNameSet? ReadLowercaseWords(Func<string, string?> read)
+	{
+		if (read(OptionKeys.DocLowercaseWords) is not { } value)
+			return null;
+
+		List<string> words = [.. OptionList.Read(OptionKeys.DocLowercaseWords, value).Where(DocTextRules.CanKeepLowercase)];
+		return words.Count == 0 ? null : new MarkupNameSet([.. words]);
+	}
+
+	/// <summary>
+	/// Finds the first entry of a lowercase word list that no first word can equal, or <see langword="null"/>.
+	/// </summary>
+	public static string? FindUnmatchableLowercaseWord(string value)
+	{
+		foreach (string word in OptionList.Read(OptionKeys.DocLowercaseWords, value))
+		{
+			if (!DocTextRules.CanKeepLowercase(word))
+				return word;
+		}
+
+		return null;
+	}
+
 	/// <summary>Reads the element names a file lists, or <see langword="null"/> when it lists none.</summary>
 	/// <remarks>
-	/// Only the lowercase <c>none</c> lists none, so <c>None</c> names an element; a name is kept as written.
+	/// A trailing comma in <c>None,</c> lists an element whose name alone would clear the list.
 	/// </remarks>
 	public static MarkupNameSet? ReadSeparatedElements(Func<string, string?> read)
 	{
-		if (read(OptionKeys.MarkupSeparatedElements) is not { } value || value.Trim() == "none")
+		if (read(OptionKeys.MarkupSeparatedElements) is not { } value)
 			return null;
 
-		List<string> names = [.. ReadKeywords(value)];
+		List<string> names = [.. OptionList.Read(OptionKeys.MarkupSeparatedElements, value)];
 		return names.Count == 0 ? null : new MarkupNameSet([.. names]);
 	}
 
-	/// <summary>Finds the first listed entry that is no local name, or <see langword="null"/>.</summary>
+	/// <summary>
+	/// Finds the first listed entry that is neither a local name nor a prefixed one, or <see langword="null"/>.
+	/// </summary>
 	public static string? FindInvalidElementName(string value)
 	{
-		foreach (string name in ReadKeywords(value))
+		foreach (string name in OptionList.Read(OptionKeys.MarkupSeparatedElements, value))
 		{
-			if (!IsLocalName(name))
+			int colon = name.IndexOf(':');
+
+			bool isName =
+				colon < 0
+					? IsLocalName(name)
+					: colon > 0 && colon < name.Length - 1 && IsLocalName(name.Substring(0, colon)) && IsLocalName(name.Substring(colon + 1));
+
+			if (!isName)
 				return name;
 		}
 
@@ -207,7 +242,7 @@ internal static class MarkupOptionReader
 	/// <summary>Finds the first word of a keyword list that no file may list, or <see langword="null"/>.</summary>
 	public static string? FindUnlistableKeyword(string value)
 	{
-		foreach (string word in ReadKeywords(value))
+		foreach (string word in OptionList.Read(OptionKeys.DocLangwords, value))
 		{
 			if (!DocTextRules.ListableKeywords.Contains(word.ToLowerInvariant()))
 				return word;
@@ -219,37 +254,25 @@ internal static class MarkupOptionReader
 	/// <summary>Whether the text is a name without a prefix, such as <c>Separator</c>.</summary>
 	private static bool IsLocalName(string name)
 	{
-		if (!char.IsLetter(name[0]) && name[0] != '_')
-			return false;
-
-		foreach (char character in name)
+		try
 		{
-			if (!char.IsLetterOrDigit(character) && character is not ('_' or '-' or '.'))
-				return false;
+			_ = XmlConvert.VerifyNCName(name);
+			return true;
 		}
-
-		return true;
-	}
-
-	private static IEnumerable<string> ReadKeywords(string value)
-	{
-		foreach (string word in value.Split(s_wordSeparators, StringSplitOptions.RemoveEmptyEntries))
+		catch (XmlException)
 		{
-			string trimmed = word.Trim();
-
-			if (trimmed.Length > 0)
-				yield return trimmed;
+			return false;
 		}
 	}
 
 	private static MarkupNameSet? ReadWordSet(Func<string, string?> read, string key)
 	{
-		if (read(key) is not { } value || Names(value.Trim(), "none"))
+		if (read(key) is not { } value)
 			return null;
 
 		HashSet<string> words = new(StringComparer.Ordinal);
 
-		foreach (string word in value.Split(s_wordSeparators, StringSplitOptions.RemoveEmptyEntries))
+		foreach (string word in OptionList.Read(key, value))
 		{
 			if (DocTextRules.NormalizeWord(word) is { Length: > 0 } normalized)
 				words.Add(normalized);
@@ -259,7 +282,6 @@ internal static class MarkupOptionReader
 	}
 
 	private static readonly List<string> s_indentKeys = [OptionKeys.TabWidth, OptionKeys.IndentSize];
-	private static readonly char[] s_wordSeparators = [','];
 
 	/// <summary>The severities Roslyn reads, <c>refactoring</c> being another name for <c>silent</c>.</summary>
 	private static readonly string[] s_severities = ["none", "silent", "refactoring", "suggestion", "warning", "error", "default"];

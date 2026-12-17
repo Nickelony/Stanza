@@ -416,7 +416,10 @@ public sealed class SeparateGuardClausesTests
 	{
 		string source = Method("if (x == 0) return;\na = 1;\nb = 2;");
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source);
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		AnalyzerRunResult enabled =
 			await RoslynTestHarness.ReportAsync<SeparateGuardClausesAnalyzer>(source, Alone());
@@ -743,10 +746,10 @@ public sealed class SeparateGuardClausesTests
 		string source = Method(
 			"""
 			if (x == 0) return;
-			#pragma warning disable ZA0011
+			#pragma warning disable ZA0012
 			a = 1;
 			b = 2;
-			#pragma warning restore ZA0011
+			#pragma warning restore ZA0012
 			"""
 		);
 
@@ -1258,8 +1261,7 @@ public sealed class SeparateGuardClausesTests
 
 		Dictionary<string, ReportDiagnostic> rules = Alone();
 
-		rules[DiagnosticDescriptors.SeparateRegionMarker.Id] =
-			ReportDiagnostic.Suppress;
+		rules[DiagnosticDescriptors.SeparateRegionMarker.Id] = ReportDiagnostic.Suppress;
 
 		AnalyzerRunResult off = await RoslynTestHarness.ReportAsync<SeparateGuardClausesAnalyzer>(
 			source,
@@ -1462,7 +1464,7 @@ public sealed class SeparateGuardClausesTests
 		Assert.IsEmpty(result.Diagnostics, "A directive in the gap keeps it as written.");
 	}
 
-	// ZA0011 alone: the rules that share its gaps are off unless a test names them.
+	// ZA0012 alone: the rules that share its gaps are off unless a test names them.
 	private static Dictionary<string, ReportDiagnostic> Alone(params DiagnosticDescriptor[] alsoOn)
 	{
 		return TestRuleSets.OnSuppressingOthersOf(

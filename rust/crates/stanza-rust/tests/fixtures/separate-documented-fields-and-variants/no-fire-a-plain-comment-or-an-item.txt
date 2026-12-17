@@ -1,0 +1,12 @@
+=== before ===
+struct Buffer {
+    first: u8,
+    // The size of the buffer.
+    size: usize,
+}
+
+fn run() {
+    let first = 1;
+    /// The size.
+    let size = 2;
+}

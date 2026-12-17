@@ -1,0 +1,5 @@
+=== before ===
+--- Adds numbers.
+
+local M = {}
+return M

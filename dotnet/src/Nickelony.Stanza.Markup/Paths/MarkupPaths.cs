@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Markup.Paths;
@@ -8,9 +6,6 @@ namespace Nickelony.Stanza.Markup.Paths;
 internal sealed class MarkupPaths(string workingDirectory)
 {
 	public string WorkingDirectory { get; } = workingDirectory;
-
-	/// <summary>Whether the platform cannot resolve a path, as one too long or with a refused character.</summary>
-	public static bool IsUnresolvable(Exception exception) => exception is ArgumentException or NotSupportedException or PathTooLongException;
 
 	/// <summary>Writes a path relative to the working directory, or in full when it leaves it.</summary>
 	/// <seealso href="https://github.com/Nickelony/Stanza/blob/main/docs/markup/Markup-command-reference.md#output"/>

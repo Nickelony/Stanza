@@ -1,0 +1,8 @@
+=== before ===
+local a = 1
+---- A banner ----
+local b = 2
+--- Doc.
+local function f()
+  return b
+end

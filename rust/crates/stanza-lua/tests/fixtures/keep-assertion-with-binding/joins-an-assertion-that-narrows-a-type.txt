@@ -1,0 +1,13 @@
+=== before ===
+local function ship(id)
+  local order = find(id)
+
+  assert(type(order) == "table")
+  send(order)
+end
+=== after ===
+local function ship(id)
+  local order = find(id)
+  assert(type(order) == "table")
+  send(order)
+end

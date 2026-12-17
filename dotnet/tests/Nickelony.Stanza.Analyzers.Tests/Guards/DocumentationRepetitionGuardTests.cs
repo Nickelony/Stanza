@@ -129,6 +129,8 @@ public sealed partial class DocumentationRepetitionGuardTests
 			Path.Combine(docs, "js"),
 			Path.Combine(docs, "js", "stylelint"),
 			Path.Combine(docs, "python"),
+			Path.Combine(docs, "rust"),
+			Path.Combine(docs, "lua"),
 			Path.Combine(root, "dotnet"),
 			Path.Combine(root, "dotnet", "docs"),
 		];

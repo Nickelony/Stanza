@@ -1,6 +1,6 @@
 # ZA3009 - separate-assignment-runs
 
-**Level: strong.**
+**Level: stanza.**
 Separates a run of two or more neighboring assignments to attributes and items, or augmented assignments, from the statements beside it.
 
 ```python
@@ -31,3 +31,11 @@ def reset(self):
 ## JS counterpart
 
 [`separate-assignment-runs`](../../js/rules/separate-assignment-runs.md).
+
+## Rust counterpart
+
+[`separate-assignment-runs`](../../rust/rules/separate-assignment-runs.md).
+
+## Lua counterpart
+
+[`separate-assignment-runs`](../../lua/rules/separate-assignment-runs.md).

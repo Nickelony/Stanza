@@ -1,0 +1,14 @@
+=== before ===
+local function f()
+  local t = {
+    a = 1,
+  }
+
+  return t
+end
+local function g()
+  local x = 1
+
+  -- Then return it.
+  return x
+end

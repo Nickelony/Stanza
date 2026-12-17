@@ -4,8 +4,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Nickelony.Stanza.Analyzers.Bodies;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-internal sealed class UseBlockBodyForMultiLineMemberAnalyzer()
-	: StanzaRuleAnalyzer(StanzaRules.UseBlockBodyForMultiLineMember)
+internal sealed class UseBlockBodyForMultiLineMemberAnalyzer() : StanzaRuleAnalyzer(StanzaRules.UseBlockBodyForMultiLineMember)
 {
 	protected override void Analyze(SyntaxNodeAnalysisContext context)
 	{

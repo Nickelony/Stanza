@@ -57,9 +57,7 @@ public sealed partial class FormatterClaimGuardTests
 		"\t\tPrepare();\n\n#if A\n\n\t\tFirst();\n\n#elif B\n\n\t\tSecond();\n\n"
 		+ "#else\n\n\t\tThird();\n\n#endif\n\n\t\tFinish();";
 
-	private const string PaddedRegion =
-		"\t#region Fields\n\n\tprivate int _count;\n\n\t#endregion";
-
+	private const string PaddedRegion = "\t#region Fields\n\n\tprivate int _count;\n\n\t#endregion";
 	private const string TightRegion = "\t#region Fields\n\tprivate int _count;\n\t#endregion";
 
 	// The comments differ in their spacing and their words, and none of them names the condition.
@@ -121,7 +119,12 @@ public sealed partial class FormatterClaimGuardTests
 		["the brace padding", "ZA0203", Members, Erases],
 		["the blank line below a switch label", "ZA0204", Statements, Keeps],
 		["the empty block", "ZA0205", Members, Erases],
+		["the blank line below an attribute list", "ZA0701", Members, Erases],
+		["the attribute lists joined", "ZA0702", Members, Keeps],
+		["the attribute list split", "ZA0703", Members, Keeps],
 		["the extra blank lines", "ZA0051", Members, Erases],
+		["the comma added to a property pattern", "ZA0196", Members, Keeps],
+		["the comma removed from a list pattern", "ZA0197", Members, Erases],
 		["the comma after the last enum member added", "ZA0198", Members, Erases],
 		["the comma after the last enum member removed", "ZA0199", Members, Erases],
 		["the blank line between switch sections", "ZA0111", Statements, Keeps],
@@ -133,7 +136,13 @@ public sealed partial class FormatterClaimGuardTests
 		["the blank line inside a suppression block", "ZA0404", Statements, Keeps],
 		["the blank line above a jump statement", "ZA0013", Statements, Keeps],
 		["the blank line beside the base call", "ZA0014", Members, Keeps],
-		["the blank line below the guard clauses", "ZA0011", Statements, Keeps],
+		["the blank line below the guard clauses", "ZA0012", Statements, Keeps],
+	];
+
+	// A file example goes to CSharpier as written, as it is a compilation unit of its own.
+	public static IEnumerable<object[]> FileExamples { get; } =
+	[
+		["the blank line below the file header", "ZA0022", Keeps],
 	];
 
 	// Each row holds an empty block body below its header, as ZA0205 leaves it, and the line CSharpier writes for it.
@@ -329,6 +338,7 @@ public sealed partial class FormatterClaimGuardTests
 	)
 	{
 		(string before, string after) = RuleExample(id);
+
 		Func<string, string> wrap = statements ? AsStatements : AsMembers;
 		string subject = $"{id} ({name})";
 
@@ -336,6 +346,27 @@ public sealed partial class FormatterClaimGuardTests
 			AssertCSharpierErasesTheDifference(wrap(before), wrap(after), subject);
 		else
 			AssertCSharpierKeepsTheDifference(wrap(before), wrap(after), subject);
+	}
+
+	[TestMethod]
+	[DynamicData(
+		nameof(FileExamples),
+		DynamicDataDisplayName = nameof(RowNames.GetRowName),
+		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
+	)]
+	public void CSharpierErasesOrKeepsTheDifferenceOfAFileExampleAsThePageSays(
+		string name,
+		string id,
+		bool erases
+	)
+	{
+		(string before, string after) = RuleExample(id);
+		string subject = $"{id} ({name})";
+
+		if (erases)
+			AssertCSharpierErasesTheDifference(before, after, subject);
+		else
+			AssertCSharpierKeepsTheDifference(before, after, subject);
 	}
 
 	[TestMethod]
@@ -699,6 +730,14 @@ public sealed partial class FormatterClaimGuardTests
 
 			sources.Add(wrap(before));
 			sources.Add(wrap(after));
+		}
+
+		foreach (object[] row in FileExamples)
+		{
+			(string before, string after) = RuleExample((string)row[1]);
+
+			sources.Add(before);
+			sources.Add(after);
 		}
 
 		foreach (object[] row in TupleExamples)

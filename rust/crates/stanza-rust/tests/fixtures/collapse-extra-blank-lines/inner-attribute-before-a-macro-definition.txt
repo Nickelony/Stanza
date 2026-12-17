@@ -1,0 +1,9 @@
+=== before ===
+#![allow(dead_code)]
+
+
+macro_rules! noop { () => {} }
+=== after ===
+#![allow(dead_code)]
+
+macro_rules! noop { () => {} }

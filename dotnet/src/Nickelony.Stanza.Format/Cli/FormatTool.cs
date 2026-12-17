@@ -23,6 +23,8 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 	private const string NotSettled =
 		"https://github.com/Nickelony/Stanza/blob/main/docs/csharp/Troubleshooting.md#stanza-format-says-the-run-did-not-settle";
 
+	private readonly SourcePrefixes _prefixes = new();
+
 	public static int Run(
 		string[] args,
 		TextWriter output,
@@ -63,9 +65,18 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 
 		FormatOptions options = commandLine.Options;
 
+		ExcludeSet excludes = options.Excludes.IsEmpty
+			? ExcludeSet.Empty
+			: ExcludeSet.Resolve(options.Excludes, workingDirectory, static message => throw new FormatRunException(message));
+
 		string solution = ResolveSolution(options.Path);
 		string solutionDirectory = Path.GetDirectoryName(solution) ?? workingDirectory;
 		string root = GitRepository.ReadRoot(solutionDirectory, cancellationToken);
+
+		CheckSolutionPath(root, solution);
+
+		if (options.IsWhole && DirectoryScan.HasLinks(root, cancellationToken))
+			options = options with { FilterLinks = true };
 
 		ImmutableArray<string> includes = ResolveIncludes(options.Includes, root);
 
@@ -85,21 +96,59 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 			);
 		}
 
-		FormatFacts facts = ReadFacts(options, root, solution: SlashPath.ToRelative(root, solution), manifest, includes);
+		ImmutableDictionary<string, string> projectEnvironment = BuildProjectEnvironment(options, solutionDirectory);
+
+		FormatFacts facts = ReadFacts(
+			options: options with
+			{
+				Includes = includes,
+			},
+
+			root,
+			fullSolution: solution,
+			projectEnvironment,
+			layout,
+			manifest,
+			excludes
+		);
+
+		if (OperatingSystem.IsWindows() && !facts.CompiledFiles.IsEmpty)
+			SourceIdentity.CheckCaseCollisions(facts, options.IsWhole, path => SourceIdentity.Find(Path.Combine(root, path)));
+
+		return RunSteps(options, root, projectEnvironment, facts, layout);
+	}
+
+	private int RunSteps(
+		FormatOptions options,
+		string root,
+		ImmutableDictionary<string, string> projectEnvironment,
+		FormatFacts facts,
+		FormatLayout layout
+	)
+	{
 		ImmutableArray<FormatStep> steps = FormatPlanner.Plan(options, facts, layout);
 
-		string scope = DescribeScope(options, facts.InScopeFiles.Length);
-
 		output.WriteLine(
-			$"==> {scope} of {ToolHost.EscapeNonPrintingCharacters(facts.Solution)}, laid out by {layout.ToString().ToLowerInvariant()}"
+			$"==> {DescribeScope(options, facts.InScopeFiles.Length)} of {ToolHost.EscapeNonPrintingCharacters(facts.Solution)}, "
+				+ $"laid out by {layout.ToString().ToLowerInvariant()}"
 		);
 
 		if (!facts.SkippedSources.IsEmpty)
 			output.WriteLine(DescribeSkippedSources(facts.SkippedSources, options));
 
+		if (!facts.ReportOnly.IsEmpty)
+			output.WriteLine($"Listed rules, whose fixes no step applies: {string.Join(", ", facts.ReportOnly)}.");
+
 		// A write run of the marker step alone formatted nothing, so it does not ask for a review of its changes.
 		bool formatsNothing = !options.Check && steps.All(static step => step.Kind == FormatStepKind.Markers);
-		string nothingToFormat = options.ReadsChanges ? NothingChangedToFormat : NothingIncludedToFormat;
+
+		string nothingToFormat = options switch
+		{
+			{ ReadsChanges: true } => NothingChangedToFormat,
+			{ FilterLinks: true } => "No source, project or markup file left to format after skipping links.",
+			{ FiltersWhole: true } => "No source, project or markup file left to format after --exclude.",
+			_ => NothingIncludedToFormat,
+		};
 
 		if (steps.IsEmpty)
 		{
@@ -107,7 +156,7 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 			return 0;
 		}
 
-		FormatRunner runner = new(root, output, error, cancellationToken);
+		FormatRunner runner = new(root, output, error, cancellationToken, projectEnvironment, facts);
 		ImmutableArray<FormatStep> failed = runner.Run(steps, options.Check);
 
 		if (failed.IsEmpty && formatsNothing)
@@ -166,38 +215,124 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 
 	private static string DescribeScope(FormatOptions options, int selectedFiles)
 	{
-		string verb = options.Check ? "Check" : "Format";
+		string verb =
+			options.Check ? "Check"
+			: options.Reset ? "Reset and format"
+			: "Format";
+
 		string included = options.Includes.IsEmpty ? string.Empty : " under --include";
+
+		if (!options.Excludes.IsEmpty)
+			included += " after --exclude";
+
+		if (options.FilterLinks)
+			return $"{verb} the whole solution, skipping links";
+
+		if (options.FiltersWhole)
+			return $"{verb} the files left after --exclude";
 
 		if (options.Since is not null)
 			return $"{verb} {selectedFiles} file(s) changed since {ToolHost.EscapeNonPrintingCharacters(options.Since)}{included}";
 
 		if (options.ReadsChanges)
-			return $"Format {selectedFiles} changed file(s){included}";
+			return $"{verb} {selectedFiles} changed file(s){included}";
 
 		return options.IsWhole ? $"{verb} the whole solution" : $"{verb} {selectedFiles} file(s){included}";
 	}
 
-	/// <summary>
-	/// Reads the files the mode selects, the changed ones or every one, and keeps those an include selects.
-	/// </summary>
-	private FormatFacts ReadFacts(FormatOptions options, string root, string solution, ToolManifest manifest, ImmutableArray<string> includes)
+	/// <summary>Keeps the files of the mode that an include selects and no exclude matches.</summary>
+	private ImmutableArray<string> ReadSelected(FormatOptions options, string root, ExcludeSet excludes)
 	{
+		ImmutableArray<string> includes = options.Includes;
+
 		ImmutableArray<string> selected = options switch
 		{
 			{ Since: { } since } => GitRepository.CollectChangedFilesSince(root, since, cancellationToken),
 			{ ReadsChanges: true } => GitRepository.CollectChangedFiles(root, cancellationToken),
 			{ IsWhole: true } => [],
-			_ => GitRepository.CollectFiles(root, path => includes.Any(include => FormatPlanner.IsIncluded(path, include)), cancellationToken),
+
+			_ => GitRepository.CollectFiles(
+				root,
+				path => includes.IsEmpty || includes.Any(include => FormatPlanner.IsIncluded(path, include)),
+				cancellationToken
+			),
 		};
 
-		if (!includes.IsEmpty)
+		if (!includes.IsEmpty && options.ReadsChanges)
 			selected = FormatPlanner.CollectIncluded(selected, includes);
 
+		// Git lists a file link by its own name and can list files through a junction on Windows.
+		selected = [.. selected.Where(path => IsKept(root, path, excludes))];
+
+		// Git may list two names that the lexical include filter treats as one.
+		if (OperatingSystem.IsWindows() && !includes.IsEmpty)
+		{
+			return
+			[
+				.. selected.Where(path =>
+					includes.Any(include =>
+						include == "." || (FormatPlanner.IsIncluded(path, include) && _prefixes.MatchesPrefix(path, include, root))
+					)
+				),
+			];
+		}
+
+		return selected;
+	}
+
+	/// <summary>
+	/// Opening a project alone loses the SolutionDir that dotnet format supplies when it opens the solution.
+	/// </summary>
+	private static ImmutableDictionary<string, string> BuildProjectEnvironment(FormatOptions options, string solutionDirectory)
+	{
+		if (options.IsWhole)
+			return ImmutableDictionary<string, string>.Empty;
+
+		string directory = Path.EndsInDirectorySeparator(solutionDirectory) ? solutionDirectory : solutionDirectory + Path.DirectorySeparatorChar;
+		return ImmutableDictionary<string, string>.Empty.Add("SolutionDir", directory);
+	}
+
+	/// <summary>
+	/// Reads the list, the selected files and, when the run needs them, the files each project compiles.
+	/// </summary>
+	private FormatFacts ReadFacts(
+		FormatOptions options,
+		string root,
+		string fullSolution,
+		ImmutableDictionary<string, string> projectEnvironment,
+		FormatLayout layout,
+		ToolManifest manifest,
+		ExcludeSet excludes
+	)
+	{
+		string solution = SlashPath.ToRelative(root, fullSolution);
+		string directory = Path.GetDirectoryName(fullSolution) ?? workingDirectory;
+
+		// One listing serves the run, and a failed one fails again only where the run needs the projects.
+		Lazy<ImmutableArray<string>> projects = new(() => CompileItems.ReadSolutionProjects(root, solution, cancellationToken));
+
+		ImmutableArray<string> selected = ReadSelected(options, root, excludes);
+
 		// A whole check reads the solution whole, and a run with no selected source formats no project, so neither needs the projects' files.
-		bool readsProjects = options.IsWhole ? !options.Check : selected.Any(FormatPlanner.IsSource);
-		ImmutableArray<CompiledFile> compiled = readsProjects ? CompileItems.Collect(root, solution, cancellationToken) : [];
+		bool readsProjects = options.IsWhole ? !options.Check : options.FiltersWhole || selected.Any(FormatPlanner.IsSource);
+
+		// A run that needs the projects fails on a failed listing itself, so the check stays silent about it.
+		ImmutableArray<string> reportOnly = ReportOnlyKey.Read(
+			solutionDirectory: directory,
+			layout,
+			error,
+			listProjects: readsProjects ? () => FindProjects(projects) : () => projects.Value,
+			reset: options.Reset
+		);
+
+		ImmutableArray<CompiledFile> compiled = readsProjects
+			? CompileItems.Collect(root, projects: projects.Value, cancellationToken, projectEnvironment)
+			: [];
+
 		ImmutableArray<string> inScope = FormatPlanner.CollectInScopeFiles(solution, selected, compiled);
+
+		if (OperatingSystem.IsWindows() && !options.FiltersWhole)
+			CheckSolutionDirectory(root, solution, inScope);
 
 		return new FormatFacts(
 			Solution: solution,
@@ -206,11 +341,65 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 			InScopeFiles: inScope,
 			SkippedSources: FormatPlanner.CollectSkippedSources(selected, inScope),
 			CompiledFiles: compiled
-		);
+		)
+		{
+			ReportOnly = reportOnly,
+
+			SolutionSources = options.FiltersWhole
+				? [.. compiled.Select(static file => file.Path).Where(path => IsKept(root, path, excludes)).Distinct(PathComparison.Comparer)]
+				: default,
+
+			LayoutScan =
+				options.FiltersWhole && layout == FormatLayout.CSharpier
+					? DirectoryScan.ReadLayout(root, directory, excludes, cancellationToken)
+					: null,
+
+			MarkupScan =
+				options.FiltersWhole && manifest.HasMarkup
+					? DirectoryScan.ReadMarkup(directory, workingDirectory, patterns: options.Excludes, excludes, cancellationToken)
+					: null,
+		};
+	}
+
+	/// <summary>Removing a differently cased directory prefix could redirect a tool to a sibling's file.</summary>
+	private void CheckSolutionDirectory(string root, string solution, ImmutableArray<string> inScope)
+	{
+		string directory = SlashPath.GetDirectory(solution);
+
+		if (directory.Length == 0)
+			return;
+
+		foreach (string path in inScope)
+		{
+			if (RelativePathScope.IsBelow(path, directory) && !_prefixes.MatchesPrefix(path, directory, root))
+			{
+				throw new FormatRunException(
+					$"the directory of '{path}' differs only in case from the solution directory '{directory}' but names a different directory. "
+						+ "Rename one or narrow the selection before formatting on Windows."
+				);
+			}
+		}
+	}
+
+	/// <summary>A link could name a file the run excluded by its own path, so no filtered run follows one.</summary>
+	private static bool IsKept(string root, string path, ExcludeSet excludes) =>
+		!excludes.IsExcluded(Path.Combine(root, path)) && File.Exists(Path.Combine(root, path)) && FindLink(root, path) is null;
+
+	/// <summary>Lists the projects, or none when the listing fails.</summary>
+	private static ImmutableArray<string>? FindProjects(Lazy<ImmutableArray<string>> projects)
+	{
+		try
+		{
+			return projects.Value;
+		}
+		catch (FormatRunException)
+		{
+			return null;
+		}
 	}
 
 	private ImmutableArray<string> ResolveIncludes(ImmutableArray<string> includes, string root) =>
-		[.. includes.Select(include => ResolveInclude(include, root)).Distinct(PathComparison.Comparer)];
+		[.. includes.Select(include => ResolveInclude(include, root)).Distinct(StringComparer.Ordinal)];
 
 	/// <summary>Writes an include relative to the root, or refuses it as missing, outside or a link.</summary>
 	/// <remarks>
@@ -222,6 +411,10 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 
 		if (!Path.Exists(fullPath))
 			throw new FormatRunException($"the included path '{include}' does not exist.");
+
+		// GetRelativePath folds case on Windows, so check the original prefix before it can lose a sibling's spelling.
+		if (OperatingSystem.IsWindows() && !_prefixes.MatchesPrefix(fullPath, root))
+			throw new FormatRunException($"the included path '{include}' lies outside the git repository at '{root}'.");
 
 		string relative = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
 
@@ -244,7 +437,21 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 		);
 	}
 
-	/// <summary>Finds the first path below the root, down to the include, that is a link.</summary>
+	/// <summary>
+	/// Scanning a linked solution under another name could bypass an exclusion on the real directory.
+	/// </summary>
+	private static void CheckSolutionPath(string root, string solution)
+	{
+		string relative = SlashPath.ToRelative(root, solution);
+
+		if (RelativePathScope.LeavesDirectory(relative))
+			throw new FormatRunException($"the solution path '{solution}' lies outside the git repository at '{root}'.");
+
+		if (FindLink(root, relative) is { } link)
+			throw new FormatRunException($"the solution path '{relative}' goes through the link '{link}'. Name the real path.");
+	}
+
+	/// <summary>Finds the first path below the root, down to the entry, that is a link.</summary>
 	/// <remarks>
 	/// The root itself is not read, as a run may reach the repository through a link.
 	/// </remarks>
@@ -274,7 +481,11 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 	{
 		string names = string.Join(", ", skipped.Take(MaxNamedSkippedSources).Select(static name => ToolHost.EscapeNonPrintingCharacters(name)));
 		string more = skipped.Length > MaxNamedSkippedSources ? $" and {skipped.Length - MaxNamedSkippedSources} more" : string.Empty;
-		string kind = options.ReadsChanges ? "changed" : "included";
+
+		string kind =
+			options.ReadsChanges ? "changed"
+			: options.FiltersWhole ? "selected"
+			: "included";
 
 		return $"Skipped {skipped.Length} {kind} source(s) outside the solution's directory that no project compiles: {names}{more}.";
 	}
@@ -353,10 +564,21 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 	}
 
 	/// <summary>
-	/// Writes the run that fixes a check, with the includes, the layout and the path of the run that was checked.
+	/// Writes the run that fixes a check, with the path filters, the layout and the path of the run that was checked.
 	/// </summary>
-	private static string BuildWriteCommand(FormatOptions options)
+	internal static string BuildWriteCommand(FormatOptions options)
 	{
+		// The same quoted argument can expand differently in different shells. Keep those arguments in the original command.
+		if (
+			!CanShowArgument(options.Path)
+			|| options.Includes.Any(static path => !CanShowArgument(path))
+			|| options.Excludes.Any(static pattern => !CanShowGlob(pattern))
+			|| (options.Since is { } reference && !CanShowArgument(reference))
+		)
+		{
+			return options.Since is not null || options.All ? "the same command without --check" : "the same command with --all in place of --check";
+		}
+
 		string layout = options.Layout is { } named ? $" --layout {named.ToString().ToLowerInvariant()}" : string.Empty;
 
 		string path =
@@ -373,7 +595,21 @@ internal sealed class FormatTool(TextWriter output, TextWriter error, string wor
 			)
 		);
 
-		return $"stanza-format {scope}{includes}{layout}{path}";
+		string excludes = string.Concat(
+			options.Excludes.Select(static pattern => pattern.StartsWith('-') ? $" --exclude=\"{pattern}\"" : $" --exclude \"{pattern}\"")
+		);
+
+		return $"stanza-format {scope}{includes}{ToolHost.EscapeNonPrintingCharacters(excludes)}{layout}{path}";
+	}
+
+	private static bool CanShowArgument(string value) =>
+		!value.StartsWith('~') && value.All(static c => char.IsAsciiLetterOrDigit(c) || "-._/: ~".Contains(c));
+
+	private static bool CanShowGlob(string pattern)
+	{
+		return !pattern.EndsWith('\\')
+			&& !pattern.Contains(@"\\", StringComparison.Ordinal)
+			&& pattern.All(static c => char.IsAsciiLetterOrDigit(c) || @"-._/\: ~*?[]{},@".Contains(c));
 	}
 
 	private static string BuildShownArgument(string argument) =>

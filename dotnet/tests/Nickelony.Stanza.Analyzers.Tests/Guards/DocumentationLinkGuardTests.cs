@@ -231,6 +231,9 @@ public sealed partial class DocumentationLinkGuardTests
 				RepositoryPaths.Below("dotnet", "docs"),
 				RepositoryPaths.Below("js", "eslint-plugin", "docs"),
 				RepositoryPaths.Below("py", "docs"),
+				RepositoryPaths.Below("rust", "docs"),
+				RepositoryPaths.Below("docs", "rust"),
+				RepositoryPaths.Below("docs", "lua"),
 			}
 			from file in Directory.GetFiles(path, "*.md")
 			where !string.Equals(file, index, StringComparison.Ordinal)
@@ -395,8 +398,8 @@ public sealed partial class DocumentationLinkGuardTests
 	[DataRow("#ZA0018=e&sel=ZA0004", null)]
 	[DataRow("#ZA0018=e", null)]
 	[DataRow("#ZA0018=e&sel=ZA9999", "no rule page")]
-	[DataRow("#level=strong&sel=stanza_nothing", "no option page")]
-	[DataRow("markup/#level=strong&sel=ZA0004", "the site lists ZA0004")]
+	[DataRow("#level=stanza&sel=stanza_nothing", "no option page")]
+	[DataRow("markup/#level=stanza&sel=ZA0004", "the site lists ZA0004")]
 	public void ASiteLinkIsCheckedWhereverItsHashNamesTheSelection(string rest, string? expected)
 	{
 		string? problem = CheckSiteLink(RepositoryPaths.Root(), rest);

@@ -1,0 +1,6 @@
+=== before ===
+local v = 0
+
+for _, v in ipairs(xs) do
+  v = v + 1
+end

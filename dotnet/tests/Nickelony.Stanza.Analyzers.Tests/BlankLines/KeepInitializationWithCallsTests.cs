@@ -155,6 +155,110 @@ public sealed class KeepInitializationWithCallsTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
+	private const string ChainHelpers =
+		" C Open() => this; void Call() {} void Audit() {} C Should() => this; C Check() => this; void Be(int value) {} public System.Collections.Generic.List<int> Items = new(); public C this[int index] => this; System.Threading.Tasks.Task<C> LoadAsync() => System.Threading.Tasks.Task.FromResult(this); }";
+
+	[TestMethod]
+	[DataRow("item.Open().Call();")]
+	[DataRow("item.Open().Open().Call();")]
+	[DataRow("await item.LoadAsync().ConfigureAwait(false);")]
+	[DataRow("(await item.LoadAsync()).Call();")]
+	[DataRow("item.Should();")]
+	public async Task ASingleLineChainFromTheBoundNameJoinsItsInitialization(string call)
+	{
+		string source =
+			"class C { async System.Threading.Tasks.Task M() {\nvar item = new C();\n\n"
+			+ call
+			+ "\n}"
+			+ ChainHelpers;
+
+		string fixedSource = source.Replace(";\n\n", ";\n");
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<KeepInitializationWithCallsAnalyzer>(source, s_on);
+
+		Assert.HasCount(1, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[DataRow("item.Open()\n\t.Call();")]
+	[DataRow("item?.Open().Call();")]
+	[DataRow("item.Open()?.Call();")]
+	[DataRow("item.Items.Add(1);")]
+	[DataRow("item[0].Call();")]
+	[DataRow("item.Should().Be(5);")]
+	[DataRow("item.Open().Should();")]
+	[DataRow("(await item.LoadAsync()).Should().Be(5);")]
+	[DataRow("this.Open().Call();")]
+	public async Task ChainsOutsideASingleLineRunOfCallsOnTheNameStayApart(string call)
+	{
+		string source =
+			"class C { async System.Threading.Tasks.Task M() {\nvar item = new C();\n\n"
+			+ call
+			+ "\n}"
+			+ ChainHelpers;
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<KeepInitializationWithCallsAnalyzer>(source, s_on);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("item", "item.Check();", true)]
+	[DataRow("item", "item.Check().Call();", false)]
+	[DataRow("item", "item.Open().Check();", false)]
+	[DataRow("Should", "Should.Open().Call();", true)]
+	[DataRow("Check", "Check.Open().Call();", true)]
+	public async Task AChainKeepsItsGapWhenACalledNameIsAnAssertionOrGuardRoot(
+		string name,
+		string call,
+		bool joins
+	)
+	{
+		string source =
+			"class C { async System.Threading.Tasks.Task M() {\nvar "
+			+ name
+			+ " = new C();\n\n"
+			+ call
+			+ "\n}"
+			+ ChainHelpers;
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<KeepInitializationWithCallsAnalyzer>(
+				source,
+				s_on,
+				new Dictionary<string, string> { ["stanza_guard_roots"] = "Check" }
+			);
+
+		RoslynTestHarness.AssertFixedText(joins ? source.Replace(";\n\n", ";\n") : source, result);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	public async Task AJoinedChainLeadsTheInvocationRunOfItsFirstCall()
+	{
+		const string source =
+			"class C { void M() {\nvar item = new C();\n\nitem.Open().Call();\nitem.Open().Call();\nAudit();\n}"
+			+ ChainHelpers;
+
+		const string fixedSource =
+			"class C { void M() {\nvar item = new C();\nitem.Open().Call();\nitem.Open().Call();\n\nAudit();\n}"
+			+ ChainHelpers;
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(
+			source,
+
+			TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepInitializationWithCalls,
+				DiagnosticDescriptors.SeparateInvocationRuns,
+			])
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
 	public static IEnumerable<object[]> CheckedAndWeakSubsets { get; } =
 		TestRuleSets.SubsetRows(
 			DiagnosticDescriptors.SeparateCheckedStanza,
@@ -329,7 +433,7 @@ public sealed class KeepInitializationWithCallsTests
 	[CrossCutting]
 	[DataRow(false)]
 	[DataRow(true)]
-	public async Task ARemovedUpperAnchorCannotInventAnInitializationJoinBeforeAJump(bool checks)
+	public async Task ARemovedOpeningCannotInventAnInitializationJoinBeforeAJump(bool checks)
 	{
 		const string source =
 			"class ReviewItem { public void Check() {} } class C { ReviewItem M() {\nvar previous = new ReviewItem();\n\nvar item = new ReviewItem();\n\nitem.Check();\nreturn item;\n} }";

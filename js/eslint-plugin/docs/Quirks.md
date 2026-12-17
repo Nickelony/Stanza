@@ -5,9 +5,13 @@ This page lists each place and the decision the rules take there.
 
 ## One owner per gap
 
-A fix writes or removes blank lines and nothing else, and never moves code.
-The [shared analysis](../src/analysis/session.ts) reads each file once, caches the result by its `SourceCode`, and gives each gap to one rule;
-its [claim reading](../src/analysis/containerClaims.ts) fixes the order in which the rules read each other.
+Gap rules write or remove only blank lines. No rule moves code.
+Region rules can [remove empty regions](../../../docs/js/rules/remove-empty-regions.md)
+or [name closing markers](../../../docs/js/rules/name-closing-region-marker.md).
+The [shared analysis](../src/analysis/session.ts) assigns gap owners once per lint pass.
+Rules can walk the tree separately. The decorator and collapse rules share one scan for blank lines below decorators.
+A new pass uses its own rules and settings even when ESLint reuses the same `SourceCode`.
+The [claim reading](../src/analysis/containerClaims.ts) fixes the order in which the rules read each other.
 
 - A rule that adds a blank line asks for a gap from the syntax tree, never from the blank line of that gap.
 - The blank lines of other gaps count in two places: `separate-jump-statements` ends its stanza at a blank line,
@@ -17,6 +21,8 @@ its [claim reading](../src/analysis/containerClaims.ts) fixes the order in which
 - A blank line another rule's fix writes stands where `separate-jump-statements` already ends its stanza, so any fix order reaches one text.
 - The first enabled rule in the [owner order](Rule-map.md#one-owner-per-gap) that asks for a gap reports it, and the others stay silent.
 - A rule that is off asks for nothing, so the next rule that asks for the gap reports it.
+- With `noInlineConfig: true`, ESLint ignores disable and enable directives, but the plugin still reads them.
+  A directive can then change which rule owns a gap or leave a blank line in place.
 - A disable directive that silences a rule of the owner order does not hand its gap on,
   because ESLint applies the directive after the rules report, so the gap keeps what it holds.
 - A disable directive that silences a [keep rule](Rule-map.md#rules-that-keep-a-pair-together) at a gap hands the gap back,
@@ -59,15 +65,16 @@ While it is disabled, most rules still leave the container as written, and its [
 | --- | --- |
 | A container | A file, a block, a switch case, a class body, a static block, an interface body, a type literal or a `declare module` block. |
 | A comment between the two units, a trailing one included | Keeps the blank line. |
-| A multi-line unit, including a decorator on its own line | Keeps the blank line, and the multi-line rule asks for it. |
+| A multi-line unit, including a decorator on its own line | The multi-line rule asks for a blank line unless the [gap is joined](#gaps-where-no-rule-inserts-a-blank-line) or a [keep rule](Rule-map.md#rules-that-keep-a-pair-together) claims it. |
 | A function declaration, an import, a directive or a shebang | The container is skipped, because the import, directive and overload rules own the gaps of those units. |
-| A guard above one statement, or a declaration above a `return` | Tight. The guard and jump rules judge a stanza of at least two units. |
+| The comments that open a file | They are no unit of the pair: the two units below them are judged, and `separate-file-header` owns the gap below the comments. |
+| A guard above one statement, or a declaration above a `return` | Tight. Neither the guard rule nor the jump rule separates the pair. |
 | Two units on one line | Joined, so the rule leaves them. |
 
 ## Blank lines that go
 
 `gather-loose-statements`, `gather-loose-members`, `keep-statement-runs-together`, `keep-member-runs-together`,
-`keep-single-line-elements-together` and the keep rules of switch cases and JSX children remove blank lines.
+and the keep rules for single-line list elements, declarators, switch cases and JSX children remove blank lines.
 Each removes only a blank line that holds nothing else,
 so a comment, a trailing comment or a line with a token on it keeps its gap, a disable or enable directive aside.
 
@@ -78,7 +85,7 @@ so a comment, a trailing comment or a line with a token on it keeps its gap, a d
 | A blank line a keep rule removes | Reads as tight already, so the run is the one the keep rule leaves, whatever order the fixes run in. |
 | A disable or enable directive directly above the unit below the gap, or trailing the unit above it | Does not end the run where it silences only other rules: the blank line goes and the directive stays, so the run does not depend on whether ESLint deletes a directive that silences nothing. Where it silences the rule, it ends the run at that gap and no fix removes that blank line. A directive beside another comment, or one with a blank line on both sides, still ends it. |
 | A unit tight against one neighbor and apart from the other | Out of the loose run, so the blank line that sets that group apart stays. A neighbor that a rule asks to set apart does not count as tight. |
-| The blank line above a `return`, `throw`, `break` or `continue` | Stays while `separate-jump-statements` is enabled and the stanza above the jump spans two or more lines once the run is gathered, because that rule would write it back. A jump below one line goes with the run. |
+| The blank line above a `return`, `throw`, `break` or `continue` | Stays if [`separate-jump-statements`](../../../docs/js/rules/separate-jump-statements.md#settings) would write it back after gathering. |
 | Several blank lines in a row, a line of whitespace or a CRLF file | All the blank lines go, and the file keeps its line ending. |
 | A list that Prettier would join once its blank line is gone | Left for Prettier, which joins a list that fits on one line. |
 | A blank line between two sections of a run | `keep-statement-runs-together` and `keep-member-runs-together` keep it when each side holds at least two units tight against each other, and a lone unit between two sections is a section. |
@@ -93,14 +100,19 @@ so a comment, a trailing comment or a line with a token on it keeps its gap, a d
 | --- | --- |
 | A comment directly above a node, such as `// @ts-expect-error`, `// @ts-ignore`, `// eslint-disable-next-line`, `/* istanbul ignore next */` or a JSDoc block | It belongs to the node. The blank line goes above the comment, so the comment stays adjacent. |
 | A comment that trails the previous statement, as in `a(); // note` then `b();` | It belongs to the previous statement. Only a comment that starts on a later line than the statement's last line can lead the next one. |
+| An `eslint-disable-next-line` line or block comment that trails code | No blank line goes between the directive and the line it covers, even when it names a rule outside Stanza. |
 | A comment separated from the node below by a blank line | It is detached and a unit of nothing; a blank line that stands between it and the node satisfies the gap. |
+| A JSDoc block above a declaration, with blank lines between them, while `keep-jsdoc-block-with-declaration` is enabled | It leads the declaration, and that rule removes the blank lines. Every other rule reads the text the fix leaves, so a blank line goes above the block and the fixes settle in one pass. A directive that silences that rule at the block reads as if the rule were off. |
+| A JSDoc block that carries a file-level tag, trails code, precedes another comment or precedes no declaration | That rule leaves its blank lines, so the block does not lead across them. An adjacent block still leads its node under the row above. A `@license` block, a statement that is no declaration, a directive and a closing brace are examples. |
 | A tool directive above a node, such as `// @ts-expect-error` or `// eslint-disable-next-line` | It stays attached to the node, but `separate-commented-siblings` ignores it, because it annotates a line and does not introduce a group. |
+| A [region marker](../../../docs/js/rules/separate-region-markers.md): a `// #region` or `// #endregion` comment on a line of its own, with or without the `#` | `separate-commented-siblings` reads it as no heading once it pairs with another marker, while `separate-region-markers` is enabled, and reads the markers of an empty region that `remove-empty-regions` removes the same way. Otherwise it is a comment like any other. |
+| A [suppression block](../../../docs/js/rules/separate-suppression-blocks.md): an `/* eslint-disable */` comment and the `/* eslint-enable */` that closes it | `separate-suppression-blocks` and `remove-suppression-block-padding` judge the blank lines beside and inside it. While either rule is enabled, a comment below the closing comment leads its own group, so another rule writes its blank line below the closing comment, outside the block. These rules and `separate-region-markers` read the markers of each other as neighbors, and no blank line goes between a region marker and a suppression comment. |
 | A comment before the separator, as in `1 /* note */,` or `a() /* note */;` | Counts as a comment in the gap, even inside the previous member. |
 | A comment inside a unit, other than one before its closing `,` or `;` | Never read; only the lines between two units count. |
 
-## Gaps no rule owns
+## Gaps where no rule inserts a blank line
 
-A gap is joined, and the rules leave it as written, when a blank line would split a pair or change a meaning.
+A joined gap takes no new blank line because one would split a pair or change a meaning.
 
 | Quirk | Decision |
 | --- | --- |
@@ -108,7 +120,7 @@ A gap is joined, and the rules leave it as written, when a blank line would spli
 | A semicolon-less file whose next line starts with `(`, `[` or a template literal | The fix inserts a line break only where one already stands, so the meaning cannot change. A line that starts with `;` shares the line of the statement above and stays joined. |
 | TypeScript overload signatures, `declare function` overloads and constructor overloads | Joined. A signature without a body and the signature or function after it with the same name stay together. |
 | Interface and type literal overloads, call signatures and construct signatures | Joined when two neighbors are the same kind of signature with the same name. |
-| A getter and its setter | Joined. A `get x` next to a `set x` of the same name and the same `static` modifier stay together. |
+| A getter and its setter | Joined. The rules leave the gap between a `get x` and a `set x` with matching `static` modifiers as written, unless [the backing field rule](../../../docs/js/rules/keep-backing-field-with-property.md) removes a blank line there. |
 | A computed key, as in `[Symbol.iterator]` | The same name where both keys are the same expression, for a getter and its setter and for overloads. Two other computed keys are two names. |
 | An empty `case` that falls through to the next one | Joined, so a list of labels stays one stanza. |
 | Text, or a `{' '}` space between inline elements, among the children of a JSX element | Content. Every gap of the element is joined, because Prettier removes the blank lines of such an element. |
@@ -118,13 +130,13 @@ A gap is joined, and the rules leave it as written, when a blank line would spli
 - A template literal, a string, a regular expression and the text of a JSX element are inside a unit, so no gap reaches them.
   The blank lines of the CSS in an Emotion template belong to [`stylelint-config-stanza`](../../stylelint-config/README.md).
 - The fix inserts a line break at the start of the line of the next unit, so it never lands inside a template literal or a block comment.
-- A line break uses the line ending the file already uses, so a CRLF file stays CRLF.
+- A new blank line uses CRLF after CRLF and LF elsewhere, even after a lone CR, U+2028 or U+2029.
 
 ## Containers
 
 | Container | Decision |
 | --- | --- |
-| `Program` | Judged. A shebang is the first unit of the file, so `separate-directives` owns the gap below it. |
+| `Program` | Judged. A shebang is the first unit of the file, so `separate-directives` owns the gap below it. The comments that open the file are a unit of their own where `separate-file-header` is on, and that rule owns the gap below them. |
 | `BlockStatement`, `StaticBlock`, `TSModuleBlock` | Judged. This includes `declare module` and `declare global`, so ambient code reads like other code. |
 | `SwitchStatement` | The gap between two cases is judged by the switch case rules. |
 | `SwitchCase` | Its statements are judged like a block. The `break` that closes a case is not a jump the jump rule judges. |
@@ -132,7 +144,8 @@ A gap is joined, and the rules leave it as written, when a blank line would spli
 | `TSInterfaceBody`, `TSTypeLiteral` | Judged by the multi-line and member rules, with the kinds property, method, call, construct and index signature. |
 | JSX children | Judged by the JSX child rules, and only between children that a line break separates. A `{/* note */}` comment directly above a child leads that child, and the blank line goes above the comment. |
 | Object members, array elements, enum members, arguments, parameters | Judged by the list rules, between two elements that stand on different lines. Elements that share a line, as in `run(a, () => {`, are joined. |
-| Patterns and declarators | Not judged. A destructuring pattern is a binding, and Prettier removes the blank lines between the declarators of one declaration. |
+| Declarators | Judged by the declarator rules, between two declarators of one declaration that stand on different lines, outside the head of a loop. Prettier removes these blank lines, so the `prettier` config turns the separating rule off. |
+| Patterns | Not judged. A destructuring pattern is a binding. |
 
 ## Statements
 

@@ -35,6 +35,7 @@ export function OutputSection({ block, index, next }: BlockProps) {
 	const text = useMemo(() => block.write(catalog, config), [block, catalog, config]);
 	const writesNothing = text === '' && block.empty !== null;
 	const copy = useCopy(text);
+
 	const { file } = block;
 
 	return (

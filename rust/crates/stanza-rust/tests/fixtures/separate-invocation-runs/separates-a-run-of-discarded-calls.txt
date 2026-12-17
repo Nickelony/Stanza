@@ -1,0 +1,18 @@
+=== before ===
+fn notify(a: &User, b: &User) {
+    let sent = now();
+    let _ = send(a);
+    let _ = send(b)?;
+    send(admin);
+    log(sent);
+}
+=== after ===
+fn notify(a: &User, b: &User) {
+    let sent = now();
+
+    let _ = send(a);
+    let _ = send(b)?;
+    send(admin);
+
+    log(sent);
+}

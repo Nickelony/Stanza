@@ -1,0 +1,17 @@
+=== before ===
+local config = {
+  name = "x",
+  -- The options.
+  options = {
+    debug = true,
+  },
+}
+=== after ===
+local config = {
+  name = "x",
+
+  -- The options.
+  options = {
+    debug = true,
+  },
+}

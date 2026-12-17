@@ -1150,4 +1150,23 @@ public sealed class LayOutItemsOfDocumentationListTests
 		Assert.HasCount(1, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
+
+	[TestMethod]
+	public async Task ABlankLineInsideAnInlinePartOfAnItemStaysAsWritten()
+	{
+		const string source = """
+			/// <list><item><b>One.
+			///
+			/// Two.</b></item></list>
+			internal sealed class Sample { }
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<LayOutItemsOfDocumentationListAnalyzer>(
+				source,
+				ListRuleOnly
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
 }

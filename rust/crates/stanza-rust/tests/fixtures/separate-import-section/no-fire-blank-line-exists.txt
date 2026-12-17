@@ -1,0 +1,5 @@
+=== before ===
+use std::fmt;
+
+// The parts.
+mod total;

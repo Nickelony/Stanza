@@ -1,0 +1,12 @@
+=== before ===
+local a = 1
+
+--#region Empty
+
+--#endregion
+
+return a
+=== after ===
+local a = 1
+
+return a

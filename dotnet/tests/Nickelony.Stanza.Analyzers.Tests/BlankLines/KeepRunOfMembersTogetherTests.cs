@@ -15,7 +15,6 @@ namespace Nickelony.Stanza.Analyzers.Tests.BlankLines;
 public sealed class KeepRunOfMembersTogetherTests
 {
 	// Each row is two members of one group that a blank line sets apart, with the rule it needs besides this one.
-	// The member group rule ships on, and the modifier group rule does not.
 	public static IEnumerable<object[]> JoinedRuns { get; } =
 	[
 		[
@@ -1128,6 +1127,9 @@ public sealed class KeepRunOfMembersTogetherTests
 		DiagnosticDescriptor[] on =
 		[
 			DiagnosticDescriptors.KeepRunOfMembersTogether,
+			DiagnosticDescriptors.SeparateMemberGroups,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 			.. alsoOn,
 		];

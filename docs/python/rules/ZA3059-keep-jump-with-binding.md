@@ -28,8 +28,10 @@ def describe(rule, container):
 ```
 
 - A binding that stands alone computes the value the jump hands back, so the two read as one step.
-- The binding stands alone when it opens the body or a blank line stands above it,
+- The binding stands alone when it opens the body, or when a blank line stands above it,
   a blank line that another rule writes in the same fix included.
+- A binding right below a function docstring opens the body, whatever the gap between them holds:
+  blank lines, a comment or a joined `;`.
 - A binding inside a stanza stays with that stanza, and [`ZA3013`](ZA3013-separate-jump-statements.md) keeps the
   jump apart from a stanza of two or more lines.
   The rule never moves the blank line from above the jump to above the binding.
@@ -54,3 +56,11 @@ def describe(rule, container):
 ## JS counterpart
 
 [`keep-jump-with-binding`](../../js/rules/keep-jump-with-binding.md).
+
+## Rust counterpart
+
+[`keep-jump-with-binding`](../../rust/rules/keep-jump-with-binding.md).
+
+## Lua counterpart
+
+[`keep-jump-with-binding`](../../lua/rules/keep-jump-with-binding.md).

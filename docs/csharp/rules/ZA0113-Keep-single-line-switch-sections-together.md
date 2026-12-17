@@ -1,6 +1,6 @@
 # ZA0113 - Keep single-line switch sections together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line when both sections span one line.
 
 ```csharp

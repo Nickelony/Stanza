@@ -1,0 +1,67 @@
+=== return-gaps ===
+unrelated
+=== before ===
+async fn calls() {
+    result.refresh().await;
+    (result).normalize();
+    return (result);
+
+    result.open().refresh();
+    result.normalize();
+    return result;
+
+    one(result);
+    two(result);
+    return result;
+
+    result.refresh();
+    result.normalize();
+    return result.value;
+
+    result.refresh(
+        arg,
+    );
+    result.normalize();
+    return result;
+}
+
+fn unwrap_result() {
+    result.refresh();
+    result.normalize();
+    return result?;
+}
+=== after ===
+async fn calls() {
+    result.refresh().await;
+    (result).normalize();
+    return (result);
+
+    result.open().refresh();
+    result.normalize();
+
+    return result;
+
+    one(result);
+    two(result);
+
+    return result;
+
+    result.refresh();
+    result.normalize();
+
+    return result.value;
+
+    result.refresh(
+        arg,
+    );
+    result.normalize();
+
+    return result;
+}
+
+fn unwrap_result() {
+    result.refresh();
+    result.normalize();
+
+    return result?;
+}

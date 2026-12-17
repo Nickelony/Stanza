@@ -30,6 +30,7 @@ total = 0;
 count = 1;
 ```
 
-- The key caps C# code only. [`stanza_markup_max_blank_lines`](stanza_markup_max_blank_lines.md) caps the gaps between markup elements.
+- The key caps C# code only.
+  [`stanza_markup_max_blank_lines`](stanza_markup_max_blank_lines.md) has its own default and never inherits this cap.
 - A cap of `0` is no cap, not a ban on blank lines.
   Rules such as [`ZA0203`](../rules/ZA0203-Remove-brace-padding.md) and the tight rules remove blank lines on their own terms.

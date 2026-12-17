@@ -95,3 +95,11 @@ function average(cart) {
 ## Python counterpart
 
 [ZA3063 - keep-accumulator-with-loop](../../python/rules/ZA3063-keep-accumulator-with-loop.md).
+
+## Rust counterpart
+
+[`keep-accumulator-with-loop`](../../rust/rules/keep-accumulator-with-loop.md).
+
+## Lua counterpart
+
+[`keep-accumulator-with-loop`](../../lua/rules/keep-accumulator-with-loop.md).

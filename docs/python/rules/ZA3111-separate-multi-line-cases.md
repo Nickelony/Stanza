@@ -1,6 +1,6 @@
 # ZA3111 - separate-multi-line-cases
 
-**Level: moderate.**
+**Level: stanza.**
 Adds a blank line between two `case` clauses of a `match` statement when either of them spans more than one line.
 
 ```python

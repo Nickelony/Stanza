@@ -7,9 +7,9 @@ import { config, option, rule } from '../fixtures.ts';
 
 describe('the summary of the form', () => {
 	it('names the level and the changes against it', () => {
-		expect(summaryText('moderate', 0)).toBe('Moderate, no changes');
-		expect(summaryText('moderate', 1)).toBe('Moderate plus 1 change');
-		expect(summaryText('strong', 2)).toBe('Strong plus 2 changes');
+		expect(summaryText('recommended', 0)).toBe('Recommended, no changes');
+		expect(summaryText('recommended', 1)).toBe('Recommended plus 1 change');
+		expect(summaryText('stanza', 2)).toBe('Stanza plus 2 changes');
 		expect(summaryText('none', 3)).toBe('None plus 3 changes');
 	});
 
@@ -21,23 +21,23 @@ describe('the summary of the form', () => {
 });
 
 describe('the label of a rule that follows the level', () => {
-	const moderate = rule('ZA0002');
-	const strong = rule('ZA0018', { onByDefault: false });
+	const recommended = rule('ZA0002');
+	const stanza = rule('ZA0018', { onByDefault: false });
 
 	it('names the severity the level gives the rule', () => {
-		expect(ruleDefaultLabel(moderate, config({}), csharp)).toBe('Level (Suggestion)');
-		expect(ruleDefaultLabel(moderate, config({ severity: 'warning' }), csharp)).toBe('Level (Warning)');
-		expect(ruleDefaultLabel(moderate, config({ severity: 'error' }), csharp)).toBe('Level (Error)');
+		expect(ruleDefaultLabel(recommended, config({}), csharp)).toBe('Level (Suggestion)');
+		expect(ruleDefaultLabel(recommended, config({ severity: 'warning' }), csharp)).toBe('Level (Warning)');
+		expect(ruleDefaultLabel(recommended, config({ severity: 'error' }), csharp)).toBe('Level (Error)');
 	});
 
 	it('says Off for a rule the level leaves off', () => {
-		expect(ruleDefaultLabel(strong, config({}), csharp)).toBe('Level (Off)');
-		expect(ruleDefaultLabel(moderate, config({ level: 'none' }), csharp)).toBe('Level (Off)');
-		expect(ruleDefaultLabel(moderate, config({ level: 'minimal' }), csharp)).toBe('Level (Off)');
+		expect(ruleDefaultLabel(stanza, config({}), csharp)).toBe('Level (Off)');
+		expect(ruleDefaultLabel(recommended, config({ level: 'none' }), csharp)).toBe('Level (Off)');
+		expect(ruleDefaultLabel(recommended, config({ level: 'minimal' }), csharp)).toBe('Level (Off)');
 	});
 
 	it('follows the level at which the rule is on', () => {
-		expect(ruleDefaultLabel(strong, config({ level: 'strong', severity: 'warning' }), csharp)).toBe('Level (Warning)');
+		expect(ruleDefaultLabel(stanza, config({ level: 'stanza', severity: 'warning' }), csharp)).toBe('Level (Warning)');
 	});
 
 	it('says that stanza-markup applies a rule the level leaves off', () => {
@@ -46,14 +46,14 @@ describe('the label of a rule that follows the level', () => {
 		);
 	});
 
-	it('follows what the csharpier formatter does to the strong level', () => {
-		const undone = rule('ZA0001', { level: 'strong', csharpier: 'off' });
+	it('follows what the csharpier formatter does to the Stanza level', () => {
+		const undone = rule('ZA0001', { level: 'stanza', csharpier: 'off' });
 		const added = rule('ZA0055', { level: 'opt-in', onByDefault: false, csharpier: 'on' });
 
-		expect(ruleDefaultLabel(undone, config({ level: 'strong' }), csharp)).toBe('Level (Suggestion)');
-		expect(ruleDefaultLabel(undone, config({ level: 'strong', formatter: 'csharpier' }), csharp)).toBe('Level (Off)');
-		expect(ruleDefaultLabel(added, config({ level: 'strong' }), csharp)).toBe('Level (Off)');
-		expect(ruleDefaultLabel(added, config({ level: 'strong', formatter: 'csharpier' }), csharp)).toBe('Level (Suggestion)');
+		expect(ruleDefaultLabel(undone, config({ level: 'stanza' }), csharp)).toBe('Level (Suggestion)');
+		expect(ruleDefaultLabel(undone, config({ level: 'stanza', formatter: 'csharpier' }), csharp)).toBe('Level (Off)');
+		expect(ruleDefaultLabel(added, config({ level: 'stanza' }), csharp)).toBe('Level (Off)');
+		expect(ruleDefaultLabel(added, config({ level: 'stanza', formatter: 'csharpier' }), csharp)).toBe('Level (Suggestion)');
 	});
 });
 

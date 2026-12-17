@@ -1,0 +1,22 @@
+=== before ===
+local a = 1
+-- Helpers for the module.
+--#region Helpers
+local function helper()
+  return a
+end
+--#endregion
+return helper
+=== after ===
+local a = 1
+
+-- Helpers for the module.
+--#region Helpers
+
+local function helper()
+  return a
+end
+
+--#endregion
+
+return helper

@@ -1,0 +1,7 @@
+=== before ===
+local function load(path)
+  if not path then return nil else log(path) end
+  if path == "" then log(path) return nil end
+  local file = io.open(path)
+  return file
+end

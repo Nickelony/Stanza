@@ -1,6 +1,7 @@
 using System;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Nickelony.Stanza.Analyzers;
 
@@ -9,6 +10,13 @@ namespace Nickelony.Stanza.Analyzers;
 /// </summary>
 internal static class StanzaRuleState
 {
+	public static bool IsCheckDisabled(RuleScope scope, AnalyzerConfigOptions options, DiagnosticDescriptor descriptor)
+	{
+		return ReadConfiguredSeverity(scope, descriptor.Id) is { } configured
+			? configured.Severity == ReportDiagnostic.Suppress
+			: StanzaOptions.IsDisabledUnlessEnabled(options, descriptor);
+	}
+
 	/// <summary>
 	/// A rule's own severity beats the bulk keys, and <see cref="ReportDiagnostic.Default"/> keeps its shipped state.
 	/// </summary>
@@ -17,7 +25,7 @@ internal static class StanzaRuleState
 		string ruleId = rule.Descriptor.Id;
 
 		// Roslyn lets any key a rule sets for itself block a bulk key, a `default` one included.
-		return ReadConfiguredSeverity(scope, ruleId) switch
+		return ReadConfiguredSeverity(scope, ruleId)?.Severity switch
 		{
 			ReportDiagnostic.Default => !rule.Descriptor.IsEnabledByDefault,
 			{ } severity => severity == ReportDiagnostic.Suppress,
@@ -25,15 +33,18 @@ internal static class StanzaRuleState
 		};
 	}
 
-	/// <summary>The rule's severity from a <c>NoWarn</c>, then the tree, global and compilation options.</summary>
-	private static ReportDiagnostic? ReadConfiguredSeverity(RuleScope scope, string ruleId)
+	/// <summary>
+	/// The rule's severity from a <c>NoWarn</c>, then the tree, global and compilation options, with the source that
+	/// set it.
+	/// </summary>
+	private static (ReportDiagnostic Severity, SeveritySource Source)? ReadConfiguredSeverity(RuleScope scope, string ruleId)
 	{
 		CompilationOptions compilationOptions = scope.CompilationOptions;
 		bool hasCompilationSeverity = compilationOptions.SpecificDiagnosticOptions.TryGetValue(ruleId, out ReportDiagnostic compilationSeverity);
 
 		// Roslyn reads <NoWarn> before .editorconfig, so a rule it disables stays disabled whatever a file says.
 		if (hasCompilationSeverity && compilationSeverity == ReportDiagnostic.Suppress)
-			return ReportDiagnostic.Suppress;
+			return (ReportDiagnostic.Suppress, SeveritySource.Compilation);
 
 		if (compilationOptions.SyntaxTreeOptionsProvider is { } provider)
 		{
@@ -46,7 +57,7 @@ internal static class StanzaRuleState
 				)
 			)
 			{
-				return treeSeverity;
+				return (treeSeverity, SeveritySource.Tree);
 			}
 
 			if (
@@ -57,11 +68,11 @@ internal static class StanzaRuleState
 				)
 			)
 			{
-				return globalSeverity;
+				return (globalSeverity, SeveritySource.Global);
 			}
 		}
 
-		return hasCompilationSeverity ? compilationSeverity : null;
+		return hasCompilationSeverity ? (compilationSeverity, SeveritySource.Compilation) : null;
 	}
 
 	public static bool IsOffAt(RuleScope scope, StanzaOptions options, StanzaRule rule, int position)
@@ -107,10 +118,18 @@ internal static class StanzaRuleState
 	public static bool IsRequiredDeferralOnAt(RuleScope scope, StanzaOptions options, StanzaRule rule, DiagnosticDescriptor target, int position) =>
 		!IsOffAt(scope, options, rule: rule.GetDeferral(target), position);
 
-	public static bool IsEnabledByConfig(RuleScope scope, StanzaRule rule)
+	public static bool IsEnabledByConfig(RuleScope scope, StanzaRule rule) => ReadEnablingSource(scope, rule) != SeveritySource.None;
+
+	/// <summary>
+	/// The source whose line enables the rule, or <see cref="SeveritySource.None"/> when no line does.
+	/// </summary>
+	private static SeveritySource ReadEnablingSource(RuleScope scope, StanzaRule rule)
 	{
-		return ReadConfiguredSeverity(scope, rule.Descriptor.Id) is { } severity
-			&& severity is not ReportDiagnostic.Suppress and not ReportDiagnostic.Default;
+		return
+			ReadConfiguredSeverity(scope, rule.Descriptor.Id) is ({ } severity, { } source)
+			&& severity is not ReportDiagnostic.Suppress and not ReportDiagnostic.Default
+			? source
+			: SeveritySource.None;
 	}
 
 	/// <summary>Whether <paramref name="rule"/> is the owning half and no pragma silences it there.</summary>
@@ -125,16 +144,18 @@ internal static class StanzaRuleState
 
 		StanzaRule partner = StanzaRules.Get(pair.GetOtherHalf(rule.Descriptor.Id));
 
-		bool mineIsEnabled = IsEnabledByConfig(scope, rule);
-		bool partnerIsEnabled = IsEnabledByConfig(scope, partner);
+		SeveritySource mine = ReadEnablingSource(scope, rule);
+		SeveritySource partners = ReadEnablingSource(scope, partner);
 
+		bool mineIsEnabled = mine != SeveritySource.None;
+		bool partnerIsEnabled = partners != SeveritySource.None;
+
+		// The half whose line comes from the stronger source owns the gap, so a level file never outvotes a line of the project's .editorconfig.
 		DiagnosticDescriptor owner;
 
-		if (mineIsEnabled && partnerIsEnabled)
-			owner = pair.OwnerWhenBothEnabled;
-		else if (mineIsEnabled)
+		if (mine > partners)
 			owner = rule.Descriptor;
-		else if (partnerIsEnabled)
+		else if (partners > mine)
 			owner = partner.Descriptor;
 		else
 			owner = pair.DefaultHalf;
@@ -143,5 +164,14 @@ internal static class StanzaRuleState
 		// otherwise the pragma says the file wants nothing there, so the gap stays silent.
 		return string.Equals(owner.Id, rule.Descriptor.Id, StringComparison.Ordinal)
 			|| ((mineIsEnabled || partnerIsEnabled) && IsOffAt(scope, options, rule: StanzaRules.Get(owner), position));
+	}
+
+	/// <summary>The source of a rule's severity line, ranked as Roslyn layers them, the weakest first.</summary>
+	private enum SeveritySource
+	{
+		None,
+		Compilation,
+		Global,
+		Tree,
 	}
 }

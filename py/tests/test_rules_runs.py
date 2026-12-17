@@ -15,38 +15,46 @@ CASES = [
         "a: int = 1\nb: int = 2\nc: str = ''\nd: str = ''\nrun()\n",
         "a: int = 1\nb: int = 2\n\nc: str = ''\nd: str = ''\n\nrun()\n",
     ),
+
     case("types: a lone declaration of each type", "ZA3003", "a: int = 1\nb: str = ''\nc: float = 0.0\n"),
+
     case(
         "types: bindings without an annotation are one type",
         "ZA3003",
         "a = 1\nb = 'x'\nc: int = 3\nd: int = 4\n",
         "a = 1\nb = 'x'\n\nc: int = 3\nd: int = 4\n",
     ),
+
     case(
         "types: spacing in the annotation does not matter",
         "ZA3003",
         "a: dict[str, int] = {}\nb: dict[str,int] = {}\nrun()\n",
         "a: dict[str, int] = {}\nb: dict[str,int] = {}\n\nrun()\n",
     ),
+
     case(
         "types: the run is separated from the statement below it",
         "ZA3003",
         "def f():\n    a: int = 1\n    b: int = 2\n    return a + b\n",
         "def f():\n    a: int = 1\n    b: int = 2\n\n    return a + b\n",
     ),
+
     case(
         "types: a run of unpacked names",
         "ZA3003",
-        "a, b = 1, 2\nc = 3\nrun()\n",
-        "a, b = 1, 2\nc = 3\n\nrun()\n",
+        "a, b = 1, 2\n[c, d] = pair\nrun()\n",
+        "a, b = 1, 2\n[c, d] = pair\n\nrun()\n",
     ),
+
     case(
         "types: a class body belongs to the member rule",
         "ZA3003",
         "class A:\n    a: int = 1\n    b: int = 2\n    c: str = ''\n    d: str = ''\n",
     ),
+
     case("types: an attribute assignment has no type", "ZA3003", "self.a = 1\nself.b = 2\nrun()\n"),
     case("types: global names have no type", "ZA3003", "def f():\n    global a\n    global b\n    a = 1\n"),
+
     # ZA3008 separate-subscription-runs
     case(
         "subscriptions: connect calls of different receivers",
@@ -54,13 +62,16 @@ CASES = [
         "setup()\nsaved.connect(on_saved)\nclosed.connect(on_closed)\nstart()\n",
         "setup()\n\nsaved.connect(on_saved)\nclosed.connect(on_closed)\n\nstart()\n",
     ),
+
     case(
         "subscriptions: connecting and disconnecting are one run",
         "ZA3008",
         "saved.disconnect(old)\nsaved.connect(new)\nstart()\n",
         "saved.disconnect(old)\nsaved.connect(new)\n\nstart()\n",
     ),
+
     case("subscriptions: a lone subscription", "ZA3008", "setup()\nsaved.connect(on_saved)\nstart()\n"),
+
     case(
         "subscriptions: the roots are an option",
         "ZA3008",
@@ -68,13 +79,16 @@ CASES = [
         "setup()\n\nbus.listen(a)\nbus.listen(b)\n\nstart()\n",
         Options(subscription_roots=("listen",)),
     ),
+
     case("subscriptions: a call that no root matches", "ZA3008", "setup()\nbus.listen(a)\nbus.listen(b)\nstart()\n"),
+
     case(
         "subscriptions: an awaited subscription is a subscription",
         "ZA3008",
         "await setup()\nawait saved.subscribe(a)\nawait closed.subscribe(b)\nawait start()\n",
         "await setup()\n\nawait saved.subscribe(a)\nawait closed.subscribe(b)\n\nawait start()\n",
     ),
+
     case(
         "subscriptions: an assignment of a connection is no subscription",
         "ZA3008",
@@ -90,84 +104,99 @@ KEPT_RUNS = [
         "print(a)\n\nprint(b)\n\nprint(c)\nrun()\n",
         "print(a)\nprint(b)\nprint(c)\n\nrun()\n",
     ),
+
     Case(
         "kept statements: no grouping rule reads the run",
         ("ZA3055",),
         "print(a)\n\nprint(b)\n\nprint(c)\n",
     ),
+
     Case(
         "kept statements: another helper ends the run",
         ("ZA3004", "ZA3055"),
         "print(a)\n\nprint(b)\n\nlog(c)\n\nlog(d)\n",
         "print(a)\nprint(b)\n\nlog(c)\nlog(d)\n",
     ),
+
     Case(
         "kept statements: two declarations of different types stay apart while the type rule is enabled",
         ("ZA3002", "ZA3003", "ZA3055"),
         "a: int = 1\n\nb: int = 2\n\nc: str = ''\n\nd: str = ''\n",
         "a: int = 1\nb: int = 2\n\nc: str = ''\nd: str = ''\n",
     ),
+
     Case(
         "kept statements: declarations of different types are one run without the type rule",
         ("ZA3002", "ZA3055"),
         "a: int = 1\n\nb: str = ''\n\nc = 3\nrun()\n",
         "a: int = 1\nb: str = ''\nc = 3\n\nrun()\n",
     ),
+
     Case(
         "kept statements: a comment keeps the blank line",
         ("ZA3004", "ZA3055"),
         "print(a)\n\n# note\nprint(b)\n",
     ),
+
     Case(
         "kept statements: a trailing comment keeps the blank line",
         ("ZA3004", "ZA3055"),
         "print(a)  # note\n\nprint(b)\n\nprint(c)\n",
         "print(a)  # note\n\nprint(b)\nprint(c)\n",
     ),
+
     Case(
         "kept statements: a multi-line statement keeps the blank line",
         ("ZA3004", "ZA3055"),
         "print(a)\n\nprint(\n    b\n)\n\nprint(c)\n",
     ),
+
     Case(
         "kept statements: a blank line a separating rule asks for stays",
-        ("ZA3004", "ZA3011", "ZA3005", "ZA3055"),
+        ("ZA3004", "ZA3012", "ZA3005", "ZA3055"),
         "def f(a):\n    assert a\n\n    self.assertEqual(a, 1)\n\n    self.assertTrue(a)\n",
         "def f(a):\n    assert a\n\n    self.assertEqual(a, 1)\n    self.assertTrue(a)\n",
     ),
+
     Case(
         "kept statements: a container of two units belongs to the pair rule",
         ("ZA3004", "ZA3055"),
         "print(a)\n\nprint(b)\n",
     ),
+
     Case(
         "kept statements: awaited calls are one run",
         ("ZA3006", "ZA3055"),
         "await a()\n\nawait b()\n\nawait c()\n",
         "await a()\nawait b()\nawait c()\n",
     ),
+
     Case(
         "kept statements: yields are one run",
         ("ZA3007", "ZA3055"),
         "def g():\n    yield a\n\n    yield from b\n\n    yield c\n    print(1)\n",
         "def g():\n    yield a\n    yield from b\n    yield c\n\n    print(1)\n",
     ),
+
     Case(
         "kept statements: subscriptions are one run",
         ("ZA3008", "ZA3055"),
         "a.connect(x)\n\nb.connect(y)\n\nc.connect(z)\n",
         "a.connect(x)\nb.connect(y)\nc.connect(z)\n",
     ),
+
     Case(
         "kept statements: two statements on one line are tight, so two such lines are two sections",
         ("ZA3004", "ZA3055"),
         "print(a); print(b)\n\nprint(c); print(d)\n",
     ),
+
     Case(
         "kept statements: a section of declarations stays beside the blank line a type rule keeps",
         ("ZA3002", "ZA3003", "ZA3055"),
         "a: int = 1\nb: int = 2\n\nc: int = 3\nd: int = 4\n\ne: str = ''\n",
     ),
+
     # ZA3056 keep-member-runs-together
     Case(
         "kept members: fields",
@@ -175,22 +204,26 @@ KEPT_RUNS = [
         "class A:\n    a: int\n\n    b: int\n\n    c = 1\n\n    d = 2\n",
         "class A:\n    a: int\n    b: int\n\n    c = 1\n    d = 2\n",
     ),
+
     Case(
         "kept members: no member rule reads the run",
         ("ZA3056",),
         "class A:\n    a: int\n\n    b: int\n\n    c: int\n",
     ),
+
     Case(
         "kept members: a method ends the run",
         ("ZA3017", "ZA3056"),
         "class A:\n    a: int\n\n    b: int\n\n    def f(self): ...\n\n    c: int\n\n    d: int\n",
         "class A:\n    a: int\n    b: int\n\n    def f(self): ...\n\n    c: int\n    d: int\n",
     ),
+
     Case(
         "kept members: two members on one line are tight, so two such lines are two sections",
         ("ZA3017", "ZA3056"),
         "class A:\n    a: int; b: int\n\n    c: int; d: int\n",
     ),
+
     Case(
         "kept members: statements of a function belong to the statement rule",
         ("ZA3017", "ZA3056"),

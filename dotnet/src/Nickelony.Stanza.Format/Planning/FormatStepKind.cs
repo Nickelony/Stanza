@@ -10,6 +10,9 @@ internal enum FormatStepKind
 
 	/// <summary>Runs the markup check, which also fails on a warning that no format run can fix.</summary>
 	Markup,
+
+	/// <summary>Runs the commands that print the findings of the listed rules, which never fail the step.</summary>
+	ReportOnly,
 	SourceLayout,
 	LineEndings,
 	Markers,

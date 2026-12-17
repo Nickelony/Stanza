@@ -27,7 +27,7 @@ describe('a rule setting', () => {
 			rules: { [id]: severity },
 		});
 
-		// ZA0002 is moderate, so the default level enables it as a suggestion; ZA0018 is strong, so the default level leaves it off.
+		// ZA0002 is recommended, so the default level enables it as a suggestion; ZA0018 is Stanza, so the default level leaves it off.
 		expect(isRuleChanged(two, emptyConfig())).toBe(false);
 		expect(isRuleChanged(two, set('ZA0002', 'suggestion'))).toBe(false);
 		expect(isRuleChanged(two, set('ZA0002', 'warning'))).toBe(true);
@@ -41,7 +41,7 @@ describe('a rule setting', () => {
 		expect(effectiveState(fourteen, emptyConfig())).toBe('off');
 		expect(effectiveState(fourteen, { ...emptyConfig(), rules: { ZA0018: 'silent' } })).toBe('silent');
 		expect(effectiveState(two, { ...emptyConfig(), rules: { ZA0002: 'none' } })).toBe('none');
-		expect(effectiveState(fourteen, { ...emptyConfig(), level: 'strong', severity: 'error' })).toBe('error');
+		expect(effectiveState(fourteen, { ...emptyConfig(), level: 'stanza', severity: 'error' })).toBe('error');
 	});
 
 	it('counts what differs from the level and the defaults', () => {
@@ -136,13 +136,11 @@ describe('an option value', () => {
 		expect(checkOption(sample.options[3]!, 'anything, goes')).toEqual({ ok: true, value: 'anything, goes' });
 	});
 
-	it('refuses a colon in a C# value, which the readers cut as a severity suffix', () => {
-		for (const raw of ['logger:warning', 'a, b:suggestion', ':']) {
-			const checked = checkOption(sample.options[3]!, raw);
-
-			expect(checked.ok, raw).toBe(false);
-			expect(checked).toMatchObject({ reason: expect.stringContaining(':') });
-		}
+	it('keeps a colon in a C# value, which only a csharp_ key reads as a severity suffix', () => {
+		expect(checkOption(option('stanza_markup_separated_elements', { kind: 'list' }), 'ui:Separator, Gap')).toEqual({
+			ok: true,
+			value: 'ui:Separator, Gap',
+		});
 
 		expect(checkOption(sample.options[1]!, 'body:x').ok).toBe(false);
 	});
@@ -161,7 +159,7 @@ describe('an option value', () => {
 			}
 		}
 
-		expect(checkOption(sample.options[3]!, 'a b').ok).toBe(true);
+		expect(checkOption(option('stanza_doc_weak_line_end_words', { kind: 'list' }), 'a b').ok).toBe(true);
 	});
 });
 
@@ -192,7 +190,7 @@ describe('two options of one key on different rules', () => {
 });
 
 describe('a change to the configuration', () => {
-	const base = { ...emptyConfig(), level: 'strong' as const, severity: 'error' as const, everySetting: true, markupSection: false };
+	const base = { ...emptyConfig(), level: 'stanza' as const, severity: 'error' as const, everySetting: true, markupSection: false };
 
 	it('sets a rule and leaves the others and the original configuration as they were', () => {
 		const before = { ...base, rules: { ZA0001: 'none' as const } };
@@ -200,7 +198,7 @@ describe('a change to the configuration', () => {
 
 		expect(after.rules).toEqual({ ZA0001: 'none', ZA0002: 'warning' });
 		expect(before.rules).toEqual({ ZA0001: 'none' });
-		expect(after).toMatchObject({ level: 'strong', severity: 'error', everySetting: true, markupSection: false });
+		expect(after).toMatchObject({ level: 'stanza', severity: 'error', everySetting: true, markupSection: false });
 	});
 
 	it('puts a rule back to the level with default', () => {
@@ -252,6 +250,14 @@ describe('an explicit empty list', () => {
 		expect(isOptionChanged(none, { ...emptyConfig(), options: { 'guard-roots': '[]' } })).toBe(false);
 		expect(isOptionChanged(noneScript, { ...emptyConfig(), options: { receiverRoots: '[]' } })).toBe(false);
 		expect(isOptionChanged(none, { ...emptyConfig(), options: { 'guard-roots': 'check' } })).toBe(true);
+	});
+
+	it('keeps a literal None distinct from clearing a C# list', () => {
+		const elements = option('stanza_markup_separated_elements', { kind: 'list', defaultValue: 'none' });
+
+		expect(checkOption(elements, ' NoNe ')).toEqual({ ok: true, value: 'none' });
+		expect(checkOption(elements, ' None , ')).toEqual({ ok: true, value: 'None,' });
+		expect(checkOption(elements, ' None , Gap ')).toEqual({ ok: true, value: 'None, Gap' });
 	});
 
 	it('is no empty list of a C# option, whose readers have the word none for it', () => {

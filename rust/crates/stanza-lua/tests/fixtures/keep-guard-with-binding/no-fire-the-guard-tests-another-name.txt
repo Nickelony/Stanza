@@ -1,0 +1,6 @@
+=== before ===
+local customer = find(id)
+
+if not id then
+  return nil
+end

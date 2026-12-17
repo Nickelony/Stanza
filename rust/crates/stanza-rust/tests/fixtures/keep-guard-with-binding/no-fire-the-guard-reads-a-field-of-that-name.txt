@@ -1,0 +1,10 @@
+=== before ===
+fn show(order: &Order) -> Option<String> {
+    audit(order);
+    let customer = find(order.id);
+
+    if order.customer.is_none() {
+        return None;
+    }
+    customer
+}

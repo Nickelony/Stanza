@@ -19,6 +19,9 @@ internal sealed record FormatStep(
 	/// <summary>The files a check reports, or every file when unset.</summary>
 	public ImmutableArray<string> Scope { get; init; }
 
+	/// <summary>The variables each command runs with, beside those it inherits.</summary>
+	public ImmutableDictionary<string, string> Environment { get; init; } = ImmutableDictionary<string, string>.Empty;
+
 	/// <summary>The command that starts the CSharpier server of a source layout check; a test seam.</summary>
 	public ImmutableArray<string> Server { get; init; } = ["csharpier", "server"];
 

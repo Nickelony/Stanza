@@ -1,0 +1,14 @@
+=== before ===
+fn f() -> u8 {
+    let x = compute();
+
+    let y = map(|v| { fn x() -> u8 { 1 } x() + v });
+    y
+}
+=== after ===
+fn f() -> u8 {
+    let x = compute();
+
+    let y = map(|v| { fn x() -> u8 { 1 } x() + v });
+    y
+}

@@ -1,0 +1,24 @@
+=== before ===
+fn run() {
+    start();
+    /// The helper that ends the run.
+
+    fn finish() {}
+    total = 1;
+    // A plain comment.
+    /// The type that reports.
+
+    struct Report;
+}
+=== after ===
+fn run() {
+    start();
+
+    /// The helper that ends the run.
+    fn finish() {}
+    total = 1;
+
+    // A plain comment.
+    /// The type that reports.
+    struct Report;
+}

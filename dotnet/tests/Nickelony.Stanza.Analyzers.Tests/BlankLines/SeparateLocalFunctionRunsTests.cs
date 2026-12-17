@@ -20,6 +20,7 @@ public sealed class SeparateLocalFunctionRunsTests
 		+ "\tvoid DoThing()\n\t{\n\t}\n\n";
 
 	private static readonly IReadOnlyDictionary<string, ReportDiagnostic> s_on = TestRuleSets.Only(
+		DiagnosticDescriptors.SeparateMultiLineConstructs,
 		DiagnosticDescriptors.SeparateLocalFunctionRuns
 	);
 
@@ -169,10 +170,8 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(source, s_on);
 
 		Assert.HasCount(2, result.Diagnostics);
 	}
@@ -188,10 +187,8 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(source, s_on);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -213,21 +210,20 @@ public sealed class SeparateLocalFunctionRunsTests
 		);
 
 		// The gap above the multi-line function belongs to ZA0001, which is on, so only the gap above the run is reported.
-		AnalyzerRunResult owned = await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult owned =
+			await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(source, s_on);
 
 		Assert.HasCount(1, owned.Diagnostics);
 
-		AnalyzerRunResult handedOver = await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
+		AnalyzerRunResult handedOver =
+			await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
+				source,
 
-			TestRuleSets.WithOneOff(
-				on: [DiagnosticDescriptors.SeparateLocalFunctionRuns],
-				off: DiagnosticDescriptors.SeparateMultiLineConstructs
-			)
-		);
+				TestRuleSets.WithOneOff(
+					on: [DiagnosticDescriptors.SeparateLocalFunctionRuns],
+					off: DiagnosticDescriptors.SeparateMultiLineConstructs
+				)
+			);
 
 		Assert.HasCount(2, handedOver.Diagnostics);
 	}
@@ -265,10 +261,8 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(source, s_on);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -303,11 +297,15 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on,
-			analyzerConfigOptions: value is null ? null : new Dictionary<string, string> { [ModifiersKey] = value }
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<SeparateLocalFunctionRunsAnalyzer>(
+				source,
+				s_on,
+
+				analyzerConfigOptions: value is null
+					? null
+					: new Dictionary<string, string> { [ModifiersKey] = value }
+			);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -341,11 +339,12 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on,
-			analyzerConfigOptions: new Dictionary<string, string> { [ModifiersKey] = "split" }
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<SeparateLocalFunctionRunsAnalyzer>(
+				source,
+				s_on,
+				analyzerConfigOptions: new Dictionary<string, string> { [ModifiersKey] = "split" }
+			);
 
 		Assert.HasCount(3, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -376,11 +375,12 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on,
-			analyzerConfigOptions: new Dictionary<string, string> { [ModifiersKey] = "split" }
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<SeparateLocalFunctionRunsAnalyzer>(
+				source,
+				s_on,
+				analyzerConfigOptions: new Dictionary<string, string> { [ModifiersKey] = "split" }
+			);
 
 		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
@@ -400,11 +400,12 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
-			s_on,
-			analyzerConfigOptions: new Dictionary<string, string> { [ModifiersKey] = "split" }
-		);
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
+				source,
+				s_on,
+				analyzerConfigOptions: new Dictionary<string, string> { [ModifiersKey] = "split" }
+			);
 
 		Assert.HasCount(3, result.Diagnostics);
 	}
@@ -479,7 +480,11 @@ public sealed class SeparateLocalFunctionRunsTests
 		// With the earlier rule off, this rule takes the gap and writes the same text.
 		AnalyzerRunResult handedOver = await RoslynTestHarness.RunRunRulesAsync(
 			source,
-			TestRuleSets.WithOneOff(on: [DiagnosticDescriptors.SeparateLocalFunctionRuns], off: owner)
+
+			TestRuleSets.WithOneOff(
+				on: [DiagnosticDescriptors.SeparateLocalFunctionRuns],
+				off: owner
+			)
 		);
 
 		Assert.HasCount(1, handedOver.Diagnostics, name);
@@ -548,23 +553,41 @@ public sealed class SeparateLocalFunctionRunsTests
 				"""
 			);
 
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
-			source,
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<SeparateLocalFunctionRunsAnalyzer>(
+				source,
 
-			TestRuleSets.Only(
-				DiagnosticDescriptors.SeparateLocalFunctionRuns,
-				DiagnosticDescriptors.SeparateConditionalBlock
-			)
-		);
+				TestRuleSets.Only(
+					DiagnosticDescriptors.SeparateLocalFunctionRuns,
+					DiagnosticDescriptors.SeparateConditionalBlock
+				)
+			);
 
 		Assert.IsEmpty(result.Diagnostics, $"View [{view.Trim()}].");
 	}
 
+	// The source holds no await and no yield, so the rules of those kinds would only repeat each state.
+	private static readonly DiagnosticDescriptor[] s_gapRules =
+	[
+		.. TestRuleSets.RunRules.Except([
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateYieldRuns,
+		]),
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf, string Modifiers)> GapStates =>
+		from state in RuleStates.BuildRows(s_gapRules)
+		from modifiers in new[] { "merge", "split" }
+		select (state.Enabled, state.CrLf, modifiers);
+
 	[TestMethod]
-	[DataRow("merge")]
-	[DataRow("split")]
-	[Timeout(RoslynTestHarness.RunRuleMatrixTimeout)]
-	public async Task EveryStateOfTheRunRulesSettlesOnOneTextInEveryFixOrder(string modifiers)
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GapStates))]
+	public async Task TheRunRulesSettleOnOneTextInEveryFixOrder(
+		string enabled,
+		bool crlf,
+		string modifiers
+	)
 	{
 		string source = Method(
 			"""
@@ -594,18 +617,10 @@ public sealed class SeparateLocalFunctionRunsTests
 			"""
 		);
 
-		// The source holds no await and no yield, so the rules of those kinds would only repeat each state.
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
-
-			toggled:
-			[
-				.. TestRuleSets.RunRules.Except([
-					DiagnosticDescriptors.SeparateAwaitRuns,
-					DiagnosticDescriptors.SeparateYieldRuns,
-				]),
-			],
-
+			selection: (enabled, crlf),
+			toggled: s_gapRules,
 			analyzerConfigOptions: new Dictionary<string, string> { [ModifiersKey] = modifiers }
 		);
 	}

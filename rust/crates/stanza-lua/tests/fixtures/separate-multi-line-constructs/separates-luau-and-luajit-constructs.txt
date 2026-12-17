@@ -1,0 +1,32 @@
+=== before ===
+type Point = {
+  x: number,
+  y: number,
+}
+local origin: Point = { x = 0, y = 0 }
+local big = 0xFFFFFFFFFFULL
+for _, point in points do
+  if point.x < 0 then
+    continue
+  end
+  origin.x += point.x
+end
+local label = `{origin.x}, {origin.y}`
+=== after ===
+type Point = {
+  x: number,
+  y: number,
+}
+
+local origin: Point = { x = 0, y = 0 }
+local big = 0xFFFFFFFFFFULL
+
+for _, point in points do
+  if point.x < 0 then
+    continue
+  end
+
+  origin.x += point.x
+end
+
+local label = `{origin.x}, {origin.y}`

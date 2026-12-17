@@ -1,0 +1,6 @@
+=== before ===
+local function f()
+  -- stylua: ignore start
+  local a   = 1
+  -- stylua: ignore end
+end

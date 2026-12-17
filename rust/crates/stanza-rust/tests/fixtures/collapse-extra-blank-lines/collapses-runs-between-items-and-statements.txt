@@ -1,0 +1,33 @@
+=== before ===
+use std::fmt;
+
+
+struct Total(u32);
+
+
+
+impl Total {
+    fn add(&mut self, amount: u32) {
+        self.0 += amount;
+
+
+        // Keep the log after the sum.
+
+
+        log(self.0);
+    }
+}
+=== after ===
+use std::fmt;
+
+struct Total(u32);
+
+impl Total {
+    fn add(&mut self, amount: u32) {
+        self.0 += amount;
+
+        // Keep the log after the sum.
+
+        log(self.0);
+    }
+}

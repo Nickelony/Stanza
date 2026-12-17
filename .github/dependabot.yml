@@ -76,8 +76,22 @@ updates:
         patterns:
           - "*"
 
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns:
+          - "*"
+
   - package-ecosystem: dotnet-sdk
     directory: /dotnet
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: rust-toolchain
+    directory: /rust
     schedule:
       interval: monthly
 

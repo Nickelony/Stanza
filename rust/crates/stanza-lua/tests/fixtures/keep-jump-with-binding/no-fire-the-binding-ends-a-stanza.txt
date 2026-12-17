@@ -1,0 +1,7 @@
+=== before ===
+local function area(w, h)
+  audit(w, h)
+  local size = w * h
+
+  return size
+end

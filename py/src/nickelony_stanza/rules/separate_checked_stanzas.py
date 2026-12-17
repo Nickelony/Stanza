@@ -1,4 +1,4 @@
-"""ZA3012: separates a guard chain and the bindings it checks from neighboring statements."""
+"""ZA3023: separates a guard chain and the bindings it checks from neighboring statements."""
 
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
     if container.kind not in BODY_KINDS:
         return False
 
-    borders, _, _ = find_checked_stanza_gaps(container, context)
-
+    borders = find_checked_stanza_gaps(container, context).guard_borders
     if index not in borders:
         return False
 
@@ -28,7 +27,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 
 
 RULE = Rule(
-    code="ZA3012",
+    code="ZA3023",
     name="separate-checked-stanzas",
     level="opt-in",
     message="Add a blank line beside this checked stanza.",

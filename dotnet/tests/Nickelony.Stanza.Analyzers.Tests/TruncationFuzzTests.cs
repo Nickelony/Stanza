@@ -73,7 +73,6 @@ public sealed class TruncationFuzzTests
 			await SurviveAsync(batch);
 	}
 
-	// Each batch gets the budget of a whole test, so the time of a run grows with the fixtures and not against the budget.
 	private static async Task SurviveAsync(IReadOnlyList<string> batch)
 	{
 		HarnessBudget.Restart();

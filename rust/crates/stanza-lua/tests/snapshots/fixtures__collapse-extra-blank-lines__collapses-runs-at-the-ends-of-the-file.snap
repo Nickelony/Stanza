@@ -1,0 +1,6 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: collapse-extra-blank-lines (DeleteLines { lines: 1..3 })
+line 7: collapse-extra-blank-lines (DeleteLines { lines: 6..8 })

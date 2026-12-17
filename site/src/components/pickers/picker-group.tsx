@@ -6,6 +6,7 @@ import type { PickerGroupProps } from './types.ts';
 /** One group of joined buttons, which are radio buttons the page styles, whose choice is a property of the package. */
 export function PickerGroup<V extends string>(props: PickerGroupProps<V>) {
 	const { name, title, values, labels, value, hint, disabled = false, tight = false, onPick } = props;
+
 	const group = useRef<HTMLDivElement>(null);
 
 	const pick = (choice: V): void => {

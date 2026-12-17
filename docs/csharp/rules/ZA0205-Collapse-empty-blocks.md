@@ -1,6 +1,6 @@
 # ZA0205 - Collapse empty blocks
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Joins a pair of braces that sit on separate lines,
 with nothing but whitespace between them, into `{ }`.
 

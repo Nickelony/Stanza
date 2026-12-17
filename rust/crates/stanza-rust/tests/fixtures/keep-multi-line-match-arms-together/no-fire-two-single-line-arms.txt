@@ -1,0 +1,8 @@
+=== before ===
+fn describe(state: State) -> &'static str {
+    match state {
+        State::Pending => "pending",
+
+        State::Shipped => "shipped",
+    }
+}

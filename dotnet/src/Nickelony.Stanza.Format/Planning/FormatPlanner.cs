@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.IO;
 using System.Linq;
+using Nickelony.Stanza.Markup.Core;
+using Nickelony.Stanza.Markup.Core.Options;
 using Nickelony.Stanza.Shared;
 
 namespace Nickelony.Stanza.Format.Planning;
@@ -15,10 +16,52 @@ internal static class FormatPlanner
 	public static readonly ImmutableArray<string> BodyRules = ["ZA0301", "ZA0302", "ZA0303", "ZA0304", "ZA0305", "ZA0306", "ZA0307"];
 
 	/// <summary>
+	/// The rules with a fix whose layout CSharpier undoes, so a CSharpier run cannot leave the fix to the user.
+	/// </summary>
+	/// <seealso href="https://github.com/Nickelony/Stanza/blob/main/docs/csharp/Working-with-formatters.md#layout-that-csharpier-undoes"/>
+	public static readonly ImmutableArray<CSharpierUndoneRule> CSharpierUndoneRules =
+	[
+		new("ZA0016"),
+		new("ZA0020"),
+		new("ZA0101"),
+		new("ZA0141"),
+		new("ZA0151"),
+		new("ZA0161"),
+		new("ZA0171"),
+		new("ZA0197"),
+		new("ZA0199"),
+		new("ZA0201"),
+		new("ZA0307"),
+		new("ZA0402", OptionKey: OptionKeys.ConditionalBlockPadding, Value: "padded"),
+		new("ZA2009"),
+	];
+
+	/// <summary>The ID of the reset rule, which only a <c>--reset</c> run enables.</summary>
+	/// <seealso href="https://github.com/Nickelony/Stanza/blob/main/docs/csharp/Format-command-reference.md#reset"/>
+	public const string ResetRule = "ZA0099";
+
+	/// <summary>
+	/// The variable that MSBuild reads as the property which adds the file enabling <see cref="ResetRule"/>.
+	/// </summary>
+	public const string ResetVariable = "StanzaResetBlankLines";
+
+	/// <summary>The markup IDs that only <c>stanza-markup</c> reports, which no analyzer descriptor has.</summary>
+	public static readonly ImmutableArray<string> MarkupToolRules =
+	[
+		MarkupDiagnostics.ReportUnreadableFileId,
+		MarkupDiagnostics.ReprintDocumentationMemberBodyId,
+	];
+
+	/// <summary>
 	/// The style passes leave out IDE0130, whose fix changes a namespace declaration to match the file's directory,
 	/// as <c>dotnet format</c> stops on that fix.
 	/// </summary>
-	private static readonly ImmutableArray<string> s_styleExclusions = ["--exclude-diagnostics", "IDE0130"];
+	private const string StyleExclusion = "IDE0130";
+	private const string ExcludeOption = "--exclude-diagnostics";
+	private const string MarkupRulePrefix = "ZA";
+	private const string StyleRulePrefix = "IDE";
+	private const string ReportOnlyTitle = "Listed rules";
+	private const string ReportOnlyMarkupTitle = "Listed rules (markup files)";
 
 	/// <summary>
 	/// The code <c>dotnet format --verify-no-changes</c> exits with when it would change a file; 1 means it failed.
@@ -35,21 +78,6 @@ internal static class FormatPlanner
 	private const string SourceLayoutTitle = "Source layout (CSharpier, blank lines aside)";
 	private const string LocalToolsTitle = "Local tools";
 	private const string RestoreTitle = "Restore";
-
-	/// <summary>The extensions of the files CSharpier lays out, as the pinned version's check names them.</summary>
-	public static readonly ImmutableHashSet<string> LayoutExtensions = ImmutableHashSet.Create(
-		StringComparer.OrdinalIgnoreCase,
-		".cs",
-		".csx",
-		".xaml",
-		".axaml",
-		".csproj",
-		".props",
-		".targets",
-		".xml",
-		".config",
-		".slnx"
-	);
 
 	public static FormatLayout ResolveLayout(FormatOptions options, bool hasCSharpier) =>
 		options.Layout ?? (hasCSharpier ? FormatLayout.CSharpier : FormatLayout.Whitespace);
@@ -86,10 +114,14 @@ internal static class FormatPlanner
 		ImmutableArray<string> inDirectory = [.. facts.InScopeFiles.Where(path => IsInDirectory(directory, path))];
 		FormatFacts directoryFacts = facts with { InScopeFiles = inDirectory };
 
-		ImmutableArray<FormatTarget> targets = FormatTargets.ForSelectedSources(facts, [.. facts.InScopeFiles.Where(IsSource)]);
+		ImmutableArray<FormatTarget> targets = FormatTargets.ForSelectedSources(facts, CollectSources(facts));
 
 		ImmutableArray<ImmutableArray<string>> layoutCommands = BuildScopedLayoutCommands(directoryFacts, layout, targets);
-		ImmutableArray<ImmutableArray<string>> markupCommands = BuildMarkupFileCommands(directoryFacts, ["stanza-markup", "check", "--strict", "--"]);
+
+		ImmutableArray<ImmutableArray<string>> markupCommands = BuildMarkupFileCommands(
+			directoryFacts,
+			["stanza-markup", "check", "--strict", .. BuildMarkupExclusion(facts)]
+		);
 
 		List<FormatStep> steps = [];
 
@@ -98,13 +130,16 @@ internal static class FormatPlanner
 
 		AddRestore(steps, facts, targets);
 
-		steps.Add(ForRuleCheck("Analyzers", targets, "analyzers"));
-		steps.Add(ForRuleCheck("IDE style rules", targets, "style"));
+		steps.Add(ForRuleCheck(title: "Analyzers", targets, pass: "analyzers", reportOnly: facts.ReportOnly));
+		steps.Add(ForRuleCheck(title: "IDE style rules", targets, pass: "style", reportOnly: facts.ReportOnly));
 
-		if (ForLayoutCheck(layout, directory, commands: layoutCommands, scope: facts.SelectedFiles) is { } layoutCheck)
+		ImmutableArray<string> scope = facts.LayoutScan is { ReportEmpty: true } ? default : facts.SelectedFiles;
+
+		if (ForLayoutCheck(layout, directory, commands: layoutCommands, scope) is { } layoutCheck)
 			steps.Add(layoutCheck);
 
 		steps.Add(ForMarkupCheck(directory, markupCommands));
+		steps.AddRange(PlanReportOnly(facts, targets, directory, markupCommands: BuildMarkupReportCommands(directoryFacts, whole: false)));
 
 		if (!facts.SelectedFiles.IsEmpty)
 		{
@@ -136,7 +171,7 @@ internal static class FormatPlanner
 		[
 			.. BuildFileCommands(
 					["csharpier", "check"],
-					facts.InScopeFiles.Where(IsLaidOut).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
+					CollectLayoutFiles(facts).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
 				)
 				.Select(static command => (ImmutableArray<string>)[.. command, "--log-format", "MsBuild"]),
 		];
@@ -153,8 +188,8 @@ internal static class FormatPlanner
 
 		AddRestore(steps, facts, solution);
 
-		steps.Add(ForRuleCheck("Analyzers", solution, "analyzers"));
-		steps.Add(ForRuleCheck("IDE style rules", solution, "style"));
+		steps.Add(ForRuleCheck(title: "Analyzers", targets: solution, pass: "analyzers", reportOnly: facts.ReportOnly));
+		steps.Add(ForRuleCheck(title: "IDE style rules", targets: solution, pass: "style", reportOnly: facts.ReportOnly));
 
 		// The Stanza rules put back blank lines that CSharpier drops, so a source's gaps of one blank line or none are not compared.
 		ImmutableArray<ImmutableArray<string>> layoutCommands = layout switch
@@ -169,7 +204,9 @@ internal static class FormatPlanner
 
 		// A markup warning that no write can fix still fails a check, so the check passes `--strict`.
 		if (facts.HasMarkup)
-			steps.Add(ForMarkupCheck(directory, ToCommands("stanza-markup", "check", ".", "--strict")));
+			steps.Add(ForMarkupCheck(directory, ToCommands(["stanza-markup", "check", ".", "--strict", .. BuildMarkupExclusion(facts)])));
+
+		steps.AddRange(PlanReportOnly(facts, targets: solution, directory, markupCommands: BuildMarkupReportCommands(facts, whole: true)));
 
 		steps.Add(ForCheck("Line endings", FormatStepKind.LineEndings));
 		steps.Add(ForCheck("Merge markers", FormatStepKind.Markers));
@@ -206,6 +243,9 @@ internal static class FormatPlanner
 	public static ImmutableArray<string> CollectSkippedSources(ImmutableArray<string> selected, ImmutableArray<string> inScope) =>
 		[.. selected.Where(IsSource).Except(inScope, PathComparison.Comparer)];
 
+	private static ImmutableArray<string> CollectSources(FormatFacts facts) =>
+		facts.SolutionSources.IsDefault ? [.. facts.InScopeFiles.Where(IsSource)] : facts.SolutionSources;
+
 	private static ImmutableArray<FormatStep> PlanWrite(FormatOptions options, FormatFacts facts, FormatLayout layout)
 	{
 		// A default run formats what the check reads: a source through the projects that compile it, wherever it lies,
@@ -213,7 +253,7 @@ internal static class FormatPlanner
 		string directory = GetSolutionDirectory(facts.Solution);
 		FormatFacts directoryFacts = facts with { InScopeFiles = [.. facts.InScopeFiles.Where(path => IsInDirectory(directory, path))] };
 
-		ImmutableArray<string> sources = [.. facts.InScopeFiles.Where(IsSource)];
+		ImmutableArray<string> sources = CollectSources(facts);
 		ImmutableArray<FormatTarget> targets = options.IsWhole ? FormatTargets.ForSolution(facts) : FormatTargets.ForSelectedSources(facts, sources);
 
 		ImmutableArray<ImmutableArray<string>> layoutCommands = BuildLayoutCommands(options, facts: directoryFacts, layout, targets);
@@ -234,10 +274,13 @@ internal static class FormatPlanner
 
 		ImmutableArray<ImmutableArray<string>> allButBodies = BuildFormatCommands(
 			targets,
-			["analyzers", "--severity", "info", "--exclude-diagnostics", .. BodyRules]
+			["analyzers", "--severity", "info", .. BuildExclusion([.. BodyRules, .. facts.ReportOnly])]
 		);
 
-		ImmutableArray<ImmutableArray<string>> styleFixes = BuildFormatCommands(targets, ["style", "--severity", "info", .. s_styleExclusions]);
+		ImmutableArray<ImmutableArray<string>> styleFixes = BuildFormatCommands(
+			targets,
+			["style", "--severity", "info", .. BuildStyleExclusion(facts.ReportOnly)]
+		);
 
 		string layoutTitle = layout == FormatLayout.CSharpier ? "CSharpier" : "Whitespace";
 		string layoutDirectory = layout == FormatLayout.CSharpier ? directory : RootDirectory;
@@ -246,6 +289,16 @@ internal static class FormatPlanner
 
 		AddLocalTools(steps, facts, layout);
 		AddRestore(steps, facts, targets);
+
+		if (options.Reset)
+		{
+			steps.Add(
+				ForCommands("Reset blank lines", BuildFormatCommands(targets, ["analyzers", "--severity", "info", "--diagnostics", ResetRule])) with
+				{
+					Environment = ImmutableDictionary<string, string>.Empty.Add(ResetVariable, "true"),
+				}
+			);
+		}
 
 		// The fixes and the IDE style fixes run first, so the layout step lays out the code they write.
 		// The body shapes judge the layout's lines, the layout step lays out the bodies they write,
@@ -259,7 +312,7 @@ internal static class FormatPlanner
 			steps.Add(markers);
 
 		steps.Add(ForCommands(layoutTitle, layoutCommands) with { WorkingDirectory = layoutDirectory });
-		steps.Add(ForCommands("Body shapes", BuildFormatCommands(targets, ["analyzers", "--severity", "info", "--diagnostics", .. BodyRules])));
+		steps.Add(ForCommands("Body shapes", BuildBodyShapeCommands(targets, facts)));
 
 		// The layout step runs again over the bodies the body shapes wrote, so a run that formats no project has none to lay out.
 		if (!targets.IsEmpty)
@@ -318,7 +371,7 @@ internal static class FormatPlanner
 		// Each path starts with `./`, as CSharpier reads a name that starts with `@` as a response file.
 		return BuildFileCommands(
 			["csharpier", "format"],
-			facts.InScopeFiles.Where(IsLaidOut).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
+			CollectLayoutFiles(facts).Select(path => ArgumentPath.ToPrefixed(ToDirectoryPath(directory, path)))
 		);
 	}
 
@@ -328,12 +381,12 @@ internal static class FormatPlanner
 			return [];
 
 		if (options.IsWhole)
-			return ToCommands("stanza-markup", "format", ".");
+			return ToCommands(["stanza-markup", "format", ".", .. BuildMarkupExclusion(facts)]);
 
-		return BuildMarkupFileCommands(facts, ["stanza-markup", "format", "--"]);
+		return BuildMarkupFileCommands(facts, ["stanza-markup", "format", .. BuildMarkupExclusion(facts)]);
 	}
 
-	/// <summary>The changed markup files of the solution's directory, as the commands there read them.</summary>
+	/// <summary>The selected markup files of the solution's directory, as the commands there read them.</summary>
 	private static ImmutableArray<ImmutableArray<string>> BuildMarkupFileCommands(FormatFacts facts, ImmutableArray<string> command)
 	{
 		if (!facts.HasMarkup)
@@ -341,9 +394,15 @@ internal static class FormatPlanner
 
 		string directory = GetSolutionDirectory(facts.Solution);
 
-		IEnumerable<string> markupFiles = facts.InScopeFiles.Where(MarkupFileExtensions.IsMarkup).Select(path => ToDirectoryPath(directory, path));
+		if (facts.MarkupScan is { IsDirectory: true } scan)
+			return ToCommands([.. command, .. scan.Paths.Select(static path => $"--exclude={path}"), "--", "."]);
 
-		return BuildFileCommands(command, markupFiles);
+		// Only stanza-markup knows which files a profile key claims, including names without an extension.
+		IEnumerable<string> candidates = facts.MarkupScan is { } files
+			? files.Paths
+			: facts.InScopeFiles.Select(path => ToDirectoryPath(directory, path));
+
+		return BuildFileCommands([.. command, "--"], candidates.Select(ArgumentPath.ToProtected));
 	}
 
 	/// <summary>Writes a path below the directory relative to it, as a command that runs there reads it.</summary>
@@ -366,20 +425,145 @@ internal static class FormatPlanner
 
 	public static bool IsSource(string path) => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
 
-	private static bool IsLaidOut(string path) => LayoutExtensions.Contains(Path.GetExtension(path));
+	private static ImmutableArray<string> CollectLayoutFiles(FormatFacts facts) => facts.LayoutScan?.Files ?? facts.InScopeFiles;
 	private static FormatStep ForCommand(string title, params ImmutableArray<string> command) => ForCommands(title, ToCommands(command));
 	private static ImmutableArray<ImmutableArray<string>> ToCommands(params ImmutableArray<string> command) => [command];
 
 	/// <summary>A rule check of the solution, or of the changed sources, a shared one once through each view.</summary>
-	private static FormatStep ForRuleCheck(string title, ImmutableArray<FormatTarget> targets, string pass)
+	private static FormatStep ForRuleCheck(string title, ImmutableArray<FormatTarget> targets, string pass, ImmutableArray<string> reportOnly)
 	{
 		return new FormatStep(
 			Title: title,
 			Kind: FormatStepKind.Diagnostics,
-			Commands: BuildFormatCommands(targets, [pass, "--verify-no-changes", "--severity", "info", .. pass == "style" ? s_styleExclusions : []]),
+
+			Commands: BuildFormatCommands(
+				targets,
+				[pass, "--verify-no-changes", "--severity", "info", .. pass == "style" ? BuildStyleExclusion(reportOnly) : BuildExclusion(reportOnly)]
+			),
+
 			Watched: [],
 			ChangeExitCodes: [DotnetFormatChangeExitCode],
 			WorkingDirectory: RootDirectory
+		);
+	}
+
+	/// <summary>
+	/// The body-shape rules a run applies, which leave out the listed ones; a run with none left has no pass.
+	/// </summary>
+	private static ImmutableArray<ImmutableArray<string>> BuildBodyShapeCommands(ImmutableArray<FormatTarget> targets, FormatFacts facts)
+	{
+		ImmutableArray<string> rules = [.. BodyRules.Except(facts.ReportOnly, StringComparer.Ordinal)];
+		return rules.IsEmpty ? [] : BuildFormatCommands(targets, ["analyzers", "--severity", "info", "--diagnostics", .. rules]);
+	}
+
+	/// <summary>The option that leaves the IDs out of a <c>dotnet format</c> pass, or nothing for no ID.</summary>
+	private static ImmutableArray<string> BuildExclusion(IEnumerable<string> ids)
+	{
+		ImmutableArray<string> distinct = [.. ids.Distinct(StringComparer.Ordinal)];
+		return distinct.IsEmpty ? [] : [ExcludeOption, .. distinct];
+	}
+
+	private static ImmutableArray<string> BuildStyleExclusion(ImmutableArray<string> reportOnly) => BuildExclusion([StyleExclusion, .. reportOnly]);
+
+	/// <summary>
+	/// The IDs <c>stanza-markup</c> can judge, which are the <c>ZA</c> ones, as one list for its option.
+	/// </summary>
+	private static ImmutableArray<string> GetMarkupRules(FormatFacts facts) =>
+		[.. facts.ReportOnly.Where(static id => id.StartsWith(MarkupRulePrefix, StringComparison.Ordinal))];
+
+	private static ImmutableArray<string> BuildMarkupExclusion(FormatFacts facts) =>
+		GetMarkupRules(facts) is { IsEmpty: false } rules ? [ExcludeOption, string.Join(',', rules)] : [];
+
+	/// <summary>
+	/// Prints the findings of the markup rules a team keeps by hand, in the shape that names each rule.
+	/// </summary>
+	private static ImmutableArray<ImmutableArray<string>> BuildMarkupReportCommands(FormatFacts facts, bool whole)
+	{
+		ImmutableArray<string> rules = GetMarkupRules(facts);
+
+		if (!facts.HasMarkup || rules.IsEmpty)
+			return [];
+
+		ImmutableArray<string> report = ["--format", "msbuild", "--diagnostics", string.Join(',', rules)];
+
+		return whole ? ToCommands(["stanza-markup", "check", ".", .. report]) : BuildMarkupFileCommands(facts, ["stanza-markup", "check", .. report]);
+	}
+
+	/// <summary>
+	/// The steps that print the findings of the listed rules, apart from the checks that fail:
+	/// the rule passes of <c>dotnet format</c>, then the markup files.
+	/// </summary>
+	private static ImmutableArray<FormatStep> PlanReportOnly(
+		FormatFacts facts,
+		ImmutableArray<FormatTarget> targets,
+		string directory,
+		ImmutableArray<ImmutableArray<string>> markupCommands
+	)
+	{
+		ImmutableArray<string> analyzerRules = [.. facts.ReportOnly.Where(static id => !IsStyleRule(id) && !MarkupToolRules.Contains(id))];
+		ImmutableArray<string> styleRules = [.. facts.ReportOnly.Where(static id => IsStyleRule(id) && id != StyleExclusion)];
+
+		ImmutableArray<ImmutableArray<string>> ruleCommands =
+		[
+			.. analyzerRules.IsEmpty
+				? []
+				: BuildFormatCommands(targets, ["analyzers", "--verify-no-changes", "--severity", "info", "--diagnostics", .. analyzerRules]),
+
+			.. styleRules.IsEmpty
+				? []
+				: BuildFormatCommands(targets, ["style", "--verify-no-changes", "--severity", "info", "--diagnostics", .. styleRules]),
+		];
+
+		List<FormatStep> steps = [];
+
+		if (!ruleCommands.IsEmpty)
+		{
+			steps.Add(
+				ForReportOnly(
+					title: ReportOnlyTitle,
+					commands: ruleCommands,
+					workingDirectory: RootDirectory,
+					changeExitCodes: [DotnetFormatChangeExitCode]
+				)
+			);
+		}
+
+		if (!markupCommands.IsEmpty)
+		{
+			steps.Add(
+				ForReportOnly(
+					title: ReportOnlyMarkupTitle,
+					commands: markupCommands,
+					workingDirectory: directory,
+
+					// Without --strict, stanza-markup exits with 2 only when it fails, never for a finding.
+					changeExitCodes: [ToolHost.NeedsFormattingExitCode]
+				)
+			);
+		}
+
+		return [.. steps];
+	}
+
+	private static bool IsStyleRule(string id) => id.StartsWith(StyleRulePrefix, StringComparison.Ordinal);
+
+	/// <summary>
+	/// A listed finding passes the check, but a command that exits with an unexpected code ends the run.
+	/// </summary>
+	private static FormatStep ForReportOnly(
+		string title,
+		ImmutableArray<ImmutableArray<string>> commands,
+		string workingDirectory,
+		ImmutableArray<int> changeExitCodes
+	)
+	{
+		return new(
+			Title: title,
+			Kind: FormatStepKind.ReportOnly,
+			Commands: commands,
+			Watched: [],
+			ChangeExitCodes: changeExitCodes,
+			WorkingDirectory: workingDirectory
 		);
 	}
 

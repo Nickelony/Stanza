@@ -16,7 +16,7 @@ internal static class BlankLineCheckedStanzas
 		Assertion,
 	}
 
-	public readonly record struct Stanza(int Start, int FirstCheck, int End, bool AssertsOnly);
+	public readonly record struct Stanza(int Start, int FirstCheck, int End, bool AssertsOnly, bool StartsWithAssertion);
 
 	/// <summary>Caches the stanzas of a container, a read that binds each statement.</summary>
 	public sealed class Reading(object gate)
@@ -34,7 +34,7 @@ internal static class BlankLineCheckedStanzas
 	/// <remarks>
 	/// One stanza can end where the next starts, and that gap is still one gap.
 	/// </remarks>
-	public static ImmutableArray<int> ReadBoundaries(ContainerContext container)
+	public static ImmutableArray<int> ReadBoundaries(ContainerContext container, StanzaRule rule)
 	{
 		ImmutableArray<int>.Builder boundaries = ImmutableArray.CreateBuilder<int>();
 
@@ -46,6 +46,9 @@ internal static class BlankLineCheckedStanzas
 
 		foreach (Stanza stanza in container.CheckedStanzas)
 		{
+			if (stanza.AssertsOnly != (rule.Descriptor == DiagnosticDescriptors.SeparateNarrowingAssertionStanza))
+				continue;
+
 			if (stanza.Start > 0)
 				Add(stanza.Start);
 
@@ -56,7 +59,7 @@ internal static class BlankLineCheckedStanzas
 		return boundaries.ToImmutable();
 	}
 
-	/// <summary>Reads the binding gaps of checked groups claimed by an enabled keeper.</summary>
+	/// <summary>Reads the binding gaps of checked groups claimed by a keeper that is on.</summary>
 	public static ImmutableHashSet<int> ReadConnectedBindingGaps(ContainerContext container, StanzaRule? askingKeeper = null)
 	{
 		if (
@@ -72,8 +75,7 @@ internal static class BlankLineCheckedStanzas
 		foreach (Stanza stanza in container.CheckedStanzas)
 		{
 			StanzaRule? keeper =
-				stanza.AssertsOnly || BlankLineKeptPairs.IsEligibleAssertion(container, stanza.FirstCheck)
-					? StanzaRules.KeepNarrowingAssertionWithBinding
+				stanza.StartsWithAssertion ? StanzaRules.KeepNarrowingAssertionWithBinding
 				: container.Siblings[stanza.FirstCheck] is IfStatementSyntax ? StanzaRules.KeepGuardWithBinding
 				: null;
 
@@ -142,7 +144,16 @@ internal static class BlankLineCheckedStanzas
 				start--;
 			}
 
-			stanzas.Add(new Stanza(Start: start, FirstCheck: first, End: index, AssertsOnly: assertsOnly));
+			// A narrowing throw helper remains a guard for the separators, but can open an assertion group for the keeper.
+			stanzas.Add(
+				new Stanza(
+					Start: start,
+					FirstCheck: first,
+					End: index,
+					AssertsOnly: assertsOnly,
+					StartsWithAssertion: assertsOnly || BlankLineKeptPairs.IsEligibleAssertion(container, first)
+				)
+			);
 		}
 
 		return stanzas.ToImmutable();
@@ -227,20 +238,32 @@ internal static class BlankLineCheckedStanzas
 			: BlankLineKeptPairs.ReadValueNames(condition, container.Context.SemanticModel);
 	}
 
-	public static ImmutableHashSet<int> ReadAskedBoundaries(ContainerContext container, StanzaRule askingRule)
+	public static ImmutableHashSet<int> ReadAskedBoundaries(ContainerContext container, StanzaRule askingRule, bool forRuns = false)
 	{
-		if (
-			StanzaRuleState.FindJudgingReadRule(askingRule, DiagnosticDescriptors.SeparateCheckedStanza, container.Kind) is not { } owner
-			|| StanzaRuleState.IsRuleDisabled(container, container.Options, owner)
-		)
+		ImmutableHashSet<int>.Builder boundaries = ImmutableHashSet.CreateBuilder<int>();
+
+		void Collect(DiagnosticDescriptor descriptor)
 		{
-			return [];
+			StanzaRule? owner =
+				forRuns && askingRule.Descriptor == descriptor
+					? askingRule
+					: StanzaRuleState.FindJudgingReadRule(askingRule, descriptor, container.Kind);
+
+			if (owner is null || StanzaRuleState.IsRuleDisabled(container, container.Options, owner))
+				return;
+
+			bool IsOn(int boundary) =>
+				!StanzaRuleState.IsOffAt(scope: container, options: container.Options, rule: owner, position: container.Siblings[boundary].SpanStart);
+
+			ImmutableArray<int> edges = [.. ReadBoundaries(container, owner).Where(IsOn)];
+
+			// A run reads the original edges. Other rules yield at the gap above a kept group.
+			boundaries.UnionWith(forRuns ? edges : BlankLineKeptPairs.ReadDisplacedBoundaries(container, edges).Where(IsOn));
 		}
 
-		bool IsOn(int boundary) =>
-			!StanzaRuleState.IsOffAt(scope: container, options: container.Options, rule: owner, position: container.Siblings[boundary].SpanStart);
+		Collect(DiagnosticDescriptors.SeparateCheckedStanza);
+		Collect(DiagnosticDescriptors.SeparateNarrowingAssertionStanza);
 
-		// The rule asks above a kept group for an edge inside it, so the rules that yield to it yield there.
-		return [.. BlankLineKeptPairs.ReadOuterBoundaries(container, [.. ReadBoundaries(container).Where(IsOn)]).Where(IsOn)];
+		return boundaries.ToImmutable();
 	}
 }

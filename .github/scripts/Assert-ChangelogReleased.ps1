@@ -15,6 +15,9 @@
 .PARAMETER Path
 	The changelog to check; defaults to CHANGELOG.md at the root of the repository.
 
+.PARAMETER TagPrefix
+	What the release tag of the product puts before the version; defaults to the `v` of the C# packages.
+
 .EXAMPLE
 	./.github/scripts/Assert-ChangelogReleased.ps1 -Version 0.9.0
 #>
@@ -23,7 +26,9 @@ param(
 	[Parameter(Mandatory = $true)]
 	[string] $Version,
 
-	[string] $Path = (Join-Path $PSScriptRoot '../../CHANGELOG.md')
+	[string] $Path = (Join-Path $PSScriptRoot '../../CHANGELOG.md'),
+
+	[string] $TagPrefix = 'v'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,13 +37,14 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Get-ChangelogHeadingPattern.ps1')
 
 $escaped = [regex]::Escape($Version)
+$prefix = [regex]::Escape($TagPrefix)
 $lines = @(Get-Content -LiteralPath $Path)
 
 # A version links a compare range, or the release tag for the first release.
 $expected = [ordered]@{
 	"the '## [Unreleased]' heading" = '^##\s*\[Unreleased\]\s*$'
-	"the '[$Version]' link" = "^\[$escaped\]: https://github\.com/[^/]+/[^/]+/(compare/v\S+\.\.\.v$escaped|releases/tag/v$escaped)\s*$"
-	"the '[Unreleased]' link" = "^\[Unreleased\]: https://github\.com/[^/]+/[^/]+/compare/v$escaped\.\.\.HEAD\s*$"
+	"the '[$Version]' link" = "^\[$escaped\]: https://github\.com/[^/]+/[^/]+/(compare/$prefix\S+\.\.\.$prefix$escaped|releases/tag/$prefix$escaped)\s*$"
+	"the '[Unreleased]' link" = "^\[Unreleased\]: https://github\.com/[^/]+/[^/]+/compare/$prefix$escaped\.\.\.HEAD\s*$"
 }
 
 $missing = @()
@@ -66,6 +72,9 @@ while ($nextIndex -lt $lines.Count -and [string]::IsNullOrWhiteSpace($lines[$nex
 	$nextIndex++
 }
 
-if ($nextIndex -ge $lines.Count -or $lines[$nextIndex] -notmatch (Get-ChangelogHeadingPattern -Version $Version -Dated)) {
+if ($nextIndex -lt $lines.Count -and $lines[$nextIndex] -match (Get-ChangelogHeadingPattern -Version $Version -Dated)) {
+	Assert-ChangelogDate $Matches['date']
+}
+else {
 	throw "$Path is not ready for the release of ${Version}; the '## [Unreleased]' heading is not directly followed by the '## [$Version] - <date>' heading."
 }

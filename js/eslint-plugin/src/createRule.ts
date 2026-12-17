@@ -5,11 +5,15 @@ import type { StanzaRule } from './stanzaRule.ts';
 
 import type { OwnedGap } from './analysis/claimTypes.ts';
 import type { RuleName } from './analysis/ruleNames.ts';
-import type { Session } from './analysis/session.ts';
+import { endRegistration, type Session } from './analysis/session.ts';
 
 interface RuleDefinition<Options extends readonly unknown[], MessageId extends string> {
 	readonly name: string;
-	readonly meta: Omit<TSESLint.RuleMetaData<MessageId, unknown, Options>, 'docs'> & { readonly docs: { readonly description: string } };
+
+	readonly meta: Omit<TSESLint.RuleMetaData<MessageId, unknown, Options>, 'docs'> & {
+		readonly docs: { readonly description: string; readonly opposite?: string };
+	};
+
 	readonly create: (context: Readonly<TSESLint.RuleContext<MessageId, Options>>, options: Readonly<Options>) => TSESLint.RuleListener;
 }
 
@@ -68,7 +72,18 @@ export function createRule<Options extends readonly unknown[], MessageId extends
 
 		create(context) {
 			const typedContext = context as unknown as Readonly<TSESLint.RuleContext<MessageId, Options>>;
-			return create(typedContext, applyDefaults(defaults, context.options)) as Rule.RuleListener;
+			const { Program, ...listeners } = create(typedContext, applyDefaults(defaults, context.options));
+
+			const listener: TSESLint.RuleListener = {
+				...listeners,
+
+				Program(node) {
+					endRegistration(typedContext.sourceCode, typedContext.settings);
+					Program?.(node);
+				},
+			};
+
+			return listener as Rule.RuleListener;
 		},
 	};
 }

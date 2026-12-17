@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 6: separate-import-section (InsertBlankLine { before: 5 })
+line 10: separate-import-section (InsertBlankLine { before: 9 })

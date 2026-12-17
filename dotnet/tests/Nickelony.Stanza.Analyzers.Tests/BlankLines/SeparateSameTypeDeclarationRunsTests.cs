@@ -15,6 +15,57 @@ public sealed class SeparateSameTypeDeclarationRunsTests
 	);
 
 	[TestMethod]
+	[DataRow(null, "var (a, b)", true)]
+	[DataRow("split", "var (a, b)", true)]
+	[DataRow("merge", "var (a, b)", false)]
+	[DataRow("merge", "(var a, var b)", false)]
+	[DataRow("merge", "(int a, int b)", true)]
+	public async Task OnlyInferredDeconstructionsCanMergeWithVarRuns(
+		string? shape,
+		string target,
+		bool separates
+	)
+	{
+		string source = $$"""
+			class C
+			{
+				void M()
+				{
+					var first = 1;
+					var second = 2;
+					{{target}} = (3, 4);
+				}
+			}
+			""";
+
+		string fixedSource = $$"""
+			class C
+			{
+				void M()
+				{
+					var first = 1;
+					var second = 2;
+
+					{{target}} = (3, 4);
+				}
+			}
+			""";
+
+		Dictionary<string, string>? options = shape is null
+			? null
+			: new() { ["stanza_declaration_shapes"] = shape };
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<SeparateSameTypeDeclarationRunsAnalyzer>(
+				source,
+				s_on,
+				options
+			);
+
+		RoslynTestHarness.AssertFixedText(separates ? fixedSource : source, result);
+	}
+
+	[TestMethod]
 	public async Task AModifierBoundaryIsLeftToTheModifierRuleWhileItIsOn()
 	{
 		const string source = """
@@ -366,7 +417,15 @@ public sealed class SeparateSameTypeDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateSameTypeDeclarationRunsAnalyzer>(source, s_on);
+			await RoslynTestHarness.RunAsync<SeparateSameTypeDeclarationRunsAnalyzer>(
+				source,
+
+				TestRuleSets.Only(
+					DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+					DiagnosticDescriptors.SeparateDeclarationRuns,
+					DiagnosticDescriptors.SeparateMemberGroups
+				)
+			);
 
 		Assert.IsEmpty(
 			result.Diagnostics,
@@ -551,14 +610,32 @@ public sealed class SeparateSameTypeDeclarationRunsTests
 			""";
 
 		AnalyzerRunResult alone =
-			await RoslynTestHarness.RunAsync<SeparateSameTypeDeclarationRunsAnalyzer>(source, s_on);
+			await RoslynTestHarness.RunAsync<SeparateSameTypeDeclarationRunsAnalyzer>(
+				source,
 
-		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(source);
+				TestRuleSets.Only(
+					DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+					DiagnosticDescriptors.SeparateRegionMarker
+				)
+			);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			TestRuleSets.GroupingRules
+		);
 
 		Assert.IsEmpty(alone.Diagnostics, "The marker ends the run, so the rule reports nothing.");
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 
-		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(expected: fixedSource, source);
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
+			expected: fixedSource,
+			source,
+
+			new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = TestRuleSets.GroupingRules,
+			}
+		);
 	}
 
 	[TestMethod]

@@ -4,12 +4,13 @@ import type { Container, Unit } from './types.ts';
 
 /** Tells whether a container holds exactly two single-line units, with nothing between them but whitespace. */
 export function holdsTwoSingleLineUnits(container: Container): boolean {
-	const [first, second] = container.units;
-	const [gap] = container.gaps;
+	const skip = container.units[0]?.isHeader === true ? 1 : 0;
+	const [first, second] = container.units.slice(skip);
+	const gap = container.gaps[skip];
 
 	if (
 		!(statementKinds.has(container.kind) || memberKinds.has(container.kind)) ||
-		container.units.length !== 2 ||
+		container.units.length - skip !== 2 ||
 		first === undefined ||
 		second === undefined ||
 		gap === undefined

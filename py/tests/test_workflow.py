@@ -1,15 +1,24 @@
-"""The workflow runs on the files the tests read and runs every check the development notes list."""
+"""The workflow runs on the files the tests read and selects the repository's Python gate."""
 
 from __future__ import annotations
 
 import re
+
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).parent.parent
 WORKFLOW = (ROOT.parent / ".github" / "workflows" / "py.yml").read_text(encoding="utf-8").splitlines()
-EXPECTED_PATHS = ["py/**", "docs/python/**", "docs/csharp/rules/**", "docs/js/rules/**", ".github/workflows/py.yml"]
+
+EXPECTED_PATHS = [
+    "py/**",
+    "docs/python/**",
+    "docs/csharp/rules/**",
+    "docs/js/rules/**",
+    "verify.ps1",
+    ".github/workflows/py.yml",
+]
 
 
 def _path_filter(event: str) -> list[str]:
@@ -24,22 +33,23 @@ def test_the_workflow_filters_on_the_files_the_tests_read(event: str) -> None:
     assert _path_filter(event) == EXPECTED_PATHS
 
 
-def test_the_workflow_runs_the_checks_of_the_readme() -> None:
-    commands = {line.strip().removeprefix("run: ") for line in WORKFLOW if line.strip().startswith("run: ")}
-    development = (ROOT / "README.md").read_text(encoding="utf-8").split("## Development")[1]
+def test_the_workflow_uses_the_matrix_interpreter_for_the_python_gate() -> None:
+    steps = "\n".join(WORKFLOW)
+    assert "--editable" not in steps
 
-    checks = (
-        "pytest",
-        "ruff check .",
-        "ruff format --check .",
-        "mypy",
-        "stanza-py check src",
-        "stanza-py check --disable ZA3055 tests",
-    )
+    commands = [
+        'python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheels" .',
+        "working-directory: ${{ runner.temp }}/wheels",
+        'python -m pip install "$($wheel.FullName)[dev]"',
+        "flake8 --isolated sample.py",
+        "flake8 --isolated --enable-extensions=ZA3 sample.py",
+        "stanza-py check sample.py",
+        "./verify.ps1 -Only python -Python python",
+    ]
 
-    for command in checks:
-        assert command in development
-        assert command in commands
+    positions = [steps.index(command) for command in commands]
+
+    assert positions == sorted(positions)
 
 
 def test_the_matrix_starts_at_the_oldest_supported_python() -> None:

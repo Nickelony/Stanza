@@ -29,7 +29,16 @@ describe('opening a selection', () => {
 });
 
 describe('the selection of a row', () => {
-	const stateOf = (selection: Selection | null): AppState => ({ config: emptyConfig(), selection, query: '', changedOnly: false, variant: 0 });
+	const stateOf = (selection: Selection | null): AppState => ({
+		config: emptyConfig(),
+		selection,
+		query: '',
+		changedOnly: false,
+		variant: 0,
+		view: 'form',
+		survey: null,
+		threshold: 95,
+	});
 
 	it('is the one the state holds, whichever list the row belongs to', () => {
 		expect(isSelected(stateOf({ kind: 'rule', id: 'ZA0002' }), { kind: 'rule', id: 'ZA0002' })).toBe(true);

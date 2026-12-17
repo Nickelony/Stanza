@@ -88,7 +88,7 @@ internal static class SiblingRuleSets
 			Container: """
 			var result{n} = value switch
 			{
-				@@
+				@@,
 			};
 			""",
 
@@ -116,7 +116,7 @@ internal static class SiblingRuleSets
 			Container: """
 			var item{n} = new Item
 			{
-				@@
+				@@,
 			};
 			""",
 
@@ -155,7 +155,7 @@ internal static class SiblingRuleSets
 			Container: """
 			var items{n} = new[]
 			{
-				@@
+				@@,
 			};
 			""",
 

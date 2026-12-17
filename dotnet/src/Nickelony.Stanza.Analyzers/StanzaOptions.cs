@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Immutable;
-using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Nickelony.Stanza.Markup.Core.DocComments;
@@ -14,6 +13,8 @@ namespace Nickelony.Stanza.Analyzers;
 /// </remarks>
 internal sealed record StanzaOptions(
 	ImmutableHashSet<string> AssertionRoots,
+	BaseCallGaps BaseCallGaps,
+	ReturnGaps ReturnGaps,
 	ImmutableHashSet<string> GuardRoots,
 	ImmutableHashSet<string> ReceiverRoots,
 	bool ComparesReceiverPaths,
@@ -48,7 +49,9 @@ internal sealed record StanzaOptions(
 	bool PadsConditionalBlocks,
 	bool PadsSuppressionBlocks,
 	bool SeparatesCommentedListElements,
-	ImmutableHashSet<string> RulesDisabledUnlessEnabled
+	bool Surveys,
+	ImmutableHashSet<string> RulesDisabledUnlessEnabled,
+	string? FileHeaderTemplate
 )
 {
 	private const int DefaultMinBannerRun = 3;
@@ -87,6 +90,8 @@ internal sealed record StanzaOptions(
 
 		return new StanzaOptions(
 			AssertionRoots: ReadRoots(options, OptionKeys.AssertionRoots, s_defaultAssertionRoots),
+			BaseCallGaps: OptionValues.BaseCallGaps.Read(ReadKey(OptionKeys.BaseCallGaps), fallback: BaseCallGaps.Both),
+			ReturnGaps: OptionValues.ReturnGaps.Read(ReadKey(OptionKeys.ReturnGaps), fallback: ReturnGaps.MultiLine),
 			GuardRoots: ReadRoots(options, OptionKeys.GuardRoots, []),
 			ReceiverRoots: ReadRoots(options, OptionKeys.ReceiverRoots, []),
 			ComparesReceiverPaths: OptionValues.ReceiverComparison.Read(ReadKey(OptionKeys.ReceiverComparison), fallback: false),
@@ -116,14 +121,16 @@ internal sealed record StanzaOptions(
 			MinBannerRun: MarkupOptionReader.ReadCount(ReadKey, OptionKeys.CommentBannerMinRun, DefaultMinBannerRun),
 			MinLinesToNameEndif: MarkupOptionReader.ReadCount(ReadKey, OptionKeys.MinLinesToNameEndif, DefaultMinLinesToNameEndif),
 			SplitsAssignmentTargets: OptionValues.AssignmentTargets.Read(ReadKey(OptionKeys.AssignmentTargets), fallback: false),
-			SplitsDeclarationShapes: OptionValues.DeclarationShapes.Read(ReadKey(OptionKeys.DeclarationShapes), fallback: false),
+			SplitsDeclarationShapes: OptionValues.DeclarationShapes.Read(ReadKey(OptionKeys.DeclarationShapes), fallback: true),
 			SplitsDeclarationTyping: OptionValues.DeclarationTyping.Read(ReadKey(OptionKeys.DeclarationTyping), fallback: true),
 			SplitsLocalFunctionModifiers: OptionValues.LocalFunctionModifiers.Read(ReadKey(OptionKeys.LocalFunctionModifiers), fallback: false),
 			PadsRegions: OptionValues.RegionPadding.Read(ReadKey(OptionKeys.RegionPadding), fallback: true),
 			PadsConditionalBlocks: OptionValues.ConditionalBlockPadding.Read(ReadKey(OptionKeys.ConditionalBlockPadding), fallback: false),
 			PadsSuppressionBlocks: OptionValues.SuppressionBlockPadding.Read(ReadKey(OptionKeys.SuppressionBlockPadding), fallback: false),
 			SeparatesCommentedListElements: OptionValues.CommentedSiblingScope.Read(ReadKey(OptionKeys.CommentedSiblingScope), fallback: true),
-			RulesDisabledUnlessEnabled: ReadRulesDisabledUnlessEnabled(options)
+			Surveys: OptionValues.Boolean.Read(ReadKey(OptionKeys.Survey), fallback: false),
+			RulesDisabledUnlessEnabled: ReadRulesDisabledUnlessEnabled(options),
+			FileHeaderTemplate: ReadFileHeaderTemplate(options)
 		);
 	}
 
@@ -145,7 +152,7 @@ internal sealed record StanzaOptions(
 	/// <remarks>
 	/// Roslyn applies them only to a rule shipped on; <see cref="StanzaRuleState.IsRuleDisabled"/> reads its own key.
 	/// </remarks>
-	private static bool IsDisabledUnlessEnabled(AnalyzerConfigOptions options, DiagnosticDescriptor descriptor) =>
+	internal static bool IsDisabledUnlessEnabled(AnalyzerConfigOptions options, DiagnosticDescriptor descriptor) =>
 		!descriptor.IsEnabledByDefault || (ReadBulkSeverity(options, descriptor) is { } severity && IsDisabledSeverity(severity));
 
 	/// <summary>
@@ -162,28 +169,43 @@ internal sealed record StanzaOptions(
 		return MarkupOptionReader.NamesASeverity(all) ? all : null;
 	}
 
-	private static string? ReadOptionValue(AnalyzerConfigOptions options, string key) =>
-		options.TryGetValue(key, out string? value) ? MarkupOptionReader.StripCommentAndSeverity(key, value) : null;
+	/// <summary>
+	/// Whether a global config turns <c>stanza_survey</c> on for every file, as the build of a survey does.
+	/// </summary>
+	public static bool SurveysGlobally(AnalyzerOptions analyzerOptions) =>
+		OptionValues.Boolean.Read(ReadOptionValue(analyzerOptions.AnalyzerConfigOptionsProvider.GlobalOptions, OptionKeys.Survey), fallback: false);
+
+	internal static string? ReadOptionValue(AnalyzerConfigOptions options, string key)
+	{
+		if (!options.TryGetValue(key, out string? raw))
+			return null;
+
+		string value = MarkupOptionReader.StripCommentAndSeverity(key, raw);
+		return MarkupOptionReader.Names(value, "unset") ? null : value;
+	}
 
 	/// <summary>Reads the names a comma separated key lists, the fallback when it lists none.</summary>
 	/// <remarks>
-	/// Only the lowercase <c>none</c> as the whole value lists no name; an empty value lists the fallback.
+	/// Only <c>none</c> as the whole value lists no name; an empty value lists the fallback.
 	/// </remarks>
 	private static ImmutableHashSet<string> ReadRoots(AnalyzerConfigOptions options, string key, ImmutableHashSet<string> fallback)
 	{
 		if (ReadOptionValue(options, key) is not { } value)
 			return fallback;
 
-		if (value == "none")
+		if (OptionList.IsNone(value))
 			return [];
 
-		ImmutableHashSet<string> roots =
-		[
-			.. value.Split([','], StringSplitOptions.RemoveEmptyEntries).Select(static root => root.Trim()).Where(static root => root.Length > 0),
-		];
+		ImmutableHashSet<string> roots = [.. OptionList.Read(key, value)];
 
 		return roots.IsEmpty ? fallback : roots;
 	}
+
+	/// <summary>
+	/// Reads <c>file_header_template</c> as written, or <see langword="null"/> when it is empty or <c>unset</c>.
+	/// </summary>
+	private static string? ReadFileHeaderTemplate(AnalyzerConfigOptions options) =>
+		options.TryGetValue("file_header_template", out string? value) && value.Length > 0 && value != "unset" ? value : null;
 
 	private static bool? ReadPreferBraces(AnalyzerConfigOptions options) =>
 		OptionValues.Boolean.Find(ReadOptionValue(options, "csharp_prefer_braces"));

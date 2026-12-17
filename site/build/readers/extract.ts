@@ -136,7 +136,7 @@ function checkLevels(sources: ExtractionSources, readme: Readme, levels: Map<str
 			throw new ExtractionError(sources.readme.file, `the Level column gives ${row.id} ${row.level}, but the level table gives it ${entry.level}`);
 		}
 
-		const ships = entry.level === 'minimal' || entry.level === 'moderate';
+		const ships = entry.level === 'minimal' || entry.level === 'recommended';
 
 		if (ships !== row.onByDefault) {
 			throw new ExtractionError(
@@ -268,8 +268,12 @@ function buildOptions(readme: Readme, parsedOptions: ParsedOption[], rules: Rule
 				throw new ExtractionError(parsed.file, 'the key is in the option table of the readme but its "Read by" text says the analyzer ignores it');
 			}
 
-			const audience: Audience = row ? (markupReads ? 'both' : 'analyzer') : 'markup';
+			// A key that `stanza-format` reads, such as the list of report-only rules, stands in [*.cs] as an analyzer key does.
+			const formatReads = /\bstanza-format\b/.test(parsed.readByText);
+			const audience: Audience = row ? (markupReads ? 'both' : 'analyzer') : formatReads ? 'analyzer' : 'markup';
+
 			const { readByRules, readByText: _text, pageDefault, toolDiffers, file: _file, csharp, ...option } = parsed;
+
 			const related = rules.filter((rule) => readByRules.includes(rule.id) || rule.options.includes(parsed.key)).map((rule) => rule.id);
 			const analyzerDefault = (row ? literalDefault(row.defaultCell) : null) ?? (row ? null : pageDefault);
 

@@ -61,7 +61,7 @@ public sealed class RulePageExampleGuardTests
 
 	// A configuration check shows configuration, not source, so no example of it runs through the harness: its tests drive the same keys.
 	private static readonly IReadOnlySet<string> s_configurationPages =
-		PresetFiles.ConfigurationChecks;
+		TestRuleSets.ConfigurationChecks;
 
 	// The option pages whose examples are run, with the rule each page's examples show.
 	private static readonly Dictionary<string, string> s_optionPages = new(StringComparer.Ordinal)
@@ -75,6 +75,7 @@ public sealed class RulePageExampleGuardTests
 		["stanza_max_parameters"] = "ZA1003",
 		["stanza_max_else_if_branches"] = "ZA1006",
 		["stanza_doc_langwords"] = "ZA0912",
+		["stanza_doc_lowercase_words"] = "ZA0910",
 		["stanza_comment_banner_min_run"] = "ZA0951",
 		["stanza_max_line_length"] = "ZA0302",
 		["stanza_max_loose_run_size"] = "ZA0052",
@@ -84,12 +85,14 @@ public sealed class RulePageExampleGuardTests
 		["stanza_assignment_targets"] = "ZA0009",
 		["stanza_declaration_shapes"] = "ZA0002",
 		["stanza_declaration_typing"] = "ZA0002",
-		["stanza_local_function_modifiers"] = "ZA0015",
+		["stanza_local_function_modifiers"] = "ZA0011",
 		["stanza_receiver_roots"] = "ZA0055",
 		["stanza_receiver_comparison"] = "ZA0010",
 		["stanza_region_padding"] = "ZA0401",
 		["stanza_conditional_block_padding"] = "ZA0402",
 		["stanza_suppression_block_padding"] = "ZA0403",
+		["stanza_return_gaps"] = "ZA0013",
+		["stanza_base_call_gaps"] = "ZA0014",
 		["stanza_commented_sibling_scope"] = "ZA0016",
 	};
 
@@ -268,6 +271,35 @@ public sealed class RulePageExampleGuardTests
 			new Dictionary<string, string> { ["stanza_suppression_block_padding"] = "padded" }
 		),
 
+		// The template is the header the page shows, with `\\n` for the line break the configuration cannot hold.
+		(
+			"ZA0022",
+			"with a template",
+
+			new Dictionary<string, string>
+			{
+				["file_header_template"] = "Copyright (c) Acme.\\nLicensed under the MIT license.",
+			}
+		),
+
+		(
+			"stanza_return_gaps",
+			"with multiline_or_unrelated",
+			new Dictionary<string, string> { ["stanza_return_gaps"] = "multiline_or_unrelated" }
+		),
+
+		(
+			"stanza_return_gaps",
+			"with unrelated",
+			new Dictionary<string, string> { ["stanza_return_gaps"] = "unrelated" }
+		),
+
+		(
+			"stanza_base_call_gaps",
+			"with opening",
+			new Dictionary<string, string> { ["stanza_base_call_gaps"] = "opening" }
+		),
+
 		(
 			"stanza_commented_sibling_scope",
 			"with blocks",
@@ -297,6 +329,12 @@ public sealed class RulePageExampleGuardTests
 			"with null and true listed",
 			new Dictionary<string, string> { ["stanza_doc_langwords"] = "null, true" }
 		),
+
+		(
+			"stanza_doc_lowercase_words",
+			"with npm listed",
+			new Dictionary<string, string> { ["stanza_doc_lowercase_words"] = "npm" }
+		),
 	];
 
 	// The other rules whose output an example shows, keyed by its page and a part of its marker.
@@ -317,13 +355,9 @@ public sealed class RulePageExampleGuardTests
 
 		// ZA0003 reads the width and the height apart from the name, which the examples show.
 		("ZA0055", string.Empty, ["ZA0003"]),
-	];
-
-	// The rules that ship on and that an example runs with off, keyed by its page and a part of its marker.
-	private static readonly (string Page, string Marker, string[] Rules)[] s_alsoOff =
-	[
-		("ZA0010", string.Empty, ["ZA0004"]),
-		("stanza_receiver_comparison", string.Empty, ["ZA0004"]),
+		("ZA0056", "with ZA0002 enabled", ["ZA0002"]),
+		("ZA0306", "with ZA0305 enabled", ["ZA0305"]),
+		("ZA0601", "with ZA0001 enabled", ["ZA0001"]),
 	];
 
 	public static IEnumerable<object[]> AfterExamples { get; } =
@@ -477,10 +511,6 @@ public sealed class RulePageExampleGuardTests
 	{
 		string[] ruleIds = [example.Rule, .. example.AlsoRun];
 
-		// ZA0601 leaves a multi-line branch beside the statements it freed, which ZA0001 separates on the next pass.
-		using IDisposable? skipped =
-			example.Rule == "ZA0601" ? RoslynTestHarness.SkippingDefaultRules() : null;
-
 		try
 		{
 			AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
@@ -496,14 +526,11 @@ public sealed class RulePageExampleGuardTests
 				{
 					AnalyzerConfigOptions = example.Options,
 
-					DiagnosticOptions = example
-						.AlsoOff.Select(id => (Id: id, Severity: ReportDiagnostic.Suppress))
-						.Concat(ruleIds.Select(id => (Id: id, Severity: ReportDiagnostic.Warn)))
-						.ToDictionary(
-							rule => rule.Id,
-							rule => rule.Severity,
-							StringComparer.Ordinal
-						),
+					DiagnosticOptions = ruleIds.ToDictionary(
+						id => id,
+						_ => ReportDiagnostic.Warn,
+						StringComparer.Ordinal
+					),
 
 					RequireCompiles = false,
 				}
@@ -639,15 +666,6 @@ public sealed class RulePageExampleGuardTests
 				.SelectMany(entry => entry.Rules),
 		];
 
-		string[] alsoOff =
-		[
-			.. s_alsoOff
-				.Where(entry =>
-					entry.Page == page && marker.Contains(entry.Marker, StringComparison.Ordinal)
-				)
-				.SelectMany(entry => entry.Rules),
-		];
-
 		IReadOnlyDictionary<string, string>? options = s_options
 			.Where(entry =>
 				entry.Page == page && marker.Contains(entry.Marker, StringComparison.Ordinal)
@@ -661,7 +679,6 @@ public sealed class RulePageExampleGuardTests
 			Before: before,
 			After: after,
 			AlsoRun: alsoRun,
-			AlsoOff: alsoOff,
 			Options: options,
 			Context: s_context.GetValueOrDefault(rule, string.Empty)
 		);
@@ -684,7 +701,6 @@ public sealed class RulePageExampleGuardTests
 		string Before,
 		string? After,
 		string[] AlsoRun,
-		string[] AlsoOff,
 		IReadOnlyDictionary<string, string>? Options,
 		string Context
 	);

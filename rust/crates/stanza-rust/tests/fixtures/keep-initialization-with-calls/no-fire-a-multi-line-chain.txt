@@ -1,0 +1,10 @@
+=== before ===
+fn run() {
+    print("test");
+
+    let mut command = Command::new("x");
+
+    command
+        .arg("y")
+        .arg("z");
+}

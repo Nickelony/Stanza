@@ -253,8 +253,10 @@ internal static class BraceTargets
 		{
 			IfStatementSyntax ifStatement when ifStatement.Statement == anchor => BuildTarget(ifStatement.IfKeyword, ifStatement.Statement),
 
-			ElseClauseSyntax { Statement: not IfStatementSyntax } elseClause when elseClause.Statement == anchor =>
-				BuildTarget(elseClause.ElseKeyword, elseClause.Statement),
+			ElseClauseSyntax { Statement: not IfStatementSyntax } elseClause when elseClause.Statement == anchor => BuildTarget(
+				elseClause.ElseKeyword,
+				elseClause.Statement
+			),
 
 			_ => null,
 		};

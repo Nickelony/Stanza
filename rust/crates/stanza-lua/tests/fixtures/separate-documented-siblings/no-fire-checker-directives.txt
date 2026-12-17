@@ -1,0 +1,9 @@
+=== before ===
+local function reset(ret)
+  ret.rhs = ret[2]
+  ---@diagnostic disable-next-line: no-unknown
+  ret[1] = nil
+  ret.mode = "n"
+  ---@cast ret Keys
+  return ret
+end

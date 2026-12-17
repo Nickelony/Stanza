@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import sys
+
 from pathlib import Path
 from typing import Any, get_args
 
 from nickelony_stanza import options as option_module
-from nickelony_stanza.config import _KEYS, BOUNDED_KEYS, BOUNDED_LEAST
+from nickelony_stanza.config import _KEYS, BOUNDED_KEYS, BOUNDED_LEAST, DEFAULT_LAST_WORD, LAST_WORDS
 from nickelony_stanza.formatter import DEFAULT_FORMATTER, FORMATTERS
 from nickelony_stanza.rules import ALL_RULES
 
@@ -41,6 +42,26 @@ def _option_facts() -> dict[str, dict[str, Any]]:
         option_module.DEFAULT_RECEIVER_COMPARISON,
     )
 
+    facts["return-gaps"] = _words(
+        get_args(option_module.ReturnGaps),
+        option_module.DEFAULT_RETURN_GAPS,
+    )
+
+    facts["base-call-gaps"] = _words(
+        get_args(option_module.BaseCallGaps),
+        option_module.DEFAULT_BASE_CALL_GAPS,
+    )
+
+    facts["region-padding"] = _words(
+        get_args(option_module.RegionPadding),
+        option_module.DEFAULT_REGION_PADDING,
+    )
+
+    facts["suppression-block-padding"] = _words(
+        get_args(option_module.SuppressionBlockPadding),
+        option_module.DEFAULT_SUPPRESSION_BLOCK_PADDING,
+    )
+
     facts["declaration-shapes"] = _words(
         get_args(option_module.DeclarationShapes),
         option_module.DEFAULT_DECLARATION_SHAPES,
@@ -62,6 +83,7 @@ def _option_facts() -> dict[str, dict[str, Any]]:
     )
 
     facts["formatter"] = _words(FORMATTERS, DEFAULT_FORMATTER)
+    facts["last-word"] = _words(LAST_WORDS, DEFAULT_LAST_WORD)
 
     # A list of strings whose items the tool closes to a set of words.
     facts["named-argument-sources"] = {
@@ -79,7 +101,14 @@ def _option_facts() -> dict[str, dict[str, Any]]:
 
 def _rule_facts() -> list[dict[str, Any]]:
     return [
-        {"code": rule.code, "name": rule.name, "level": rule.level, "opposite": rule.opposite, "role": rule.role}
+        {
+            "code": rule.code,
+            "name": rule.name,
+            "level": rule.level,
+            "opposite": rule.opposite,
+            "role": rule.role,
+            "formatter_undoes": rule.formatter_undoes,
+        }
         for rule in sorted(ALL_RULES, key=lambda rule: rule.code)
     ]
 

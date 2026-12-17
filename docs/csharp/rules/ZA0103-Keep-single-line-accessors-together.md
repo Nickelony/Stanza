@@ -1,6 +1,6 @@
 # ZA0103 - Keep single-line accessors together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line when both accessors span one line.
 
 ```csharp

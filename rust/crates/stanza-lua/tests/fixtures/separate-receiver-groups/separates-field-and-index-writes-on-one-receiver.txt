@@ -1,0 +1,18 @@
+=== receiver-roots ===
+cache
+=== before ===
+function M:reset(key)
+  prepare()
+  self.cache[key] = nil
+  self.cache.size = 0
+  finish()
+end
+=== after ===
+function M:reset(key)
+  prepare()
+
+  self.cache[key] = nil
+  self.cache.size = 0
+
+  finish()
+end

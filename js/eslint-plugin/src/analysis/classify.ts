@@ -2,7 +2,7 @@ import type { TSESTree } from '@typescript-eslint/utils';
 
 import type { Environment } from './environment.ts';
 import { memberKinds } from './kinds.ts';
-import { isReceiverEdge, readReceiverKey, type ReceiverGroupReader } from './receivers.ts';
+import { canJoinReceivers, isReceiverEdge, readReceiverKey, type ReceiverGroupReader } from './receivers.ts';
 import { isAssignment, isYieldStatement, readStatementCall, unwrapExport } from './syntax.ts';
 import type { Container } from './types.ts';
 
@@ -178,7 +178,7 @@ export function readRuns(
 	sectionsOf?: (container: Container) => ReadonlySet<number>,
 ): Runs {
 	const classify = !memberKinds.has(container.kind) ? classifyStatement : byModifiers ? classifyModifierGroup : classifyMember;
-	const keys = container.units.map((unit) => (unit.isShebang ? undefined : classify(unit.node, environment)));
+	const keys = container.units.map((unit) => (unit.isShebang || unit.isHeader ? undefined : classify(unit.node, environment)));
 	const starts: number[] = [];
 	const ends: number[] = [];
 	const sections = sectionsOf?.(container);
@@ -187,16 +187,11 @@ export function readRuns(
 		const key = keys[index];
 		const previousStart = starts[index - 1];
 
-		// A receiver key is read from a single-line statement only, so a comment or a shared line is what ends its run.
-		const receiverBoundary =
-			key?.id.startsWith('invocation:receiver:') === true &&
-			(container.gaps[index - 1]?.hasComment === true || container.gaps[index - 1]?.isJoined === true);
-
 		const continuesRun =
 			key !== undefined &&
 			previousStart !== undefined &&
 			keys[index - 1]?.id === key.id &&
-			!receiverBoundary &&
+			(!key.id.startsWith('invocation:receiver:') || canJoinReceivers(container, index - 1)) &&
 			sections?.has(index - 1) !== true &&
 			!isReceiverEdge(container, index - 1, environment, receiverGroupsOf);
 

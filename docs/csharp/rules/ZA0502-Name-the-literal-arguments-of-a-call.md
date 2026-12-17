@@ -26,8 +26,9 @@ Save(path, overwrite: true, backup: null);
 - An argument that fills a `params` array stays unnamed, though the other literals of its call are named.
 - A call through a delegate is left alone, because its parameter names say nothing, such as the `arg1` of a `Func`.
   So are a conditional element access such as `grid?[true, 1]` and an indexer written in an object initializer.
-- The exceptions for a conditional directive among the arguments, a member declared inside an `#if` block, an expression tree
-  and names that bind another overload are those of [`ZA0501`](ZA0501-Name-the-arguments-of-a-call.md), which owns them.
+- An enclosing call can [capture the edited text](ZA0501-Name-the-arguments-of-a-call.md) with `CallerArgumentExpression`.
+- The rule follows [`ZA0501`](ZA0501-Name-the-arguments-of-a-call.md) for conditional directives in receivers or arguments,
+  conditional declarations, query keywords, expression trees and overload checks, including Fix All.
 - [`ZA0501`](ZA0501-Name-the-arguments-of-a-call.md) owns a call it reports,
   because naming every argument covers the literals, so the two never report one call.
   This rule works with `ZA0501` off, and reports a call below its

@@ -1,6 +1,6 @@
 # separate-invocation-runs
 
-**Level: moderate.**
+**Level: stanza.**
 Separates a run of two or more neighboring calls of one helper from the statements beside it.
 
 ```ts
@@ -48,6 +48,9 @@ A real later member named `self` stays in the path, so `this.self.db` has root `
 Plain names, private names such as `this.#db`, listed as `'#db'`, parentheses and transparent TypeScript type and non-null wrappers qualify.
 Optional, computed, indexed and call-produced receivers do not qualify. A multi-line call or comment breaks a run.
 
+An operation that shares a line with another statement joins no receiver group,
+so in `start(); db.load();` the call to `db.load()` cannot group with `db.save()` on the next line.
+
 Receiver keys activate when this rule, receiver separation or receiver keeping is enabled.
 Statement gathering reads no receiver keys, and global statement keeping needs this invocation rule to judge
 invocation runs; neither activates receiver keys independently. Configured calls then share invocation runs
@@ -68,3 +71,11 @@ export default [{ settings: { stanza: { receiverRoots: [], receiverComparison: '
 [ZA0004 - Separate invocation runs](../../csharp/rules/ZA0004-Separate-invocation-runs.md)
 and [ZA0008 - Separate event subscription runs](../../csharp/rules/ZA0008-Separate-event-subscription-runs.md),
 because `emitter.on(...)` calls are calls of one helper.
+
+## Rust counterpart
+
+[`separate-invocation-runs`](../../rust/rules/separate-invocation-runs.md).
+
+## Lua counterpart
+
+[`separate-invocation-runs`](../../lua/rules/separate-invocation-runs.md).

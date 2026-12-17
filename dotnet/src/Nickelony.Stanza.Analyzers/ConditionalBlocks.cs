@@ -82,7 +82,11 @@ internal static class ConditionalBlocks
 	}
 
 	/// <summary>Adds a directive to its block, and lists the block at its <c>#endif</c>.</summary>
-	private static void Pair(DirectiveTriviaSyntax directive, Stack<List<DirectiveTriviaSyntax>> open, Dictionary<int, List<DirectiveTriviaSyntax>> lists)
+	private static void Pair(
+		DirectiveTriviaSyntax directive,
+		Stack<List<DirectiveTriviaSyntax>> open,
+		Dictionary<int, List<DirectiveTriviaSyntax>> lists
+	)
 	{
 		if (directive is IfDirectiveTriviaSyntax)
 		{

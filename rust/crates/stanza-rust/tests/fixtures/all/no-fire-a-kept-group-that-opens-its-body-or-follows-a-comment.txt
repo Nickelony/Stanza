@@ -1,0 +1,19 @@
+=== before ===
+fn find_one(id: u32) -> u32 {
+    let customer = find(id);
+    if customer == 0 {
+        return 0;
+    }
+
+    show(customer)
+}
+
+fn sum(values: &[u32]) -> u32 {
+    prepare(); // The values are ready.
+    let mut total = 0;
+    for value in values {
+        total += value;
+    }
+
+    total
+}

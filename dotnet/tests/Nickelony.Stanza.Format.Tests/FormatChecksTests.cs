@@ -7,6 +7,30 @@ namespace Nickelony.Stanza.Format.Tests;
 public sealed class FormatChecksTests
 {
 	[TestMethod]
+	public void ALayoutScanDropsOnlyUnsupportedNoticesForPathsInItsBatch()
+	{
+		const string notice = "./notes.txt - Is an unsupported file type.\r\n";
+		const string other = "./other.txt - Is an unsupported file type.\r\n";
+		const string failure = "./notes.txt: error: Was not formatted due to syntax errors.\n";
+		const string summary = "Checked 1 file in 340ms.\n";
+		const string output = notice + other + failure + summary;
+
+		Assert.AreEqual(
+			other + failure + summary,
+			FormatChecks.ReadLayoutOutput(output, ["csharpier", "check", "./notes.txt"])
+		);
+
+		Assert.AreEqual(
+			other + failure + summary,
+
+			FormatChecks.ReadLayoutOutput(
+				"Warning " + output,
+				["csharpier", "format", "./notes.txt"]
+			)
+		);
+	}
+
+	[TestMethod]
 	public void TheCSharpierReportKeepsEachLineItDoesNotKnow()
 	{
 		const string output = """

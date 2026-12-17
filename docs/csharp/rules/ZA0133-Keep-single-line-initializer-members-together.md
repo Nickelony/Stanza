@@ -1,6 +1,6 @@
 # ZA0133 - Keep single-line initializer members together
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Removes the blank line when both members span one line.
 
 ```csharp

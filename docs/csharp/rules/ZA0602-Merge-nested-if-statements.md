@@ -6,18 +6,24 @@ as long as the result stays within [`stanza_max_logical_operators`](../options/s
 
 ```csharp
 // Before
-if (user is not null)
+static void PrintName(string name)
 {
-	if (user.IsActive)
+	if (name is not null)
 	{
-		Grant(user);
+		if (name.Length > 0)
+		{
+			System.Console.WriteLine(name);
+		}
 	}
 }
 
 // After
-if (user is not null && user.IsActive)
+static void PrintName(string name)
 {
-	Grant(user);
+	if (name is not null && name.Length > 0)
+	{
+		System.Console.WriteLine(name);
+	}
 }
 ```
 
@@ -25,18 +31,24 @@ An operand that `&&` binds tighter than takes parentheses:
 
 ```csharp
 // Before
-if (isAdmin || isOwner)
+static void CheckAccess(bool isAdmin, bool isOwner, bool isActive)
 {
-	if (isActive)
+	if (isAdmin || isOwner)
 	{
-		Grant(user);
+		if (isActive)
+		{
+			System.Console.WriteLine("Access granted");
+		}
 	}
 }
 
 // After
-if ((isAdmin || isOwner) && isActive)
+static void CheckAccess(bool isAdmin, bool isOwner, bool isActive)
 {
-	Grant(user);
+	if ((isAdmin || isOwner) && isActive)
+	{
+		System.Console.WriteLine("Access granted");
+	}
 }
 ```
 
@@ -44,11 +56,14 @@ A merge that would pass the limit stays nested:
 
 ```csharp
 // Unchanged - five operators, past the default limit
-if (a && b && c)
+static void Check(bool a, bool b, bool c, bool d, bool e, bool f)
 {
-	if (d && e && f)
+	if (a && b && c)
 	{
-		Run();
+		if (d && e && f)
+		{
+			System.Console.WriteLine("Ready");
+		}
 	}
 }
 ```
@@ -66,6 +81,8 @@ if (a && b && c)
   A comment elsewhere, in the body or after a closing brace, stays on a line.
 - A variable that the inner condition declares joins the scope around the outer `if`.
   The `if` statements stay apart when that scope reads its name elsewhere, in the outer condition or in disabled text included.
+- A `goto` in that scope, including `goto case`, also prevents the merge if the inner condition or body could capture the variable,
+  as for [`ZA0601`](ZA0601-Remove-the-else-after-a-jump.md).
 - The fix moves the body out one indent step for each head the merge loses.
   It treats the token after the closing brace, a directive in or around the statement and the order of the [`ZA0206`](ZA0206-Use-braces-consistently.md) and [`ZA0207`](ZA0207-Remove-redundant-braces.md) fixes
   as [`ZA0601`](ZA0601-Remove-the-else-after-a-jump.md) does.
@@ -75,5 +92,16 @@ if (a && b && c)
   A type that defines `true` and `false` but no `&` is a valid condition and no valid operand of `&&`.
 - The `if` statements before such a condition and the ones inside it merge as far as their own conditions allow.
   The ones inside wait for the merge around them, which moves their lines.
-- The rule binds the conditions to read their types, and one it cannot bind counts as a `bool`.
+- The rule checks the declaration of each condition's value, including a `foreach` variable or a delegate's return type.
+  For `v.Enabled` it also checks the declaration of `v`.
+- In `foreach (var flag in flags)`, the rule checks the declaration of `flags`.
+  It can miss a change to the type of `flag` when `#if` changes the enumerator.
+  In `if (Get<B>())` it checks whether `B` is a conditional alias.
+- In `if (Get(w))` or `Read(w, out var b)` followed by `if (b)`, a different overload can change the condition's type.
+  The rule checks the [inputs to the call](ZA0501-Name-the-arguments-of-a-call.md) before merging.
+- A conditional type alias can give `b` a type that supports `if (b)` but lacks the operator for `a && b`.
+  The rule checks direct references in the current compilation and does not trace a value through a chain of assignments.
+- Each condition must bind as a `bool` without a target type.
+  An `if` can supply that type to `default`, `new()` or the branches of a conditional or switch expression.
+  The operands of `&&` lose that context, even inside `checked` or `unchecked`.
 - Roslynator offers the same change as `RCS1061`, hidden by default.

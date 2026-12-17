@@ -1,0 +1,10 @@
+=== before ===
+function kept()
+  -- stylua: ignore start
+  if flag then
+
+    work()
+
+  end
+  -- stylua: ignore end
+end

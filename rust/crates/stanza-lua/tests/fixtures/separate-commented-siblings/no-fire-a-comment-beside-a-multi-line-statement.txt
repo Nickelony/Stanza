@@ -1,0 +1,6 @@
+=== before ===
+local a = 1
+-- Builds it.
+local function build()
+  return a
+end

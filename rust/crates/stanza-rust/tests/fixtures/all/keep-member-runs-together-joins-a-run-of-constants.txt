@@ -1,0 +1,10 @@
+=== before ===
+const FIRST: u8 = 1;
+
+const SECOND: u8 = 2;
+
+const THIRD: u8 = 3;
+=== after ===
+const FIRST: u8 = 1;
+const SECOND: u8 = 2;
+const THIRD: u8 = 3;

@@ -93,8 +93,8 @@ describe('keep-guard-clauses-together beside the rules that add a blank line', (
 		assert.equal(fix(apart, { 'separate-multi-line-constructs': 'error' }), apart.replace('  }\n  run', '  }\n\n  run'));
 	});
 
-	it('settles at the strong level with the rule enabled', () => {
-		const rules = { ...readPresetRules('strong'), 'keep-guard-clauses-together': 'error' } as const;
+	it('settles at the Stanza level with the rule enabled', () => {
+		const rules = { ...readPresetRules('stanza'), 'keep-guard-clauses-together': 'error' } as const;
 		const fixed = stable(apart, rules);
 
 		assert.ok(fixed.includes('  }\n  if (!b) {'), fixed);

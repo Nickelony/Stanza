@@ -1,14 +1,20 @@
 import styled from '@emotion/styled';
 
+import { sideBySide } from '../../util/breakpoints.ts';
 import { srOnly } from '../primitives.ts';
 
-export const Box = styled.div`
+export const Box = styled.section`
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	padding: 8px 12px 10px;
 	border-bottom: 1px solid var(--border);
 	container-type: inline-size;
+
+	/* The pane scrolls on the wide layout, and a box that shrank would clip its pickers. */
+	${sideBySide} {
+		flex: none;
+	}
 `;
 
 export const Name = styled.div`

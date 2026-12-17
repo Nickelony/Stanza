@@ -1,0 +1,9 @@
+=== before ===
+local a = require("a")
+-- The module.
+local M = {}
+=== after ===
+local a = require("a")
+
+-- The module.
+local M = {}

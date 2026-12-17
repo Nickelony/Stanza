@@ -1,0 +1,7 @@
+=== before ===
+--#region
+local a = 1
+--#endregion
+--#region Data
+local b = 1
+--#endregion Data

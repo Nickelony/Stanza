@@ -1,0 +1,26 @@
+=== receiver-roots ===
+answer,type
+=== receiver-comparison ===
+path
+=== before ===
+fn run() {
+    r#answer.child.prepare();
+
+    answer.r#child.ready = true;
+}
+
+fn send() {
+    self.r#type.prepare();
+
+    self.r#type.send();
+}
+=== after ===
+fn run() {
+    r#answer.child.prepare();
+    answer.r#child.ready = true;
+}
+
+fn send() {
+    self.r#type.prepare();
+    self.r#type.send();
+}

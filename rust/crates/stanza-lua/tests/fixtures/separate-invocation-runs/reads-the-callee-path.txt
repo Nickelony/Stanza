@@ -1,0 +1,22 @@
+=== before ===
+start()
+vim.keymap.set("n", "a", a)
+vim.keymap.set("n", "b", b)
+M:emit("x")
+M:emit("y")
+items[1]:close()
+items[2]:close()
+finish()
+=== after ===
+start()
+
+vim.keymap.set("n", "a", a)
+vim.keymap.set("n", "b", b)
+
+M:emit("x")
+M:emit("y")
+
+items[1]:close()
+items[2]:close()
+
+finish()

@@ -139,7 +139,13 @@ public sealed class StanzaPragmasTests
 			string directive = directives[((index * 5) + (index / 7)) % directives.Length];
 
 			written.Add((builder.Length, directive));
-			_ = builder.Append(directive).Append('\n').Append("// member ").Append(index).Append('\n');
+
+			_ = builder
+				.Append(directive)
+				.Append('\n')
+				.Append("// member ")
+				.Append(index)
+				.Append('\n');
 		}
 
 		string source = builder.ToString();
@@ -150,7 +156,9 @@ public sealed class StanzaPragmasTests
 		foreach ((int start, _) in written)
 			positions.AddRange([start - 1, start, start + 1]);
 
-		foreach (int position in positions.Where(position => position >= 0 && position <= source.Length))
+		foreach (
+			int position in positions.Where(position => position >= 0 && position <= source.Length)
+		)
 		{
 			foreach (string rule in rules.Append("ZA9999"))
 			{
@@ -163,7 +171,11 @@ public sealed class StanzaPragmasTests
 		}
 	}
 
-	private static bool WalkSilenced(List<(int Start, string Text)> directives, string ruleId, int position)
+	private static bool WalkSilenced(
+		List<(int Start, string Text)> directives,
+		string ruleId,
+		int position
+	)
 	{
 		bool silenced = false;
 
@@ -172,11 +184,17 @@ public sealed class StanzaPragmasTests
 			if (start >= position)
 				break;
 
-			string[] codes = text
-				.Split(' ', 4)
-				.Skip(3)
-				.SelectMany(part => part.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-				.ToArray();
+			string[] codes =
+			[
+				.. text.Split(' ', 4)
+					.Skip(3)
+					.SelectMany(part =>
+						part.Split(
+							',',
+							StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries
+						)
+					),
+			];
 
 			if (codes.Length == 0 || codes.Contains(ruleId))
 				silenced = text.StartsWith("#pragma warning disable", StringComparison.Ordinal);

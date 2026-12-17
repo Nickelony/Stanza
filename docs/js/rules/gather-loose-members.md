@@ -1,6 +1,6 @@
 # gather-loose-members
 
-**Level: strong.**
+**Level: stanza.**
 Removes the blank lines between the members of a loose run that holds more than `maxLooseRunSize` members,
 so a class does not read as a column of lines that each stand alone.
 
@@ -38,3 +38,7 @@ class Order {
 
 [ZA0053 - Gather a run of loose members](../../csharp/rules/ZA0053-Gather-a-run-of-loose-members.md),
 whose limit is [`stanza_max_loose_run_size`](../../csharp/options/stanza_max_loose_run_size.md).
+
+## Rust counterpart
+
+[`gather-loose-members`](../../rust/rules/gather-loose-members.md).

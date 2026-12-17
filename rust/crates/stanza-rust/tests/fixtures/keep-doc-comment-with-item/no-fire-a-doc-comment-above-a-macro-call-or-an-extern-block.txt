@@ -1,0 +1,14 @@
+=== before ===
+/// Declares the cache.
+
+thread_local! { static CACHE: u8 = 0; }
+
+/// The C library.
+
+unsafe extern "C" {}
+
+impl Size {
+    /// Adds the getters.
+
+    getters!();
+}

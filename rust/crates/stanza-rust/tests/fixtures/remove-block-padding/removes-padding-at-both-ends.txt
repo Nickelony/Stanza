@@ -1,0 +1,32 @@
+=== before ===
+fn main() {
+
+    work();
+
+}
+
+impl Counter {
+
+
+    fn bump(&mut self) {
+
+        if true {
+
+            self.count += 1;
+
+        }
+    }
+
+}
+=== after ===
+fn main() {
+    work();
+}
+
+impl Counter {
+    fn bump(&mut self) {
+        if true {
+            self.count += 1;
+        }
+    }
+}

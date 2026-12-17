@@ -20,16 +20,10 @@ public sealed partial class PresetGuardTests
 	// A test seam: set to 1, it writes the preset files from the level table before the comparison.
 	private const string WriteVariable = "STANZA_WRITE_PRESETS";
 
-	// The strong rules that the .editorconfig of the repository pins off, since the tree takes their other shape.
-	private static readonly string[] s_strongRulesTheRepositoryRunsOff = ["ZA0303", "ZA0502"];
-
-	// The opt-in rules that the repository pins on, since Stanza's own code is the extreme example of its rules working together.
-	private static readonly string[] s_optInRulesTheRepositoryRuns = ["ZA0055", "ZA0056"];
-
 	// A rule that never settles beside CSharpier, so no level enables it under either formatter value:
-	// ZA0199 removes the comma that CSharpier writes back, and ZA1001 has no fix and would report a width that CSharpier owns.
+	// ZA0197 and ZA0199 remove commas that CSharpier writes back, and ZA1001 has no fix and would report a width that CSharpier owns.
 	// A level that enabled one would leave a run that formats and then fails its own check.
-	private static readonly string[] s_neverSettle = ["ZA0199", "ZA1001"];
+	private static readonly string[] s_neverSettle = ["ZA0197", "ZA0199", "ZA1001"];
 
 	// The Level cell of a markup rule's readme row, since no level holds it.
 	private const string NoLevel = "No level";
@@ -53,12 +47,6 @@ public sealed partial class PresetGuardTests
 	[GeneratedRegex(@"`(?<id>ZA\d{4})`", RegexOptions.CultureInvariant)]
 	private static partial Regex NamedRule();
 
-	[GeneratedRegex(
-		@"^dotnet_diagnostic\.(?<id>ZA\d{4})\.severity\s*=\s*(?<severity>\S+)",
-		RegexOptions.CultureInvariant
-	)]
-	private static partial Regex PinLine();
-
 	[TestMethod]
 	public void ThePackageShipsAFileForEachLevelAndSeverityAndTheCSharpierOverlay()
 	{
@@ -70,12 +58,12 @@ public sealed partial class PresetGuardTests
 			"minimal.error",
 			"minimal.suggestion",
 			"minimal.warning",
-			"moderate.error",
-			"moderate.warning",
 			"none",
-			"strong.error",
-			"strong.suggestion",
-			"strong.warning",
+			"recommended.error",
+			"recommended.warning",
+			"stanza.error",
+			"stanza.suggestion",
+			"stanza.warning",
 		];
 
 		Assert.AreSequenceEqual(
@@ -161,7 +149,7 @@ public sealed partial class PresetGuardTests
 
 		Dictionary<string, HashSet<string>> levels = new(StringComparer.Ordinal)
 		{
-			["strong with csharpier"] = [.. table.ReadEnabled("strong", PresetFiles.CSharpier)],
+			["stanza with csharpier"] = [.. table.ReadEnabled("stanza", PresetFiles.CSharpier)],
 		};
 
 		foreach (string level in PresetFiles.Levels)
@@ -182,25 +170,25 @@ public sealed partial class PresetGuardTests
 	}
 
 	[TestMethod]
-	public void TheModerateLevelAtSuggestionIsWhatTheAnalyzersShip()
+	public void TheRecommendedLevelAtSuggestionIsWhatTheAnalyzersShip()
 	{
 		// A configuration check is outside the levels and ships at warning, so no level file moves it.
 		DiagnosticDescriptor[] descriptors =
 		[
 			.. RoslynTestHarness
 				.AllAnalyzers.Select(analyzer => analyzer.SupportedDiagnostics.Single())
-				.Where(descriptor => !PresetFiles.ConfigurationChecks.Contains(descriptor.Id)),
+				.Where(descriptor => !TestRuleSets.ConfigurationChecks.Contains(descriptor.Id)),
 		];
 
 		Assert.AreSequenceEqual(
-			PresetFiles.ReadTable().ReadEnabled("moderate"),
+			PresetFiles.ReadTable().ReadEnabled("recommended"),
 
 			descriptors
 				.Where(descriptor => descriptor.IsEnabledByDefault)
 				.Select(descriptor => descriptor.Id)
 				.Order(StringComparer.Ordinal),
 
-			"No file is added for moderate at suggestion, so the rules that ship on must be that level."
+			"No file is added for recommended at suggestion, so the rules that ship on must be that level."
 		);
 
 		Assert.IsEmpty(
@@ -213,46 +201,39 @@ public sealed partial class PresetGuardTests
 	}
 
 	[TestMethod]
-	public void TheStrongLevelIsTheRulesTheRepositoryRuns()
+	public void EachRecommendedRuleLinksItsSource()
 	{
-		string[] expected =
-		[
-			.. ReadRepositoryPins()
-				.Where(pin =>
-					pin.Value != PresetFiles.NoRules
-					&& !PresetFiles.MarkupRules.Contains(pin.Key)
-					&& !PresetFiles.ConfigurationChecks.Contains(pin.Key)
-					&& !s_optInRulesTheRepositoryRuns.Contains(pin.Key)
-				)
-				.Select(pin => pin.Key)
-				.Union(s_strongRulesTheRepositoryRunsOff)
-				.Order(StringComparer.Ordinal),
-		];
+		foreach (
+			PresetFiles.LevelRow row in PresetFiles
+				.ReadTable()
+				.Rows.Where(row => row.Level == "recommended")
+		)
+		{
+			string page = RepositoryPaths.RulePages($"{row.Id}-*.md").Single();
 
-		Assert.AreSequenceEqual(
-			expected,
-			PresetFiles.ReadTable().ReadEnabled("strong"),
-
-			"The strong level must be the rules the [*.cs] section of .editorconfig runs, but the markup rules, "
-				+ "the configuration checks, the opt-in rules this guard names as pinned on, and the rules it names as pinned off."
-		);
+			Assert.Contains(
+				"](https://",
+				File.ReadAllText(page),
+				$"{row.Id} needs a link to the convention it follows."
+			);
+		}
 	}
 
 	[TestMethod]
-	public void TheCSharpierOverlaySwapsEachStrongRuleThatCSharpierUndoesForItsOtherHalf()
+	public void TheCSharpierOverlaySwapsEachStanzaRuleThatCSharpierUndoesForItsOtherHalf()
 	{
 		PresetFiles.LevelTable table = PresetFiles.ReadTable();
-		HashSet<string> strong = [.. table.ReadEnabled("strong")];
+		HashSet<string> stanza = [.. table.ReadEnabled("stanza")];
 		string[] undone = ReadUndoneByCSharpier();
 
 		Assert.IsNotEmpty(undone, "The formatters page lists no rule that CSharpier undoes.");
 
-		string[] undoneInStrong = [.. undone.Where(strong.Contains)];
+		string[] undoneInStanza = [.. undone.Where(stanza.Contains)];
 
 		Assert.AreSequenceEqual(
-			undoneInStrong,
+			undoneInStanza,
 			table.ReadChanged(PresetFiles.CSharpierOff),
-			"The overlay must turn off each strong rule the formatters page says CSharpier undoes."
+			"The overlay must turn off each Stanza rule the formatters page says CSharpier undoes."
 		);
 
 		Dictionary<string, string> otherHalves = new(StringComparer.Ordinal);
@@ -264,18 +245,18 @@ public sealed partial class PresetGuardTests
 		}
 
 		Assert.AreSequenceEqual(
-			undoneInStrong
+			undoneInStanza
 				.Where(otherHalves.ContainsKey)
 				.Select(id => otherHalves[id])
 				.Order(StringComparer.Ordinal),
 
 			table.ReadChanged(PresetFiles.CSharpierOn),
-			"The overlay must turn on the other half of each pair whose strong half it turns off."
+			"The overlay must turn on the other half of each pair whose Stanza half it turns off."
 		);
 
 		Assert.IsEmpty(
-			undone.Where(id => table.ReadLevel(id) is not ("strong" or PresetFiles.OptIn)),
-			"A rule that CSharpier undoes is in a level below strong, which the overlay leaves alone."
+			undone.Where(id => table.ReadLevel(id) is not ("stanza" or PresetFiles.OptIn)),
+			"A rule that CSharpier undoes is in a level below Stanza, which the overlay leaves alone."
 		);
 	}
 
@@ -306,7 +287,7 @@ public sealed partial class PresetGuardTests
 				problems.Add($"{row.Id} says {level}, and levels.txt says {expected}.");
 		}
 
-		foreach (string id in PresetFiles.MarkupRules)
+		foreach (string id in TestRuleSets.MarkupRules)
 		{
 			if (!rows.TryGetValue(id, out string? level))
 				problems.Add($"{id} has no row with a Level column.");
@@ -314,7 +295,7 @@ public sealed partial class PresetGuardTests
 				problems.Add($"{id} says {level}, and a markup rule says {NoLevel}.");
 		}
 
-		foreach (string id in PresetFiles.ConfigurationChecks)
+		foreach (string id in TestRuleSets.ConfigurationChecks)
 		{
 			if (!rows.TryGetValue(id, out string? level))
 				problems.Add($"{id} has no row with a Level column.");
@@ -332,7 +313,11 @@ public sealed partial class PresetGuardTests
 	public void TheRulesThatNeverSettleBesideCSharpierStayOptInAtEveryLevel()
 	{
 		PresetFiles.LevelTable table = PresetFiles.ReadTable();
-		HashSet<string> strongWithCSharpier = [.. table.ReadEnabled("strong", PresetFiles.CSharpier)];
+
+		HashSet<string> stanzaWithCSharpier =
+		[
+			.. table.ReadEnabled("stanza", PresetFiles.CSharpier),
+		];
 
 		DiagnosticDescriptor[] descriptors =
 		[
@@ -358,8 +343,8 @@ public sealed partial class PresetGuardTests
 					problems.Add($"{id} is enabled at {level}.");
 			}
 
-			if (strongWithCSharpier.Contains(id))
-				problems.Add($"{id} is enabled at strong with the csharpier formatter.");
+			if (stanzaWithCSharpier.Contains(id))
+				problems.Add($"{id} is enabled at Stanza with the csharpier formatter.");
 
 			if (descriptors.Single(descriptor => descriptor.Id == id).IsEnabledByDefault)
 				problems.Add($"{id} ships enabled.");
@@ -374,7 +359,10 @@ public sealed partial class PresetGuardTests
 	[TestMethod]
 	public void EachConfigurationCheckShipsOnAtWarningAndNoPresetFileNamesIt()
 	{
-		Assert.IsNotEmpty(PresetFiles.ConfigurationChecks, "No analyzer is a configuration check.");
+		Assert.IsNotEmpty(
+			TestRuleSets.ConfigurationChecks,
+			"No analyzer is a configuration check."
+		);
 
 		PresetFiles.LevelTable table = PresetFiles.ReadTable();
 
@@ -385,7 +373,7 @@ public sealed partial class PresetGuardTests
 
 		List<string> problems = [];
 
-		foreach (string id in PresetFiles.ConfigurationChecks)
+		foreach (string id in TestRuleSets.ConfigurationChecks)
 		{
 			DiagnosticDescriptor descriptor = RoslynTestHarness
 				.AllAnalyzers.Select(analyzer => analyzer.SupportedDiagnostics.Single())
@@ -394,8 +382,14 @@ public sealed partial class PresetGuardTests
 			if (table.Rows.Any(row => row.Id == id))
 				problems.Add($"{id} has a row in levels.txt, which no configuration check has.");
 
-			if (!descriptor.IsEnabledByDefault || descriptor.DefaultSeverity != DiagnosticSeverity.Warning)
-				problems.Add($"{id} does not ship on at warning.");
+			// The survey report ships on at info, because it prints nothing until a file sets its key.
+			DiagnosticSeverity shipped =
+				id == DiagnosticDescriptors.ReportSurveyCounts.Id
+					? DiagnosticSeverity.Info
+					: DiagnosticSeverity.Warning;
+
+			if (!descriptor.IsEnabledByDefault || descriptor.DefaultSeverity != shipped)
+				problems.Add($"{id} does not ship on at {shipped}.");
 
 			if (presets.Any(preset => preset.Contains(id, StringComparison.Ordinal)))
 				problems.Add($"A preset file names {id}, so a level or a severity would move it.");
@@ -417,7 +411,7 @@ public sealed partial class PresetGuardTests
 
 		Assert.AreSequenceEqual(
 			named,
-			PresetFiles.ConfigurationChecks.Order(StringComparer.Ordinal),
+			TestRuleSets.ConfigurationChecks.Order(StringComparer.Ordinal),
 			"The analyzers of the Configuration directory must be the rules of ZA11xx, and the reverse."
 		);
 
@@ -435,32 +429,12 @@ public sealed partial class PresetGuardTests
 			.. RoslynTestHarness
 				.AllAnalyzers.Select(analyzer => analyzer.SupportedDiagnostics.Single().Id)
 				.Where(id =>
-					!PresetFiles.MarkupRules.Contains(id)
-					&& !PresetFiles.ConfigurationChecks.Contains(id)
+					!TestRuleSets.MarkupRules.Contains(id)
+					&& !TestRuleSets.ConfigurationChecks.Contains(id)
+					&& TestRuleSets.IsListed(id)
 				)
 				.Order(StringComparer.Ordinal),
 		];
-	}
-
-	// The rule pins of the [*.cs] section of the repository's .editorconfig, not those for tests.
-	private static Dictionary<string, string> ReadRepositoryPins()
-	{
-		Dictionary<string, string> pins = new(StringComparer.Ordinal);
-		string section = string.Empty;
-
-		foreach (string line in File.ReadAllLines(RepositoryPaths.Below(".editorconfig")))
-		{
-			string text = line.Trim();
-
-			if (text.StartsWith('['))
-				section = text;
-			else if (section == "[*.cs]" && PinLine().Match(text) is { Success: true } pin)
-				pins[pin.Groups["id"].Value] = pin.Groups["severity"].Value;
-		}
-
-		Assert.IsNotEmpty(pins, "The [*.cs] section of .editorconfig pins no rule.");
-
-		return pins;
 	}
 
 	// The pair table of the gap owners page, which the site reads too.
@@ -501,6 +475,7 @@ public sealed partial class PresetGuardTests
 	}
 
 	// The rules the site marks as undone by CSharpier: those the section links, and those whose page links it.
+	// The csharpier overlay disables the linked rules of the Stanza level. The site also marks opt-in rules.
 	// A markup rule is left out, since no level holds one for the overlay to swap.
 	private static string[] ReadUndoneByCSharpier()
 	{
@@ -535,7 +510,7 @@ public sealed partial class PresetGuardTests
 		return
 		[
 			.. undone
-				.Where(id => !PresetFiles.MarkupRules.Contains(id))
+				.Where(id => !TestRuleSets.MarkupRules.Contains(id))
 				.Order(StringComparer.Ordinal),
 		];
 	}

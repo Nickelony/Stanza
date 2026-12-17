@@ -1,0 +1,18 @@
+=== before ===
+fn main() {
+
+    // Opens the body.
+
+    work();
+
+    // Closes the body.
+
+}
+=== after ===
+fn main() {
+    // Opens the body.
+
+    work();
+
+    // Closes the body.
+}

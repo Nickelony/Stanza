@@ -14,7 +14,9 @@ namespace Nickelony.Stanza.Analyzers.Expressions;
 /// </remarks>
 internal static class NullChecks
 {
-	/// <summary>Whether <c>==</c> and the pattern test the operand alike, in every view.</summary>
+	/// <summary>
+	/// Whether <c>==</c> and the pattern test the operand alike, given the declarations visible here.
+	/// </summary>
 	public static bool IsPlainNullCheck(SemanticModel semanticModel, ExpressionSyntax operand, CancellationToken cancellationToken)
 	{
 		// A constant folds into another constant, which a pattern does not, so flow analysis would read the code another way.
@@ -24,14 +26,19 @@ internal static class NullChecks
 		if (semanticModel.GetTypeInfo(operand, cancellationToken).Type is not { } type || !IsPlainType(type))
 			return false;
 
-		return !HasEqualityInAnotherView(ReadInspectedTypes(type), cancellationToken);
+		return !ConditionalTypes.HasConditionalSource(semanticModel, operand, cancellationToken)
+			&& !HasEqualityInAnotherView(semanticModel.Compilation, ReadInspectedTypes(type), cancellationToken);
 	}
 
 	/// <summary>Whether the operator <c>==</c> binds to only tests the operand, as a built-in one does.</summary>
-	public static bool IsNullTestingOperator(ISymbol? symbol, ITypeSymbol operandType)
+	public static bool IsNullTestingOperator(ISymbol? symbol, ITypeSymbol operandType, bool nullOnLeft)
 	{
 		if (symbol is not IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } method)
 			return true;
+
+		// Generated record equality calls the left operand's virtual Equals, even when the right operand is null.
+		if (method.IsImplicitlyDeclared && method.ContainingType is { IsRecord: true, IsSealed: false })
+			return nullOnLeft;
 
 		if (IsNullTestingType(method.ContainingType) || method.IsImplicitlyDeclared)
 			return true;
@@ -152,7 +159,7 @@ internal static class NullChecks
 	/// <remarks>
 	/// The generated operators of a record call its <c>Equals</c>, so an <c>Equals</c> there counts as well.
 	/// </remarks>
-	private static bool HasEqualityInAnotherView(List<ITypeSymbol> types, CancellationToken cancellationToken)
+	private static bool HasEqualityInAnotherView(Compilation compilation, List<ITypeSymbol> types, CancellationToken cancellationToken)
 	{
 		foreach (ITypeSymbol type in types)
 		{
@@ -162,6 +169,27 @@ internal static class NullChecks
 			{
 				SyntaxNode declaration = reference.GetSyntax(cancellationToken);
 
+				if (
+					declaration is TypeDeclarationSyntax named
+					&& ConditionalTypes.HasConditionalHeader(
+						named,
+						named.OpenBraceToken.IsKind(SyntaxKind.None) ? named.Span.End : named.OpenBraceToken.SpanStart,
+						cancellationToken
+					)
+				)
+				{
+					return true;
+				}
+
+				if (
+					declaration is TypeDeclarationSyntax part
+					&& part.Modifiers.Any(SyntaxKind.PartialKeyword)
+					&& s_disabledParts.GetOrCompute(compilation, cancellationToken, ReadDisabledParts).Contains(type.Name)
+				)
+				{
+					return true;
+				}
+
 				if (declaration.ContainsDirectives && HoldsDisabledWord(declaration, words))
 					return true;
 			}
@@ -169,6 +197,50 @@ internal static class NullChecks
 
 		return false;
 	}
+
+	/// <summary>A wholly disabled part, even in another file, has no declaring syntax reference.</summary>
+	private static HashSet<string> ReadDisabledParts(Compilation compilation, CancellationToken cancellationToken)
+	{
+		var names = new HashSet<string>(StringComparer.Ordinal);
+
+		foreach (SyntaxTree syntaxTree in compilation.SyntaxTrees)
+		{
+			SyntaxNode root = syntaxTree.GetRoot(cancellationToken);
+
+			if (!root.ContainsDirectives)
+				continue;
+
+			foreach (SyntaxTrivia trivia in root.DescendantTrivia(static child => child.ContainsDirectives))
+			{
+				if (!trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+					continue;
+
+				CollectPartNames(trivia.ToString(), names, cancellationToken);
+			}
+		}
+
+		return names;
+	}
+
+	private static void CollectPartNames(string text, HashSet<string> names, CancellationToken cancellationToken)
+	{
+		// A nested directive can separate the partial modifier, type keyword and name into different fragments.
+		bool expectsName = true;
+
+		foreach (SyntaxToken token in SyntaxFactory.ParseTokens(text))
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+
+			if (expectsName && token.IsKind(SyntaxKind.IdentifierToken))
+				names.Add(token.ValueText);
+
+			expectsName =
+				token.Kind() is SyntaxKind.ClassKeyword or SyntaxKind.StructKeyword or SyntaxKind.InterfaceKeyword || token.ValueText == "record";
+		}
+	}
+
+	/// <summary>Null checks on partial types share one scan of disabled text across the compilation.</summary>
+	private static readonly WeakCache<Compilation, HashSet<string>> s_disabledParts = new();
 
 	/// <summary>Whether the text a directive in the declaration disables holds a word.</summary>
 	/// <remarks>

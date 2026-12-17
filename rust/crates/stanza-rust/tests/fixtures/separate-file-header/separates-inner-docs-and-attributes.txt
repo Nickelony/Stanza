@@ -1,0 +1,11 @@
+=== before ===
+//! Totals of an order.
+#![allow(dead_code)]
+/// The sum.
+fn total() {}
+=== after ===
+//! Totals of an order.
+#![allow(dead_code)]
+
+/// The sum.
+fn total() {}

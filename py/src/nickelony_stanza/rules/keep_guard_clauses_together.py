@@ -15,7 +15,6 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
         return False
 
     options = context.environment.options
-
     if any(unit.is_multi_line and is_assertion(unit.node, options) for unit in (previous, following)):
         return False
 

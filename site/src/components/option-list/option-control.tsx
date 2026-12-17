@@ -33,11 +33,13 @@ function tooltip(option: Option<Snippet>): string {
 export function OptionControl({ option, changed, anchored }: OptionControlProps) {
 	const store = useStore();
 	const { config } = useAppState();
+
 	const id = optionId(option);
 	const value = config.options[id];
 
 	// What the visitor typed while the box holds the focus; a typo is shown but never stored, and the blur drops it.
 	const [draft, setDraft] = useState<string | null>(null);
+
 	const checked = draft === null ? null : checkOption(option, draft);
 	const reason = checked !== null && !checked.ok ? checked.reason : '';
 	const errorId = `error-${id}`;

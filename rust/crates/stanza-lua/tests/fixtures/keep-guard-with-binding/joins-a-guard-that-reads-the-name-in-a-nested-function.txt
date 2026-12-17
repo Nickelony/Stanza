@@ -1,0 +1,11 @@
+=== before ===
+local customer = find(id)
+
+if not check(function() return customer end) then
+  return nil
+end
+=== after ===
+local customer = find(id)
+if not check(function() return customer end) then
+  return nil
+end

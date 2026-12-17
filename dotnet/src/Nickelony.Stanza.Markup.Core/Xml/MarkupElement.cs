@@ -80,6 +80,8 @@ internal sealed class MarkupElement(string name, int startLineIndex) : IMarkupIt
 		set => field = EnsureUnsealed(value);
 	}
 
+	public bool IsInXhtmlPre { get; init; }
+
 	public bool IsSpacePreserved
 	{
 		get;

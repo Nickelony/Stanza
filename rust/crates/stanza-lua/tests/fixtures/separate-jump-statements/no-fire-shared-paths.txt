@@ -1,0 +1,52 @@
+=== return-gaps ===
+unrelated
+=== before ===
+local function root()
+  check(order)
+  return order.total
+end
+
+local function returned_root()
+  check(order.total)
+  return order
+end
+
+local function shared_parent()
+  check(order.customer)
+  return (order.customer).total
+end
+
+local function method_argument()
+  order:refresh(order.total)
+  return order.total
+end
+
+local function index_read()
+  check(items[order.index])
+  return order.index
+end
+
+local function field_write()
+  order.customer.id = id
+  return order.customer
+end
+
+local function capture()
+  visit(function() return order.id end)
+  return order.id
+end
+
+local function method_path()
+  check(order:refresh())
+  return order.refresh
+end
+
+local function method_declaration()
+  function order:refresh() end
+  return order.refresh
+end
+
+local function several_values()
+  check(order.total)
+  return nil, order.total
+end

@@ -336,7 +336,7 @@ public sealed class KeepReceiverGroupTogetherTests
 	// The assignment rule reads the group as joined, so it asks for the blank line above the group before the keeper's fix.
 	[TestMethod]
 	[CrossCutting]
-	public async Task JoiningAMemberRunTransfersSeparationAboveTheReceiverGroup()
+	public async Task JoiningAMemberRunDisplacesTheBorderAboveTheReceiverGroup()
 	{
 		const string source = """
 			class C
@@ -397,8 +397,14 @@ public sealed class KeepReceiverGroupTogetherTests
 				+ "\n} }",
 
 			units: 50,
-			rules: TestRuleSets.OnSuppressingAllOthers([DiagnosticDescriptors.KeepReceiverGroupTogether]),
-			query: container => LinearCost.CountClaims(container, StanzaRules.KeepReceiverGroupTogether),
+
+			rules: TestRuleSets.OnSuppressingAllOthers([
+				DiagnosticDescriptors.KeepReceiverGroupTogether,
+			]),
+
+			query: container =>
+				LinearCost.CountClaims(container, StanzaRules.KeepReceiverGroupTogether),
+
 			options: new Dictionary<string, string> { ["stanza_receiver_roots"] = "db" }
 		);
 

@@ -41,8 +41,8 @@ internal sealed class DocWordReader
 					continue;
 				}
 
-				// The break may start another list of atoms, so the open word is written to the list it belongs to first.
-				if (target is not null)
+				// Only a blank line can flush the run or start another paragraph.
+				if (LineBreaks > 0 && target is not null)
 					DocFill.CloseWord(target, ref open);
 
 				LineBreaks++;

@@ -1,0 +1,7 @@
+=== before ===
+fn chain(a: A) {
+    a().b();
+    a.b();
+    map.entry(first).or_insert(0);
+    map.entry(first).or_default();
+}

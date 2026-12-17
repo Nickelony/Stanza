@@ -1,0 +1,16 @@
+=== before ===
+local e = 0
+-- stylua: ignore start
+local f  = 6
+-- stylua: ignore end
+-- stylua: ignore end
+local g = 7
+=== after ===
+local e = 0
+
+-- stylua: ignore start
+local f  = 6
+-- stylua: ignore end
+-- stylua: ignore end
+
+local g = 7

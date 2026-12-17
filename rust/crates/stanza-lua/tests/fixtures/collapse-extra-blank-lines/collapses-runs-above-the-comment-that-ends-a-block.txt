@@ -1,0 +1,24 @@
+=== before ===
+local function f()
+  work()
+
+
+  -- Done.
+end
+while busy do
+  -- Waits.
+
+
+  -- Waits again.
+end
+=== after ===
+local function f()
+  work()
+
+  -- Done.
+end
+while busy do
+  -- Waits.
+
+  -- Waits again.
+end

@@ -10,7 +10,6 @@ from nickelony_stanza.rules.base import Rule
 
 def _claim(container: Container, index: int, context: ClaimContext) -> bool:
     previous, following = container.units[index], container.units[index + 1]
-
     if container.kind not in UNIT_KINDS or not (previous.is_multi_line or following.is_multi_line):
         return False
 
@@ -20,7 +19,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 RULE = Rule(
     code="ZA3001",
     name="separate-multi-line-constructs",
-    level="moderate",
+    level="stanza",
     message="Add a blank line between this multi-line construct and its neighbor.",
     description="Separate a statement that spans more than one line from its neighbors.",
     claim=_claim,

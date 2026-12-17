@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: name-closing-region-marker (ReplaceLine { line: 2, text: "// #endregion Fields (mutable)" })
+line 8: name-closing-region-marker (ReplaceLine { line: 7, text: "    // #endregion Loop" })

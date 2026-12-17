@@ -1,0 +1,5 @@
+=== before ===
+--#region Data
+local b = 1
+-- stanza: ignore name-closing-region-marker
+--#endregion

@@ -1823,8 +1823,8 @@ public sealed class GatherRunOfLooseMembersTests
 		Assert.HasCount(3, diagnostics.Where(diagnostic => diagnostic.Id == id));
 	}
 
-	// Each group puts a loose gap below a border that its rule holds for a blank line another fix writes above it.
-	public static IEnumerable<object[]> HeldBorderGroups { get; } =
+	// Each group puts a loose gap below a border waiting for the blank line another fix writes above it.
+	public static IEnumerable<object[]> WaitingBorderGroups { get; } =
 	[
 		[
 			"fields above a loose run of members",
@@ -1837,16 +1837,16 @@ public sealed class GatherRunOfLooseMembersTests
 		],
 	];
 
-	// A gap held back for such a border is read again with the blank line above it written, around the gap alone,
+	// A gap below such a border is read again with the blank line above it written, around the gap alone,
 	// so a container of many groups costs in step with its size rather than with its square.
 	[TestMethod]
 	[DoNotParallelize]
 	[DynamicData(
-		nameof(HeldBorderGroups),
+		nameof(WaitingBorderGroups),
 		DynamicDataDisplayName = nameof(RowNames.GetRowName),
 		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
 	)]
-	public async Task ManyGapsBelowHeldBordersCostInStepWithTheirCount(string name, string group)
+	public async Task ManyGapsBelowWaitingBordersCostInStepWithTheirCount(string name, string group)
 	{
 		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
 		{
@@ -1864,7 +1864,11 @@ public sealed class GatherRunOfLooseMembersTests
 		await LinearCost.AssertAnalysisLinearAsync(
 			buildSource: count =>
 				"class C\n{\n"
-				+ string.Concat(Enumerable.Range(0, count).Select(index => string.Format(CultureInfo.InvariantCulture, group, index)))
+				+ string.Concat(
+					Enumerable
+						.Range(0, count)
+						.Select(index => string.Format(CultureInfo.InvariantCulture, group, index))
+				)
 				+ "}\n",
 
 			units: 100,
@@ -1879,7 +1883,15 @@ public sealed class GatherRunOfLooseMembersTests
 		params DiagnosticDescriptor[] alsoOn
 	)
 	{
-		return TestRuleSets.Only([DiagnosticDescriptors.GatherRunOfLooseMembers, .. alsoOn]);
+		DiagnosticDescriptor[] on =
+		[
+			DiagnosticDescriptors.GatherRunOfLooseMembers,
+			DiagnosticDescriptors.SeparateMemberGroups,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			.. alsoOn,
+		];
+
+		return TestRuleSets.Only([.. on.Distinct()]);
 	}
 
 	private static RunOptions WithLimit(

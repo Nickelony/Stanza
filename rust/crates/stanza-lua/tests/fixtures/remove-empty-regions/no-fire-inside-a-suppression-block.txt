@@ -1,0 +1,7 @@
+=== before ===
+-- stylua: ignore start
+local a = 1
+--#region Empty
+--#endregion
+local b = 2
+-- stylua: ignore end

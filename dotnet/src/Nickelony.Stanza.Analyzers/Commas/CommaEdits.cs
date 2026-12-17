@@ -40,13 +40,18 @@ internal static class CommaEdits
 		return new CommaEdit(new TextChange(TextSpan.FromBounds(start, comma.Span.End), string.Empty), comma.Span);
 	}
 
-	public static List<CommaEdit> CreateAddEdits(SyntaxNode root, CancellationToken cancellationToken) =>
-		CreateEdits(root, CreateAddEdit, cancellationToken);
+	public static List<CommaEdit> CreateAddEdits(SyntaxNode root, StanzaRule rule, CancellationToken cancellationToken) =>
+		CreateEdits(root, rule, create: CreateAddEdit, cancellationToken);
 
-	public static List<CommaEdit> CreateRemoveEdits(SyntaxNode root, CancellationToken cancellationToken) =>
-		CreateEdits(root, CreateRemoveEdit, cancellationToken);
+	public static List<CommaEdit> CreateRemoveEdits(SyntaxNode root, StanzaRule rule, CancellationToken cancellationToken) =>
+		CreateEdits(root, rule, create: CreateRemoveEdit, cancellationToken);
 
-	private static List<CommaEdit> CreateEdits(SyntaxNode root, Func<SyntaxNode, CommaEdit?> create, CancellationToken cancellationToken)
+	private static List<CommaEdit> CreateEdits(
+		SyntaxNode root,
+		StanzaRule rule,
+		Func<SyntaxNode, CommaEdit?> create,
+		CancellationToken cancellationToken
+	)
 	{
 		List<CommaEdit> edits = [];
 
@@ -54,7 +59,7 @@ internal static class CommaEdits
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			if (StanzaKinds.TrailingCommaKinds.Contains(node.Kind()) && create(node) is { } edit)
+			if (rule.Kinds.Contains(node.Kind()) && create(node) is { } edit)
 				edits.Add(edit);
 		}
 

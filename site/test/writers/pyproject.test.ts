@@ -1,31 +1,76 @@
 import { describe, expect, it } from 'vitest';
 
-import { emptyConfig, type Config } from '../../src/state/config.ts';
-import { generatePyproject, pyprojectOptionLines, pyprojectRuleLines } from '../../src/writers/pyproject.ts';
+import { checkOption, effectiveState, emptyConfig, type Config } from '../../src/state/config.ts';
+import { generatePyproject, tomlOptionLines, tomlRuleLines } from '../../src/writers/toml.ts';
 import { realPython } from '../fixtures.ts';
 
 const written = (changes: Partial<Config>): string => generatePyproject(realPython, { ...emptyConfig('error'), ...changes });
 const rule = (id: string) => realPython.rules.find((candidate) => candidate.id === id)!;
 const option = (key: string) => realPython.options.find((candidate) => candidate.key === key)!;
 
+describe('the Python reader', () => {
+	it.each([
+		['report-only', 'ZA9999'],
+		['report-only', 'ZA3020, unknown'],
+		['receiver-roots', 'self.'],
+		['receiver-roots', 'foo, cls.'],
+	])('refuses %s containing %s', (key, value) => expect(checkOption(option(key), value).ok).toBe(false));
+
+	it.each([
+		['report-only', 'za3020, SEPARATE-IMPORT-GROUPS'],
+		['receiver-roots', 'self.log, cls.db.*, *, Self.'],
+		['guard-roots', 'self.'],
+	])('accepts %s containing %s', (key, value) => expect(checkOption(option(key), value)).toEqual({ ok: true, value }));
+});
+
+describe('the formatter preset', () => {
+	const preset: Config = { ...emptyConfig('error', 'stanza'), options: { 'last-word': 'formatter' } };
+
+	it('keeps an explicit import group rule in the output', () => {
+		expect(effectiveState(rule('ZA3020'), preset)).toBe('off');
+		expect(written({ ...preset, rules: { ZA3020: 'error' } })).toContain('enable = ["ZA3020"]');
+		expect(written({ ...preset, rules: { ZA3020: 'none' } })).not.toContain('disable');
+	});
+
+	it.each([
+		['ZA3141', 'ZA3142'],
+		['ZA3151', 'ZA3152'],
+		['ZA3161', 'ZA3162'],
+	])('swaps %s for %s before applying explicit choices', (separate, tight) => {
+		expect(effectiveState(rule(separate), preset)).toBe('off');
+		expect(effectiveState(rule(tight), preset)).toBe('error');
+		expect(effectiveState(rule(tight), { ...preset, level: 'recommended' })).toBe('off');
+		expect(effectiveState(rule(tight), { ...preset, options: { 'last-word': 'stanza' } })).toBe('off');
+
+		const changed: Config = { ...preset, rules: { [separate]: 'error' } };
+
+		expect(effectiveState(rule(tight), changed)).toBe('off');
+		expect(tomlRuleLines(realPython, rule(separate), changed)).toEqual([`enable = ["${separate}"]`]);
+		expect(written({ ...preset, rules: { [tight]: 'none' } })).toContain(`disable = ["${tight}"]`);
+		expect(written({ ...preset, rules: { [tight]: 'error' } })).not.toContain('enable');
+		expect(written({ ...preset, rules: { [separate]: 'error', [tight]: 'error' } })).toContain(`enable = ["${separate}", "${tight}"]`);
+	});
+});
+
 describe('the [tool.stanza] table the page writes', () => {
 	it('is an empty table while the form follows the level', () => {
 		expect(written({})).toBe('[tool.stanza]\n');
+		expect(written({ options: { 'return-gaps': 'multiline' } })).toBe('[tool.stanza]\n');
 	});
 
 	it('writes the level unless it is the default', () => {
-		expect(written({ level: 'strong' })).toBe('[tool.stanza]\nlevel = "strong"\n');
+		expect(written({ level: 'stanza' })).toBe('[tool.stanza]\nlevel = "stanza"\n');
 		expect(written({ level: 'none' })).toBe('[tool.stanza]\nlevel = "none"\n');
-		expect(written({ level: 'moderate' })).toBe('[tool.stanza]\n');
+		expect(written({ level: 'recommended' })).toBe('[tool.stanza]\n');
 	});
 
 	it('lists the rules it adds to the level in enable and the rules it removes in disable, by code', () => {
-		const text = written({ level: 'minimal', rules: { ZA3009: 'error', ZA3001: 'none', ZA3011: 'error', ZA3019: 'none' } });
-		expect(text).toBe(['[tool.stanza]', 'level = "minimal"', 'enable = ["ZA3009", "ZA3011"]', 'disable = ["ZA3019"]', ''].join('\n'));
+		const text = written({ level: 'minimal', rules: { ZA3009: 'error', ZA3001: 'none', ZA3012: 'error', ZA3051: 'none' } });
+		expect(text).toBe(['[tool.stanza]', 'level = "minimal"', 'enable = ["ZA3012", "ZA3009"]', 'disable = ["ZA3051"]', ''].join('\n'));
 	});
 
 	it('writes no entry for a rule set to what the level gives, or disabled where the level leaves it off', () => {
-		expect(written({ rules: { ZA3001: 'error', ZA3016: 'none' } })).toBe('[tool.stanza]\n');
+		expect(written({ rules: { ZA3019: 'error', ZA3016: 'none' } })).toBe('[tool.stanza]\n');
 	});
 
 	it('writes the keys that differ from their default, as TOML', () => {
@@ -37,11 +82,11 @@ describe('the [tool.stanza] table the page writes', () => {
 	});
 
 	it('enables an opt-in rule at every level, because no level holds it', () => {
-		for (const level of ['none', 'minimal', 'moderate', 'strong'] as const) {
+		for (const level of ['none', 'minimal', 'recommended', 'stanza'] as const) {
 			expect(written({ level, rules: { ZA3055: 'error' } })).toContain('enable = ["ZA3055"]');
 		}
 
-		expect(written({ level: 'strong', rules: { ZA3055: 'none' } })).toBe(['[tool.stanza]', 'level = "strong"', ''].join('\n'));
+		expect(written({ level: 'stanza', rules: { ZA3055: 'none' } })).toBe(['[tool.stanza]', 'level = "stanza"', ''].join('\n'));
 	});
 
 	it('writes a number key as a number, only while it differs from its default', () => {
@@ -110,16 +155,16 @@ describe('the lines the preview shows for Python', () => {
 	it('gives the list a rule joins, and the line of a key', () => {
 		const config: Config = {
 			...emptyConfig('error'),
-			level: 'strong',
-			rules: { ZA3011: 'none', ZA3016: 'none' },
+			level: 'stanza',
+			rules: { ZA3012: 'none', ZA3016: 'none' },
 			options: { 'guard-roots': 'check_argument' },
 		};
 
-		expect(pyprojectRuleLines(realPython, rule('ZA3011'), config)).toEqual(['disable = ["ZA3011", "ZA3016"]']);
-		expect(pyprojectRuleLines(realPython, rule('ZA3001'), config)).toEqual([]);
-		expect(pyprojectOptionLines(option('guard-roots'), config)).toEqual(['guard-roots = ["check_argument"]']);
-		expect(pyprojectOptionLines(option('exclude'), config)).toEqual([]);
-		expect(pyprojectOptionLines(option('formatter'), { ...config, options: { formatter: 'black' } })).toEqual(['formatter = "black"']);
+		expect(tomlRuleLines(realPython, rule('ZA3012'), config)).toEqual(['disable = ["ZA3012", "ZA3016"]']);
+		expect(tomlRuleLines(realPython, rule('ZA3001'), config)).toEqual([]);
+		expect(tomlOptionLines(option('guard-roots'), config)).toEqual(['guard-roots = ["check_argument"]']);
+		expect(tomlOptionLines(option('exclude'), config)).toEqual([]);
+		expect(tomlOptionLines(option('formatter'), { ...config, options: { formatter: 'black' } })).toEqual(['formatter = "black"']);
 	});
 });
 
@@ -130,7 +175,7 @@ describe('an explicit empty list in the [tool.stanza] table', () => {
 		(key) => {
 			expect(option(key).defaultValue).not.toBeNull();
 			expect(written({ options: { [key]: '[]' } })).toBe(`[tool.stanza]\n${key} = []\n`);
-			expect(pyprojectOptionLines(option(key), { ...emptyConfig('error'), options: { [key]: '[]' } })).toEqual([`${key} = []`]);
+			expect(tomlOptionLines(option(key), { ...emptyConfig('error'), options: { [key]: '[]' } })).toEqual([`${key} = []`]);
 		},
 	);
 
@@ -144,6 +189,6 @@ describe('an explicit empty list in the [tool.stanza] table', () => {
 
 		expect(option('guard-roots').defaultValue).toBeNull();
 		expect(written({ options })).toBe('[tool.stanza]\n');
-		expect(pyprojectOptionLines(option('guard-roots'), { ...emptyConfig('error'), options })).toEqual([]);
+		expect(tomlOptionLines(option('guard-roots'), { ...emptyConfig('error'), options })).toEqual([]);
 	});
 });

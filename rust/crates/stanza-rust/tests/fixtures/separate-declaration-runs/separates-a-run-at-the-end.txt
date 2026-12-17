@@ -1,0 +1,13 @@
+=== before ===
+fn total() -> u32 {
+    let a = 1;
+    let b = 2;
+    a + b
+}
+=== after ===
+fn total() -> u32 {
+    let a = 1;
+    let b = 2;
+
+    a + b
+}

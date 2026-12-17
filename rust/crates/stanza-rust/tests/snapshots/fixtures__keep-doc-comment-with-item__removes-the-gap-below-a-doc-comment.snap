@@ -1,0 +1,7 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: keep-doc-comment-with-item (DeleteLines { lines: 1..2 })
+line 10: keep-doc-comment-with-item (DeleteLines { lines: 9..10 })
+line 15: keep-doc-comment-with-item (DeleteLines { lines: 14..15 })

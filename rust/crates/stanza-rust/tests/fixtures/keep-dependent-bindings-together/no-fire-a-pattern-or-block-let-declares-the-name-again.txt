@@ -1,0 +1,20 @@
+=== before ===
+fn f(k: Option<u8>) -> u8 {
+    let x = limit();
+
+    let y = match k { Some(x) => x, None => 0 };
+    let z = x + y;
+
+    let w = if let Some(x) = k { x } else { 0 };
+    w + z
+}
+
+fn g(xs: &[u8]) -> u8 {
+    let x = limit();
+
+    let y = { let x = xs[0]; x };
+    let t = y + 1;
+
+    let s = { for x in xs { log(x); } 0 };
+    s + t
+}

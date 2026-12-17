@@ -158,9 +158,7 @@ public sealed class SiblingRuleSetContractTests
 		);
 
 		// A blank line at the boundary: the half that owns the gap decides, and the other has nothing to say.
-		DiagnosticDescriptor owner = StanzaRules
-			.Find(siblings.Separate.Id)!
-			.Pair!.OwnerWhenBothEnabled;
+		DiagnosticDescriptor owner = StanzaRules.Find(siblings.Separate.Id)!.Pair!.DefaultHalf;
 
 		Assert.HasCount(
 			owner == siblings.KeepMultiLine ? 1 : 0,

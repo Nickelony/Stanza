@@ -1,0 +1,174 @@
+{
+	"format": 1,
+	"product": "csharp",
+	"generator": "survey.ps1",
+	"analyzersVersion": "1.0.0",
+	"files": 1284,
+	"lines": 182406,
+	"rules": {
+		"ZA0102": {
+			"findings": 6
+		},
+		"ZA0101": {
+			"findings": 206
+		},
+		"ZA0112": {
+			"findings": 479
+		},
+		"ZA0111": {
+			"findings": 7
+		},
+		"ZA0122": {
+			"findings": 54
+		},
+		"ZA0121": {
+			"findings": 77
+		},
+		"ZA0132": {
+			"findings": 11
+		},
+		"ZA0131": {
+			"findings": 893
+		},
+		"ZA0142": {
+			"findings": 23
+		},
+		"ZA0141": {
+			"findings": 354
+		},
+		"ZA0152": {
+			"findings": 9
+		},
+		"ZA0151": {
+			"findings": 2309
+		},
+		"ZA0162": {
+			"findings": 8
+		},
+		"ZA0161": {
+			"findings": 1038
+		},
+		"ZA0172": {
+			"findings": 1
+		},
+		"ZA0171": {
+			"findings": 21
+		},
+		"ZA0199": {
+			"findings": 1086
+		},
+		"ZA0198": {
+			"findings": 444
+		},
+		"ZA0202": {
+			"findings": 3
+		},
+		"ZA0201": {
+			"findings": 3407
+		},
+		"ZA0307": {
+			"findings": 1752
+		},
+		"ZA0306": {
+			"findings": 60
+		},
+		"ZA0652": {
+			"findings": 2186
+		},
+		"ZA0651": {
+			"findings": 18
+		},
+		"ZA0908": {
+			"findings": 563
+		},
+		"ZA0907": {
+			"findings": 77
+		},
+		"ZA0001": {
+			"findings": 250,
+			"followed": 6160
+		},
+		"ZA0002": {
+			"findings": 342,
+			"followed": 3638
+		},
+		"ZA0004": {
+			"findings": 360,
+			"followed": 1755
+		},
+		"ZA0007": {
+			"findings": 0,
+			"followed": 0
+		},
+		"ZA0009": {
+			"findings": 505,
+			"followed": 897
+		},
+		"ZA0013": {
+			"findings": 361,
+			"followed": 927
+		},
+		"ZA0017": {
+			"findings": 49,
+			"followed": 2681
+		},
+		"ZA0019": {
+			"findings": 1,
+			"followed": 1189
+		},
+		"ZA0051": {
+			"findings": 30,
+			"followed": 9840
+		},
+		"ZA0203": {
+			"findings": 69,
+			"followed": 7575
+		},
+		"ZA0206": {
+			"findings": 281,
+			"followed": 3740
+		},
+		"ZA0301": {
+			"findings": 83,
+			"followed": 3219
+		},
+		"ZA0305": {
+			"findings": 45,
+			"followed": 1032
+		},
+		"ZA0951": {
+			"findings": 5,
+			"followed": 5203
+		},
+		"ZA0058": {
+			"findings": 14
+		}
+	},
+	"lineLengths": {
+		"bucket": 10,
+		"counts": [8208, 8208, 20065, 20065, 28273, 28273, 19153, 19153, 10032, 10032, 4560, 3648, 1459, 365, 182, 182, 91, 91, 91, 0],
+		"over": 275
+	},
+	"receivers": [
+		{
+			"name": "db",
+			"calls": 1604
+		},
+		{
+			"name": "logger",
+			"calls": 1180
+		},
+		{
+			"name": "builder",
+			"calls": 921
+		},
+		{
+			"name": "services",
+			"calls": 700
+		},
+		{
+			"name": "mapper",
+			"calls": 556
+		}
+	]
+}

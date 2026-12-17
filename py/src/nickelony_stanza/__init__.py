@@ -1,6 +1,6 @@
 """Stanza for Python: rules that lay out the blank lines of Python code and name the arguments of its calls."""
 
-__version__ = "0.9.0"
+__version__ = "1.0.0rc1"
 
 from nickelony_stanza.analysis.projects import Projects
 from nickelony_stanza.config import Config, ConfigError

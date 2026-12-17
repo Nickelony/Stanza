@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
@@ -66,19 +67,27 @@ internal static class RemovableBlankLineAnalysis
 	{
 		ImmutableArray<SyntaxNode> siblings = container.Siblings;
 
+		if (runs.IsDefaultOrEmpty)
+			return;
+
+		var shared = new FixOptions.SharedProperties(new FixOptions(IndentStepColumns: container.Options.IndentStepColumns, Boundaries: boundaries));
+
+		ImmutableHashSet<int> waiting = rule.Defers(DiagnosticDescriptors.KeepDependentBindingsTogether)
+			? BlankLineDependentBindings.ReadWaitingGaps(container)
+			: [];
+
 		foreach (BlankLineLooseRuns.LooseRun run in runs)
 		{
-			var fixOptions = new FixOptions(
-				IndentStepColumns: container.Options.IndentStepColumns,
-				RunStart: run.Start,
-				RunEnd: run.End,
-				Boundaries: boundaries
-			);
+			// Any fix of this run would close the waiting gap as well.
+			if (!waiting.IsEmpty && waiting.Overlaps(Enumerable.Range(run.Start + 1, run.End - run.Start - 1)))
+				continue;
+
+			FixOptions.SharedProperties properties = shared.WithBounds(run.Start, run.End);
 
 			for (int boundary = run.Start + 1; boundary < run.End; boundary++)
 			{
 				container.CancellationToken.ThrowIfCancellationRequested();
-				ReportRemovableBoundary(context: container.Context, previous: siblings[boundary - 1], next: siblings[boundary], rule, fixOptions);
+				ReportRemovableBoundary(context: container.Context, previous: siblings[boundary - 1], next: siblings[boundary], rule, properties);
 			}
 		}
 	}
@@ -142,7 +151,9 @@ internal static class RemovableBlankLineAnalysis
 				continue;
 			}
 
-			runBoundaries ??= readRunBoundaries();
+			runBoundaries ??= connectedBoundaries.IsEmpty
+				? readRunBoundaries()
+				: readRunBoundaries().Union(BlankLineDependentBindings.ReadWaitingGaps(container));
 
 			if (!runBoundaries.Contains(boundary))
 				ReportRemovableBoundary(context: container.Context, previous, next, rule);
@@ -156,6 +167,8 @@ internal static class RemovableBlankLineAnalysis
 
 		if (HoldsARemovableBlankLine(context, previous, next, rule))
 			context.ReportDiagnostic(Diagnostic.Create(rule.Descriptor, anchor.GetLocation(), additionalLocations: [neighbor.GetLocation()]));
+		else if (context.Options is SurveyOptions survey && !BlankLineGaps.HasBlankLineBetween(previous, next))
+			survey.AddFollowed(rule.Descriptor.Id);
 	}
 
 	private static bool IsMultiLineBoundary(ImmutableArray<SyntaxNode> siblings, int boundary) =>
@@ -166,7 +179,7 @@ internal static class RemovableBlankLineAnalysis
 		SyntaxNode previous,
 		SyntaxNode next,
 		StanzaRule rule,
-		FixOptions? fixOptions = null
+		FixOptions.SharedProperties? properties = null
 	)
 	{
 		if (HoldsARemovableBlankLine(context, previous: previous.GetLastToken(), next: next.GetFirstToken(), rule))
@@ -176,9 +189,13 @@ internal static class RemovableBlankLineAnalysis
 					descriptor: rule.Descriptor,
 					location: next.GetFirstToken().GetLocation(),
 					additionalLocations: [previous.GetLocation()],
-					properties: fixOptions?.ToProperties()
+					properties: properties?.Values
 				)
 			);
+		}
+		else if (context.Options is SurveyOptions survey && !BlankLineGaps.HasBlankLineBetween(previous.GetLastToken(), next.GetFirstToken()))
+		{
+			survey.AddFollowed(rule.Descriptor.Id);
 		}
 	}
 

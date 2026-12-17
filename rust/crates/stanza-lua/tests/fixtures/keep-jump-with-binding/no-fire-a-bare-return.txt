@@ -1,0 +1,6 @@
+=== before ===
+local function stop(w)
+  local size = w * 2
+
+  return
+end

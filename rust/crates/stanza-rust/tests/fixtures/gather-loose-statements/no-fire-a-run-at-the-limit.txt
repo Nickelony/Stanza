@@ -1,0 +1,8 @@
+=== before ===
+fn reset(state: &mut State) {
+    state.total = 0;
+
+    state.count = 1;
+
+    state.size = 2;
+}

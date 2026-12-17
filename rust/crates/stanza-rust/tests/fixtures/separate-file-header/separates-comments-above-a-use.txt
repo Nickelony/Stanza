@@ -1,0 +1,9 @@
+=== before ===
+// Copyright (c) Acme.
+// Licensed under the MIT license.
+use std::fmt;
+=== after ===
+// Copyright (c) Acme.
+// Licensed under the MIT license.
+
+use std::fmt;

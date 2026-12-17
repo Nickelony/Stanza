@@ -1,0 +1,16 @@
+=== before ===
+fn ship(id: u32, ready: bool) -> bool {
+    audit(id);
+    let Some(order) = find(id) else { return false };
+    send(order);
+    true
+}
+=== after ===
+fn ship(id: u32, ready: bool) -> bool {
+    audit(id);
+
+    let Some(order) = find(id) else { return false };
+
+    send(order);
+    true
+}

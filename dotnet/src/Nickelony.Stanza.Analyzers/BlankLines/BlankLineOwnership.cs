@@ -11,34 +11,12 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
 /// <summary>Reads which rule owns a gap, so a rule defers where another keeps the gap.</summary>
+/// <remarks>
+/// <see href="../../../docs/Architecture.md#gap-ownership">Gap ownership</see> lists the checks and the shared reads.
+/// </remarks>
 internal static class BlankLineOwnership
 {
 	private static readonly ImmutableHashSet<SyntaxKind> s_memberContainerKinds = [.. StanzaKinds.MemberContainerKinds];
-
-	/// <summary>The run rules from the earliest, which wins a gap that two of them ask for.</summary>
-	private static readonly ImmutableArray<(BlankLineGrouping.RunFamily Family, DiagnosticDescriptor Rule)> s_runRules =
-	[
-		(BlankLineGrouping.RunFamily.Declaration, DiagnosticDescriptors.SeparateDeclarationRuns),
-		(BlankLineGrouping.RunFamily.Invocation, DiagnosticDescriptors.SeparateInvocationRuns),
-		(BlankLineGrouping.RunFamily.Assertion, DiagnosticDescriptors.SeparateAssertionRuns),
-		(BlankLineGrouping.RunFamily.Await, DiagnosticDescriptors.SeparateAwaitRuns),
-		(BlankLineGrouping.RunFamily.Yield, DiagnosticDescriptors.SeparateYieldRuns),
-		(BlankLineGrouping.RunFamily.Subscription, DiagnosticDescriptors.SeparateEventSubscriptionRuns),
-		(BlankLineGrouping.RunFamily.Assignment, DiagnosticDescriptors.SeparateAssignmentRuns),
-		(BlankLineGrouping.RunFamily.LocalFunction, DiagnosticDescriptors.SeparateLocalFunctionRuns),
-	];
-
-	/// <summary>Gets the rule that owns the runs of a family.</summary>
-	public static DiagnosticDescriptor GetRunRule(BlankLineGrouping.RunFamily family)
-	{
-		foreach ((BlankLineGrouping.RunFamily runFamily, DiagnosticDescriptor rule) in s_runRules)
-		{
-			if (runFamily == family)
-				return rule;
-		}
-
-		throw new ArgumentOutOfRangeException(nameof(family), family, message: null);
-	}
 
 	/// <summary>Whether a rule other than the one asking owns the gap above a unit, so the asker defers.</summary>
 	public static bool IsGapAboveOwnedByAnother(ContainerContext container, int boundary, StanzaRule rule, bool defersMultiLineGaps)
@@ -73,10 +51,10 @@ internal static class BlankLineOwnership
 			);
 	}
 
-	/// <summary>Reads the edges earlier separating owners ask for after kept-group transfer.</summary>
+	/// <summary>Reads the edges earlier separating owners ask for after displacing borders above kept groups.</summary>
 	public static ImmutableHashSet<int> ReadAskedSeparatingBoundaries(ContainerContext container, StanzaRule rule)
 	{
-		if (!BlankLineKeptPairs.HasEnabledRule(container) && rule.Descriptor != DiagnosticDescriptors.SeparateReceiverGroups)
+		if (!BlankLineKeptPairs.HasRuleOn(container) && rule.Descriptor != DiagnosticDescriptors.SeparateReceiverGroups)
 			return [];
 
 		ImmutableHashSet<int>.Builder owned = ImmutableHashSet.CreateBuilder<int>();
@@ -86,12 +64,12 @@ internal static class BlankLineOwnership
 			owned.UnionWith(ReadOwnerBoundaries(container, ReadMultiLineBoundaries(container, multiLine), multiLine));
 
 		// A run rule only reads the run rules after its own, so the earlier ones are the owners it can defer to.
-		bool defersToRuns = s_runRules.TakeWhile(pair => pair.Rule != rule.Descriptor).Any(pair => rule.Defers(pair.Rule));
+		bool defersToRuns = StanzaRules.RunRules.TakeWhile(pair => pair.Rule != rule.Descriptor).Any(pair => rule.Defers(pair.Rule));
 
 		if (!defersToRuns && !rule.Defers(DiagnosticDescriptors.SeparateSameTypeDeclarationRuns))
 			return owned.ToImmutable();
 
-		foreach ((BlankLineGrouping.RunFamily family, DiagnosticDescriptor descriptor) in s_runRules)
+		foreach ((RunFamily family, DiagnosticDescriptor descriptor) in StanzaRules.RunRules)
 		{
 			if (descriptor == rule.Descriptor)
 				break;
@@ -121,6 +99,7 @@ internal static class BlankLineOwnership
 					.. BlankLineGrouping
 						.ReadSameTypeDeclarationBorders(
 							siblings: container.Siblings,
+							options: container.Options,
 							gapOwners: ReadGapOwners(container, owner),
 							gathered: null,
 							cancellationToken: container.CancellationToken
@@ -183,15 +162,15 @@ internal static class BlankLineOwnership
 		);
 	}
 
-	public static ImmutableHashSet<int> ReadAskedAnchors(ContainerContext container, StanzaRule keeper)
+	public static ImmutableHashSet<int> ReadAskedOpenings(ContainerContext container, StanzaRule keeper)
 	{
-		ImmutableHashSet<int> anchors = ReadAskedSeparatingBoundaries(container, keeper)
+		ImmutableHashSet<int> openings = ReadAskedSeparatingBoundaries(container, keeper)
 			.Union(BlankLineBaseCalls.ReadAskedBaseCallBoundaries(container, keeper))
 			.Union(BlankLineCheckedStanzas.ReadAskedBoundaries(container, keeper))
 			.Union(BlankLineReceiverGroups.ReadAskedBoundaries(container, keeper));
 
 		int guard = BlankLineGuards.FindAskedGuardBoundary(container, keeper);
-		return guard >= 0 ? anchors.Add(guard) : anchors;
+		return guard >= 0 ? openings.Add(guard) : openings;
 	}
 
 	private static ImmutableHashSet<int> ReadOwnerBoundaries(ContainerContext container, ImmutableArray<int> boundaries, StanzaRule owner)
@@ -206,7 +185,7 @@ internal static class BlankLineOwnership
 		return
 		[
 			.. BlankLineKeptPairs
-				.ReadOuterBoundaries(container, active)
+				.ReadDisplacedBoundaries(container, active)
 				.Where(boundary =>
 					!StanzaRuleState.IsOffAt(
 						scope: container,
@@ -240,7 +219,9 @@ internal static class BlankLineOwnership
 			);
 	}
 
-	/// <summary>Whether the commented sibling rule owns the gap above a unit, so the asker defers to it.</summary>
+	/// <summary>
+	/// Whether the commented or documented sibling rule owns the gap above a unit, so the asker defers to it.
+	/// </summary>
 	public static bool IsGapAboveOwnedByCommentedSibling(
 		SyntaxNodeAnalysisContext context,
 		StanzaOptions options,
@@ -250,16 +231,10 @@ internal static class BlankLineOwnership
 	)
 	{
 		return BlankLineGaps.IsMissingBlankLineAboveComment(previous, next)
-			&& StanzaRuleState.IsDeferralOnAt(
-				scope: context,
-				options,
-				rule,
-				target: DiagnosticDescriptors.SeparateCommentedSibling,
-				position: next.SpanStart
-			);
+			&& StanzaRuleState.IsDeferralOnAt(scope: context, options, rule, target: BlankLineGaps.GetCommentRule(next), position: next.SpanStart);
 	}
 
-	/// <summary>Whether the tight rule leaves the gap above a commented list element to ZA0016.</summary>
+	/// <summary>Whether the tight rule leaves the gap above any commented list element to ZA0016.</summary>
 	/// <remarks>
 	/// A scope of <c>blocks</c>, or a pragma over ZA0016 at the element, hands the gap back.
 	/// </remarks>
@@ -325,32 +300,20 @@ internal static class BlankLineOwnership
 		ImmutableArray<SyntaxNode> siblings = container.Siblings;
 		CancellationToken cancellationToken = container.CancellationToken;
 
-		// Earlier run owners read the checked separator's edges even when that separator is asking.
-		if (rule.Descriptor == DiagnosticDescriptors.SeparateCheckedStanza)
+		// Earlier run owners read both separators' edges even when one of those separators is asking.
+		if (
+			rule.Descriptor == DiagnosticDescriptors.SeparateCheckedStanza
+			|| rule.Descriptor == DiagnosticDescriptors.SeparateNarrowingAssertionStanza
+		)
 		{
-			gapOwners = gapOwners with
-			{
-				CheckedBoundaries =
-				[
-					.. BlankLineCheckedStanzas
-						.ReadBoundaries(container)
-						.Where(boundary =>
-							!StanzaRuleState.IsOffAt(
-								scope: container,
-								options: container.Options,
-								rule,
-								position: container.Siblings[boundary].SpanStart
-							)
-						),
-				],
-			};
+			gapOwners = gapOwners with { CheckedBoundaries = BlankLineCheckedStanzas.ReadAskedBoundaries(container, rule, forRuns: true) };
 		}
 
 		ImmutableArray<BlankLineGrouping.RunBorder> borders = CollectOwnedRunBorders(
 			container,
 			rule,
 			reader: new FamilyReader(container, rule, gapOwners, gathered),
-			projectsKeptGroups: true
+			displacesBorders: true
 		);
 
 		ImmutableArray<BlankLineGrouping.RunBorder> memberBorders = rule.Defers(DiagnosticDescriptors.SeparateMemberGroups)
@@ -358,7 +321,7 @@ internal static class BlankLineOwnership
 				container,
 				owner: rule.GetDeferral(DiagnosticDescriptors.SeparateMemberGroups),
 				readBorders: () => BlankLineGrouping.ReadMemberGroupBorders(siblings, gapOwners, gathered, cancellationToken),
-				projectsKeptGroups: true
+				displacesBorders: true
 			)
 			: [];
 
@@ -367,7 +330,7 @@ internal static class BlankLineOwnership
 				container,
 				owner: rule.GetDeferral(DiagnosticDescriptors.SeparateModifierGroups),
 				readBorders: () => BlankLineGrouping.ReadModifierGroupBorders(siblings, gapOwners, gathered, cancellationToken),
-				projectsKeptGroups: true
+				displacesBorders: true
 			)
 			: [];
 
@@ -385,8 +348,17 @@ internal static class BlankLineOwnership
 			ReadGroupBorders(
 				container,
 				owner: rule.GetDeferral(DiagnosticDescriptors.SeparateSameTypeDeclarationRuns),
-				readBorders: () => BlankLineGrouping.ReadSameTypeDeclarationBorders(siblings, gapOwners: sameTypeOwners, gathered, cancellationToken),
-				projectsKeptGroups: true
+
+				readBorders: () =>
+					BlankLineGrouping.ReadSameTypeDeclarationBorders(
+						siblings,
+						options: container.Options,
+						gapOwners: sameTypeOwners,
+						gathered,
+						cancellationToken
+					),
+
+				displacesBorders: true
 			)
 		);
 
@@ -398,18 +370,19 @@ internal static class BlankLineOwnership
 		ContainerContext container,
 		StanzaRule owner,
 		Func<ImmutableArray<BlankLineGrouping.RunBorder>> readBorders,
-		bool projectsKeptGroups = false
+		bool displacesBorders = false
 	)
 	{
 		return StanzaRuleState.IsRuleDisabled(container, container.Options, owner)
 			? []
-			: ReadBordersNotSilencedByPragma(container, borders: readBorders(), ownerRuleId: owner.Descriptor.Id, projectsKeptGroups);
+			: ReadBordersNotSilencedByPragma(container, borders: readBorders(), ownerRuleId: owner.Descriptor.Id, displacesBorders);
 	}
 
 	public static GapOwners ReadGapOwners(ContainerContext container, StanzaRule rule)
 	{
 		StanzaRule multiLine = rule.GetDeferral(DiagnosticDescriptors.SeparateMultiLineConstructs);
 		StanzaRule commentedSibling = rule.GetDeferral(DiagnosticDescriptors.SeparateCommentedSibling);
+		StanzaRule documentedSibling = rule.GetDeferral(DiagnosticDescriptors.SeparateDocumentedSibling);
 
 		ImmutableArray<GapOwners.DirectiveOwner> directiveOwners =
 		[
@@ -418,7 +391,7 @@ internal static class BlankLineOwnership
 				.Select(block => new GapOwners.DirectiveOwner(block, Pads: block.ReadPadding(container.Options))),
 		];
 
-		Func<int, bool>? readsReceiver = FindReceiverReader(container, rule);
+		Func<SyntaxNode, string?>? findReceiverCall = FindReceiverReader(container, rule);
 
 		return new GapOwners(
 			MultiLineId: StanzaRuleState.IsRuleDisabled(container, container.Options, multiLine) ? null : multiLine.Descriptor.Id,
@@ -427,15 +400,19 @@ internal static class BlankLineOwnership
 				? null
 				: commentedSibling.Descriptor.Id,
 
+			DocumentedSiblingId: StanzaRuleState.IsRuleDisabled(container, container.Options, documentedSibling)
+				? null
+				: documentedSibling.Descriptor.Id,
+
 			DirectiveOwners: directiveOwners,
-			AwaitRuleEnabled: IsKindRuleOn(container, rule, DiagnosticDescriptors.SeparateAwaitRuns),
-			YieldRuleEnabled: IsKindRuleOn(container, rule, DiagnosticDescriptors.SeparateYieldRuns),
-			LocalFunctionRuleEnabled: IsKindRuleOn(container, rule, DiagnosticDescriptors.SeparateLocalFunctionRuns),
+			AwaitRuleOn: IsKindRuleOn(container, rule, DiagnosticDescriptors.SeparateAwaitRuns),
+			YieldRuleOn: IsKindRuleOn(container, rule, DiagnosticDescriptors.SeparateYieldRuns),
+			LocalFunctionRuleOn: IsKindRuleOn(container, rule, DiagnosticDescriptors.SeparateLocalFunctionRuns),
 			BaseCallBoundaries: BlankLineBaseCalls.ReadAskedBaseCallBoundaries(container, askingRule: rule),
 			CheckedBoundaries: BlankLineCheckedStanzas.ReadAskedBoundaries(container, rule),
 			ReceiverBoundaries: BlankLineReceiverGroups.ReadAskedBoundaries(container, rule),
-			ReadsReceiverAt: readsReceiver,
-			ReceiverBarrier: readsReceiver is null ? null : boundary => IsReceiverBarrier(container, boundary, readsReceiver),
+			FindReceiverCall: findReceiverCall,
+			ReceiverBarrier: findReceiverCall is null ? null : boundary => IsReceiverBarrier(container, boundary, findReceiverCall),
 
 			JoinedBoundaries: BlankLineDependentBindings
 				.GetJoined(container)
@@ -457,19 +434,16 @@ internal static class BlankLineOwnership
 		return !StanzaRuleState.IsRuleDisabled(container, container.Options, owner);
 	}
 
-	private static bool IsReceiverBarrier(ContainerContext container, int boundary, Func<int, bool> readsReceiver)
+	private static bool IsReceiverBarrier(ContainerContext container, int boundary, Func<SyntaxNode, string?> findReceiverCall)
 	{
 		SyntaxNode previous = container.Siblings[boundary - 1];
 		SyntaxNode next = container.Siblings[boundary];
 
 		return !BlankLineKeptPairs.IsWhitespaceGap(previous, next, container.CancellationToken)
-			&& (
-				BlankLineGrouping.IsReceiverCall(previous, container.Options, readsReceiver(previous.SpanStart))
-				|| BlankLineGrouping.IsReceiverCall(next, container.Options, readsReceiver(next.SpanStart))
-			);
+			&& (findReceiverCall(previous) is not null || findReceiverCall(next) is not null);
 	}
 
-	private static Func<int, bool>? FindReceiverReader(ContainerContext container, StanzaRule rule)
+	private static Func<SyntaxNode, string?>? FindReceiverReader(ContainerContext container, StanzaRule rule)
 	{
 		if (container.Options.ReceiverRoots.IsEmpty)
 			return null;
@@ -491,7 +465,10 @@ internal static class BlankLineOwnership
 
 		return active.Length == 0
 			? null
-			: position => active.Any(owner => !StanzaRuleState.IsOffAt(scope: container, options: container.Options, rule: owner, position));
+			: node =>
+				active.Any(owner => !StanzaRuleState.IsOffAt(scope: container, options: container.Options, rule: owner, position: node.SpanStart))
+					? BlankLineReceiverCalls.FindConfiguredOwner(container, node, includeWrites: false)
+					: null;
 	}
 
 	/// <summary>The boundaries the run rules ahead of the asking rule own in the container.</summary>
@@ -537,7 +514,7 @@ internal static class BlankLineOwnership
 
 	/// <summary>The borders every grouping rule that is on asks for in the container.</summary>
 	/// <remarks>
-	/// It takes no asking rule, as A6 of the conventions says, since a deferral would hand over the gap.
+	/// It takes no asking rule because a wait orders fixes without handing over the gap.
 	/// </remarks>
 	public static ImmutableArray<BlankLineGrouping.RunBorder> ReadAskedGroupingBorders(ContainerContext container)
 	{
@@ -581,7 +558,13 @@ internal static class BlankLineOwnership
 				owner: sameType,
 
 				readBorders: () =>
-					BlankLineGrouping.ReadSameTypeDeclarationBorders(siblings, gapOwners: sameTypeOwners, gathered: null, cancellationToken)
+					BlankLineGrouping.ReadSameTypeDeclarationBorders(
+						siblings,
+						options: container.Options,
+						gapOwners: sameTypeOwners,
+						gathered: null,
+						cancellationToken
+					)
 			)
 		);
 	}
@@ -596,6 +579,10 @@ internal static class BlankLineOwnership
 		HashSet<int> ownerBoundaries = [.. BlankLineGrouping.ReadBorderBoundaries(borders)];
 
 		RemovePragmaSilencedBoundaries(container, boundaries: ownerBoundaries, ownerRuleId);
+
+		if (container.Node is TypeDeclarationSyntax && BlankLineKeptPairs.HasRuleOn(container))
+			ownerBoundaries = [.. BlankLineKeptPairs.ReadDisplacedBoundaries(container, [.. ownerBoundaries])];
+
 		RemoveClaimedBoundaries(container, boundaries: ownerBoundaries);
 		owned.UnionWith(ownerBoundaries);
 	}
@@ -613,13 +600,13 @@ internal static class BlankLineOwnership
 		/// <remarks>
 		/// A run of assignments ends where the subscription rule keeps its gap, and splits by its targets on request.
 		/// </remarks>
-		public ImmutableArray<BlankLineGrouping.RunBorder> ReadFamilyBorders(BlankLineGrouping.RunFamily family)
+		public ImmutableArray<BlankLineGrouping.RunBorder> ReadFamilyBorders(RunFamily family)
 		{
 			// Only the subscription family needs a semantic model, so it has a walk of its own.
-			if (family == BlankLineGrouping.RunFamily.Subscription)
+			if (family == RunFamily.Subscription)
 				return ReadSubscriptionBorders();
 
-			if (family != BlankLineGrouping.RunFamily.Assignment)
+			if (family != RunFamily.Assignment)
 				return [.. ReadStatementBorders().Where(border => border.Family == family)];
 
 			Func<SyntaxNode, BlankLineGrouping.AssignmentTarget>? readTarget = BlankLineAssignmentTargets.FindReader(container);
@@ -708,13 +695,13 @@ internal static class BlankLineOwnership
 		ContainerContext container,
 		StanzaRule rule,
 		FamilyReader reader,
-		bool projectsKeptGroups = false
+		bool displacesBorders = false
 	)
 	{
 		ImmutableArray<BlankLineGrouping.RunBorder>.Builder owned = ImmutableArray.CreateBuilder<BlankLineGrouping.RunBorder>();
 
 		// The reader runs the walk of the families once, and only for a rule that has an owner to ask.
-		foreach ((BlankLineGrouping.RunFamily family, DiagnosticDescriptor descriptor) in s_runRules)
+		foreach ((RunFamily family, DiagnosticDescriptor descriptor) in StanzaRules.RunRules)
 		{
 			// A run rule only reads the state of a later one, so no rule from its own entry on takes a gap from it.
 			if (descriptor == rule.Descriptor)
@@ -733,7 +720,7 @@ internal static class BlankLineOwnership
 					container,
 					borders: reader.ReadFamilyBorders(family),
 					ownerRuleId: runRule.Descriptor.Id,
-					projectsKeptGroups
+					displacesBorders
 				)
 			);
 		}
@@ -745,25 +732,25 @@ internal static class BlankLineOwnership
 		ContainerContext container,
 		ImmutableArray<BlankLineGrouping.RunBorder> borders,
 		string ownerRuleId,
-		bool projectsKeptGroups = false
+		bool displacesBorders = false
 	)
 	{
 		HashSet<int> boundaries = [.. borders.Select(static border => border.Boundary)];
 
 		RemovePragmaSilencedBoundaries(container, boundaries, ownerRuleId);
 
-		if (projectsKeptGroups && BlankLineKeptPairs.HasEnabledRule(container))
+		if (displacesBorders && BlankLineKeptPairs.HasRuleOn(container))
 		{
 			ImmutableArray<int> active = [.. borders.Select(static border => border.Boundary).Where(boundaries.Contains).Distinct()];
-			HashSet<int> projected = [.. BlankLineKeptPairs.ReadOuterBoundaries(container with { ReadsRuns = true }, active)];
+			HashSet<int> displaced = [.. BlankLineKeptPairs.ReadDisplacedBoundaries(container with { ReadsRuns = true }, active)];
 
-			RemovePragmaSilencedBoundaries(container, projected, ownerRuleId);
+			RemovePragmaSilencedBoundaries(container, displaced, ownerRuleId);
 
-			// A transferred edge has no raw run across it, so equal bounds keep it independent of other gathered gaps.
+			// A displaced border has no raw run across it, so equal bounds keep it independent of other gathered gaps.
 			return
 			[
-				.. borders.Where(border => boundaries.Contains(border.Boundary) && projected.Contains(border.Boundary)),
-				.. projected.Except(boundaries).Select(boundary => new BlankLineGrouping.RunBorder(boundary, boundary, boundary)),
+				.. borders.Where(border => boundaries.Contains(border.Boundary) && displaced.Contains(border.Boundary)),
+				.. displaced.Except(boundaries).Select(boundary => new BlankLineGrouping.RunBorder(boundary, boundary, boundary)),
 			];
 		}
 

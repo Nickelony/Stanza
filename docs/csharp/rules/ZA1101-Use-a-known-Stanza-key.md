@@ -20,8 +20,7 @@ stanza_max_line_length = 120
 - A known key is one that has an option page, such as
   [`stanza_max_line_length`](../options/stanza_max_line_length.md),
   so the markup keys that only `stanza-markup` reads are known too.
-- The rule judges the name of a key and never its value,
-  so a value that a reader rejects falls back to its default without a report.
+- [ZA1102](ZA1102-Use-a-valid-Stanza-value.md) checks the value of a known key.
 - A key is read as Roslyn reads it, in lower case,
   so `Stanza_Max_Line_Length` is known, and a misspelling in capitals is reported in lower case.
 - A key that does not start with `stanza_` is never reported,
@@ -34,10 +33,10 @@ stanza_max_line_length = 120
   and a diagnostic with no location ignores the severity lines of an `.editorconfig`.
   So the rule reports each key once for the compilation, at the first token of a source file the key reaches.
 - A report says nothing of the file that holds the key, so search the configuration for the key the message names.
-- The rule skips generated files, and picks the first file by path whose top holds no `#pragma warning disable` that names `ZA1101` or no ID.
-  A pragma could still hide the report, but only when every file the key reaches holds one.
+- The rule picks the first file by path where the report is visible.
+  It skips generated files and first tokens hidden by `#line hidden`, a generated declaration or a `#pragma warning disable` that covers `ZA1101`.
 - The rule is a configuration check, which sits outside the [levels](../Presets.md),
   so every level, `none` included, and every `StanzaSeverity` leave it on at warning.
 - A project turns it off with `dotnet_diagnostic.ZA1101.severity = none` in a `[*.cs]` section or in a `.globalconfig`.
-- The rule is in the `Configuration` category, so `dotnet_analyzer_diagnostic.category-Formatting.severity` leaves it alone,
-  and `category-Configuration` or the analyzer-wide `dotnet_analyzer_diagnostic.severity` key reaches it, because no level file names it.
+- The rule is in `Stanza.Configuration`, so `dotnet_analyzer_diagnostic.category-Stanza.Configuration.severity` reaches it
+  even when a level file sets the severity of the layout rules.

@@ -1,0 +1,28 @@
+=== before ===
+fn write(out: &mut File, map: &mut Map) -> io::Result<()> {
+    let a = 1;
+    out.write_all(b"a")?;
+    out.write_all(b"b")?;
+    check(a)?;
+    check(a + 1)?;
+    map.entry(first).or_insert(0);
+    map.entry(second).or_insert(0);
+    done();
+    Ok(())
+}
+=== after ===
+fn write(out: &mut File, map: &mut Map) -> io::Result<()> {
+    let a = 1;
+
+    out.write_all(b"a")?;
+    out.write_all(b"b")?;
+
+    check(a)?;
+    check(a + 1)?;
+
+    map.entry(first).or_insert(0);
+    map.entry(second).or_insert(0);
+
+    done();
+    Ok(())
+}

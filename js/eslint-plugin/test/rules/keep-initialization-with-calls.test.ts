@@ -46,6 +46,7 @@ describe('keep-initialization-with-calls', () => {
 			'create() satisfies Item',
 			'(await create()) as Item',
 			'await (create() as Promise<Item>)',
+			'await ((await create()) as Promise<Item>)',
 			'<Item>create()',
 		]) {
 			const keeper = initializer.includes('await') ? 'async function f() {' : 'function f() {';
@@ -54,6 +55,52 @@ describe('keep-initialization-with-calls', () => {
 
 			assert.equal(fix(code, rule), expected, initializer);
 			assert.equal(fix(expected, rule), expected, initializer);
+		}
+	});
+
+	it('joins a single-line call chain that starts from the initialized name', () => {
+		for (const call of [
+			'item.open().call();',
+			'item.open().open().call();',
+			'await item.load().json();',
+			'(await item.load()).json();',
+			'await await item.load();',
+			'(await await item.load()).json();',
+			'item.expect();',
+			'item.invariant();',
+			'(item as Item).open().call();',
+		]) {
+			const code = lines('async function f() {', '  prepare();', '', '  const item = new Item();', '', `  ${call}`, '}');
+			const expected = lines('async function f() {', '  prepare();', '', '  const item = new Item();', `  ${call}`, '}');
+
+			assert.equal(fix(code, rule), expected, call);
+			assert.equal(fix(expected, rule), expected, call);
+		}
+	});
+
+	it('reads the called names of a chain for assertion and guard roots, but not the initialized name', () => {
+		for (const name of ['t', 'expect', 'invariant']) {
+			const code = lines('prepare();', '', `const ${name} = new Item();`, '', `${name}.open().call();`);
+			assert.equal(fix(code, rule), code.replace('new Item();\n\n', 'new Item();\n'), name);
+		}
+	});
+
+	it('excludes a chain that spans lines, steps through ?., a computed member or a member, or asserts or guards', () => {
+		for (const call of [
+			['item.open()', '  .call();'],
+			['item?.open().call();'],
+			['item.open?.().call();'],
+			['item.open()?.call();'],
+			['item[0].call();'],
+			['item.child.open().call();'],
+			['item.expect().toBe(5);'],
+			['(await item.expect()).call();'],
+			['(await item.open()).call().expect();'],
+			['item.invariant().call();'],
+			['item.open().invariant();'],
+		]) {
+			const code = lines('async function f() {', 'prepare();', '', 'const item = new Item();', '', ...call, '}');
+			assert.equal(fix(code, rule), code, call.join('\n'));
 		}
 	});
 
@@ -70,7 +117,7 @@ describe('keep-initialization-with-calls', () => {
 		}
 	});
 
-	it('settles with declaration runs and the strong preset', () => {
+	it('settles with declaration runs and the Stanza preset', () => {
 		const code = lines(
 			'function f() {',
 			'  prepare();',
@@ -83,7 +130,7 @@ describe('keep-initialization-with-calls', () => {
 			'}',
 		);
 
-		const rules = { ...readPresetRules('strong', true), ...rule };
+		const rules = { ...readPresetRules('stanza', true), ...rule };
 		const fixed = fix(code, rules);
 
 		assert.equal(fix(fixed, rules), fixed);
@@ -106,7 +153,7 @@ describe('keep-initialization-with-calls in a short body', () => {
 });
 
 describe('keep-initialization-with-calls beside the rules that remove blank lines', () => {
-	const strong = { ...readPresetRules('strong'), ...rule };
+	const stanza = { ...readPresetRules('stanza'), ...rule };
 
 	it('reads the gap it keeps as tight, so gather-loose-statements leaves the run below the group in any fix order', () => {
 		const source = lines(
@@ -123,8 +170,8 @@ describe('keep-initialization-with-calls beside the rules that remove blank line
 
 		const expected = source.replace('await open(path);\n\n', 'await open(path);\n');
 
-		assert.equal(settled(source, strong), expected);
-		assert.equal(fixRule(source, strong, 'gather-loose-statements'), source);
+		assert.equal(settled(source, stanza), expected);
+		assert.equal(fixRule(source, stanza, 'gather-loose-statements'), source);
 	});
 
 	const loose: [where: string, above: string[], below: string[]][] = [
@@ -137,12 +184,12 @@ describe('keep-initialization-with-calls beside the rules that remove blank line
 	for (const [where, above, below] of loose) {
 		it('joins an initialization with loose statements ' + where + ', which stay apart', () => {
 			const source = (gap: string[]) => lines('function f(sid) {', ...above, 'const svc = new Service(sid);', ...gap, 'svc.start();', ...below, '}');
-			assert.equal(settled(source(['']), strong), source([]));
+			assert.equal(settled(source(['']), stanza), source([]));
 		});
 	}
 
 	it('joins an initialization whose upper gap a separation keeps out of every loose run', () => {
 		const source = lines('function f() {', "  print('test');", '', "  print('more');", '', '  const item = new Item();', '', '  item.call1();', '}');
-		assert.equal(settled(source, strong), source.replace('new Item();\n\n', 'new Item();\n'));
+		assert.equal(settled(source, stanza), source.replace('new Item();\n\n', 'new Item();\n'));
 	});
 });

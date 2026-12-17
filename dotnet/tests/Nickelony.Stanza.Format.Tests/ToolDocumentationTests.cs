@@ -44,10 +44,13 @@ public sealed class ToolDocumentationTests
 
 		ImmutableArray<FormatStep>[] plans =
 		[
-			Plan(all, facts),
+			Plan(all with { Reset = true }, facts),
 			Plan(whitespace, facts),
 			Plan(check, facts),
 			Plan(whitespace with { All = false, Check = true }, facts),
+
+			// A listed analyzer rule and a listed markup rule add both report steps.
+			Plan(check, facts with { ReportOnly = ["CA1822", "ZA2901"] }),
 		];
 
 		string[] titles =

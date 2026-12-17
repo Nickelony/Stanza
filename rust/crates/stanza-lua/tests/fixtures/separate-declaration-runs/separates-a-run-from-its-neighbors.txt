@@ -1,0 +1,14 @@
+=== before ===
+start()
+local a = 1
+local b = 2
+local c, d = 3, 4
+finish(a, b, c, d)
+=== after ===
+start()
+
+local a = 1
+local b = 2
+local c, d = 3, 4
+
+finish(a, b, c, d)

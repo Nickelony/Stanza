@@ -1,0 +1,5 @@
+=== before ===
+local Players = game:GetService("Players")
+local a, b = require("a"), 1
+local s = require("s"):new()
+start()

@@ -1,0 +1,7 @@
+=== before ===
+fn update(point: &mut Point) {
+    let step = 2;
+    point.x = step;
+    log(point);
+    point.y += step;
+}

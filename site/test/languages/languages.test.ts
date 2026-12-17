@@ -15,7 +15,14 @@ import { isStylelintRule, type SourceCatalog } from '../../src/state/model.ts';
 import { compactHtml } from '../../src/util/compact.ts';
 import { realCatalog, realJavascript, realMarkup, realPython, repositoryRoot } from '../fixtures.ts';
 
-const catalogs: Record<LanguageId, SourceCatalog> = { csharp: realCatalog, markup: realMarkup, js: realJavascript, python: realPython };
+const catalogs: Record<LanguageId, SourceCatalog> = {
+	csharp: realCatalog,
+	markup: realMarkup,
+	js: realJavascript,
+	python: realPython,
+	rust: catalogReaders.rust.read(repositoryRoot),
+	lua: catalogReaders.lua.read(repositoryRoot),
+};
 
 describe('the descriptor of a language', () => {
 	it.each(languages.map((language) => [language.id, language] as const))('is consistent for %s', (_id, language) => {
@@ -68,7 +75,7 @@ describe('the descriptor of the Markup page', () => {
 	const byId = (id: LanguageId) => languages.find((language) => language.id === id)!;
 
 	it('has no level, no severity picker and no formatter, and writes the .editorconfig alone', () => {
-		expect(languages.filter(hasLevels).map((language) => language.id)).toEqual(['csharp', 'js', 'python']);
+		expect(languages.filter(hasLevels).map((language) => language.id)).toEqual(['csharp', 'js', 'python', 'rust', 'lua']);
 
 		const markup = byId('markup');
 
@@ -84,7 +91,7 @@ describe('the descriptor of the Markup page', () => {
 	});
 
 	it('sits second in the header, after C#, and answers its own address', () => {
-		expect(pages.map((page) => page.id)).toEqual(['csharp', 'markup', 'js', 'python']);
+		expect(pages.map((page) => page.id)).toEqual(['csharp', 'markup', 'js', 'python', 'rust', 'lua']);
 		expect(pages[1]).toMatchObject({ name: 'Markup', path: 'markup/' });
 	});
 
@@ -116,20 +123,84 @@ describe('the descriptor of the Markup page', () => {
  * A rule of a level fails the tests below until it has a row here.
  * The row's words must be whole words of its own level's hint and of no other level's hint, so a rule that moves to another level fails too.
  */
-const hintWords: Record<'js' | 'python', Record<string, string>> = {
+const sharedHints = {
+	'separate-file-header': 'file header',
+	'separate-import-section': 'imports',
+	'separate-region-markers': 'region markers',
+	'collapse-extra-blank-lines': 'extra blank lines',
+	'remove-block-padding': 'block padding',
+	'keep-single-line-elements-together': 'single-line elements',
+	'remove-empty-regions': 'empty regions',
+	'separate-multi-line-constructs': 'multi-line constructs',
+	'separate-documented-siblings': 'documented siblings',
+	'separate-declaration-runs': 'declarations',
+	'separate-invocation-runs': 'calls',
+	'separate-assertion-runs': 'assertions',
+	'separate-commented-siblings': 'commented siblings',
+	'name-closing-region-marker': 'closing region names',
+	'separate-guard-clauses': 'guards',
+	'separate-jump-statements': 'jumps',
+	'separate-assignment-runs': 'assignments',
+	'separate-local-function-runs': 'local functions',
+	'keep-two-units-together': 'two-unit bodies',
+	'gather-loose-statements': 'loose runs',
+};
+
+type GuideId = 'js' | 'python' | 'rust' | 'lua';
+
+const hintWords: Record<GuideId, Record<string, string>> = {
+	rust: {
+		...sharedHints,
+		'keep-doc-comment-with-item': 'doc comments',
+		'keep-attribute-with-item': 'attributes',
+		'keep-single-line-match-arms-together': 'single-line match arms',
+		'separate-multi-line-elements': 'multi-line elements',
+		'separate-multi-line-fields-and-variants': 'fields, variants',
+		'separate-multi-line-match-arms': 'variants and match arms',
+		'separate-item-groups': 'item groups',
+		'separate-import-groups': 'import groups',
+		'separate-visibility-groups': 'visibility groups',
+		'separate-documented-fields-and-variants': 'documented fields and variants',
+		'separate-await-runs': 'awaits',
+		'gather-loose-members': 'loose runs',
+	},
+
+	lua: {
+		...sharedHints,
+		'keep-doc-comment-with-declaration': 'doc comments',
+		'separate-multi-line-table-fields': 'multi-line table fields',
+		'separate-suppression-blocks': 'suppression blocks',
+		'remove-suppression-block-padding': 'suppression blocks',
+	},
+
 	js: {
 		'separate-directives': 'directives',
+		'separate-file-header': 'file header',
 		'separate-import-section': 'imports',
-		'keep-single-line-elements-together': 'single-line list elements',
+		'separate-region-markers': 'region markers',
+		'remove-empty-regions': 'empty regions',
+		'separate-suppression-blocks': 'suppression blocks',
+		'remove-suppression-block-padding': 'suppression blocks',
+		'name-closing-region-marker': 'closing region marker',
+		'keep-single-line-object-members-together': 'single-line list elements',
+		'keep-single-line-array-elements-together': 'single-line list elements',
+		'keep-single-line-enum-members-together': 'single-line list elements',
+		'keep-single-line-arguments-together': 'single-line list elements',
+		'keep-single-line-parameters-together': 'single-line list elements',
 		'keep-single-line-switch-cases-together': 'single-line switch cases',
 		'keep-stacked-case-labels-together': 'stacked case labels',
+		'keep-jsdoc-block-with-declaration': 'JSDoc block',
+		'keep-single-line-declarators-together': 'single-line declarators',
+		'keep-decorator-with-declaration': 'decorator',
+		'collapse-extra-blank-lines': 'extra blank lines',
 		'separate-multi-line-constructs': 'multi-line',
-		'separate-multi-line-switch-cases': 'switch case',
-		'separate-declaration-runs': 'run',
-		'separate-invocation-runs': 'run',
-		'separate-assertion-runs': 'run',
-		'separate-member-groups': 'member',
-		'separate-test-blocks': 'test',
+		'separate-multi-line-switch-cases': 'multi-line switch cases',
+		'separate-declaration-runs': 'runs',
+		'separate-invocation-runs': 'runs',
+		'separate-assertion-runs': 'runs',
+		'separate-member-groups': 'members',
+		'separate-test-blocks': 'tests',
+		'separate-documented-siblings': 'documented siblings',
 		'keep-two-units-together': 'two-unit',
 		'separate-import-groups': 'import group',
 		'separate-await-runs': 'await',
@@ -138,12 +209,17 @@ const hintWords: Record<'js' | 'python', Record<string, string>> = {
 		'separate-guard-clauses': 'guard',
 		'separate-base-call': 'base call',
 		'separate-jump-statements': 'jump',
-		'separate-commented-siblings': 'comment',
-		'separate-commented-jsx-children': 'comment',
+		'separate-commented-siblings': 'commented siblings',
+		'separate-commented-jsx-children': 'commented siblings',
 		'separate-modifier-groups': 'modifier',
-		'separate-multi-line-elements': 'list element',
-		'separate-multi-line-jsx-children': 'JSX child',
-		'keep-single-line-jsx-children-together': 'JSX child',
+		'separate-multi-line-object-members': 'multi-line list elements',
+		'separate-multi-line-array-elements': 'multi-line list elements',
+		'separate-multi-line-enum-members': 'multi-line list elements',
+		'separate-multi-line-arguments': 'multi-line list elements',
+		'separate-multi-line-parameters': 'multi-line list elements',
+		'separate-multi-line-declarators': 'multi-line declarators',
+		'separate-multi-line-jsx-children': 'JSX children',
+		'keep-single-line-jsx-children-together': 'JSX children',
 		'gather-loose-statements': 'gather loose runs',
 		'gather-loose-members': 'gather loose runs',
 	},
@@ -151,15 +227,32 @@ const hintWords: Record<'js' | 'python', Record<string, string>> = {
 	python: {
 		'separate-file-header': 'file header',
 		'separate-import-section': 'imports',
+		'separate-region-markers': 'region markers',
+		'remove-empty-regions': 'empty regions',
+		'separate-suppression-blocks': 'suppression blocks',
+		'remove-suppression-block-padding': 'suppression blocks',
+		'name-closing-region-marker': 'closing region marker',
+		'keep-guard-with-binding': 'guard with its binding',
 		'keep-single-line-cases-together': 'single-line case clauses',
 		'keep-clause-keywords-adjacent': 'before a clause keyword',
 		'remove-block-padding': 'below a block header',
-		'separate-multi-line-constructs': 'multi-line',
-		'separate-multi-line-cases': 'multi-line',
-		'separate-declaration-runs': 'run',
-		'separate-invocation-runs': 'run',
-		'separate-assertion-runs': 'run',
-		'separate-member-groups': 'member',
+		'separate-class-docstring': 'below a class docstring',
+		'keep-docstring-with-body': 'function docstring',
+		'collapse-extra-blank-lines': 'blank-line cap',
+		'keep-decorator-with-definition': 'below a decorator',
+		'keep-single-line-collection-elements-together': 'list elements',
+		'keep-single-line-arguments-together': 'list elements',
+		'keep-single-line-parameters-together': 'list elements',
+		'separate-import-groups': 'import group',
+		'separate-multi-line-collection-elements': 'separating element',
+		'separate-multi-line-arguments': 'separating element',
+		'separate-multi-line-parameters': 'separating element',
+		'separate-multi-line-constructs': 'multi-line constructs',
+		'separate-multi-line-cases': 'multi-line case clauses',
+		'separate-declaration-runs': 'runs',
+		'separate-invocation-runs': 'runs',
+		'separate-assertion-runs': 'runs',
+		'separate-member-groups': 'members',
 		'keep-two-units-together': 'two-unit',
 		'separate-same-type-declaration-runs': 'type',
 		'separate-await-runs': 'await',
@@ -186,17 +279,17 @@ const outsideTheLevels: Record<'js' | 'python', string[]> = {
 	python: [],
 };
 
-describe('the level hints of JS and Python', () => {
-	const levels: readonly Level[] = ['minimal', 'moderate', 'strong'];
+describe('the level hints of the guide pages', () => {
+	const levels: readonly Level[] = ['minimal', 'recommended', 'stanza'];
 
-	// A JS rule's ID is its name, and a Python rule's title is.
-	const named = (id: 'js' | 'python') =>
+	// A Python rule has a code, so its name is in the title.
+	const named = (id: GuideId) =>
 		catalogs[id].rules
 			.filter((rule) => (levels as readonly string[]).includes(rule.level))
-			.map((rule) => ({ name: id === 'js' ? rule.id : rule.title, level: rule.level as Level }));
+			.map((rule) => ({ name: id === 'python' ? rule.title : rule.id, level: rule.level as Level }));
 
 	// The levels are additive, so the words of a rule name its own level and no other.
-	const expectEachAtItsLevel = (id: 'js' | 'python', summaries: Record<Level, string>) => {
+	const expectEachAtItsLevel = (id: GuideId, summaries: Record<Level, string>) => {
 		for (const { name, level } of named(id)) {
 			const words = new RegExp(`\\b${hintWords[id][name] ?? `no hint words for ${name}`}\\b`);
 
@@ -208,7 +301,7 @@ describe('the level hints of JS and Python', () => {
 		}
 	};
 
-	it.each([['js'], ['python']] as const)('name in the hint of each level of %s the rules that level adds, and no others', (id) => {
+	it.each([['js'], ['python'], ['rust'], ['lua']] as const)('name in the hint of each level of %s the rules that level adds, and no others', (id) => {
 		expectEachAtItsLevel(id, languages.find((language) => language.id === id)!.levelHints!);
 	});
 
@@ -220,7 +313,7 @@ describe('the level hints of JS and Python', () => {
 		const readme = readFileSync(join(repositoryRoot, path), 'utf8');
 		const row = (level: Level) => readme.match(new RegExp(`^\\| \`${level}\` \\| (.+) \\|$`, 'm'))?.[1]?.replaceAll('`', '') ?? `no ${level} row`;
 
-		expectEachAtItsLevel(id, { none: row('none'), minimal: row('minimal'), moderate: row('moderate'), strong: row('strong') });
+		expectEachAtItsLevel(id, { none: row('none'), minimal: row('minimal'), recommended: row('recommended'), stanza: row('stanza') });
 	});
 
 	// Every rule is either at a level or opt-in, which the tests above hold, or one of the rules left out on purpose, so none slips past them.
@@ -232,7 +325,7 @@ describe('the level hints of JS and Python', () => {
 		expect(unleveled.every((rule) => rule.level === 'always' && !(rule.id in hintWords[id]))).toBe(true);
 	});
 
-	it.each([['js'], ['python']] as const)('hold hint words for the rules of a level of %s alone', (id) => {
+	it.each([['js'], ['python'], ['rust'], ['lua']] as const)('hold hint words for the rules of a level of %s alone', (id) => {
 		expect(Object.keys(hintWords[id]).toSorted()).toEqual(
 			named(id)
 				.map((rule) => rule.name)
@@ -241,8 +334,8 @@ describe('the level hints of JS and Python', () => {
 	});
 });
 
-describe('the highlighted catalog of JS and Python', () => {
-	it.each([['js'], ['python']] as const)('colors the examples of %s and ships as one JSON string', async (id) => {
+describe('the highlighted guide catalogs', () => {
+	it.each([['js'], ['python'], ['rust'], ['lua']] as const)('colors the examples of %s and ships as one JSON string', async (id) => {
 		const { catalog, css } = await highlightCatalog(catalogs[id], id);
 		const html = catalog.rules.flatMap((rule) => rule.examples.flatMap((example) => example.before.lines.map((line) => line.html))).join('\n');
 

@@ -1,0 +1,12 @@
+=== before ===
+struct Order {
+    id: u32, // The key.
+    /// The total.
+    total: u32,
+    count: u32,
+}
+
+enum Shape {
+    Dot, // A point.
+    Line(u32),
+}

@@ -59,7 +59,7 @@ internal abstract class StanzaCodeFixProvider : CodeFixProvider
 		if (root is null)
 			return null;
 
-		var view = new FixDocument(document, root, sourceText);
+		var view = new FixDocument(Document: document, Root: root, Text: sourceText, FixAll: true);
 		var sets = new List<ImmutableArray<TextChange>>();
 		var fixedRuns = new HashSet<(string Id, int? Start, int? End, int Container)>();
 
@@ -91,8 +91,21 @@ internal abstract class StanzaCodeFixProvider : CodeFixProvider
 
 		ImmutableArray<TextChange> merged = FixMerge.Merge(sets, insertsNest: NestsInserts);
 
+		if (merged.Length > 1 || (ChecksSingleFix && !merged.IsEmpty))
+			merged = await CheckCombinedFixAsync(view, merged, context.CancellationToken).ConfigureAwait(false);
+
 		return merged.IsEmpty ? null : document.WithText(sourceText.WithChanges(merged));
 	}
+
+	/// <summary>Whether a single action needs the same check as a batch.</summary>
+	protected virtual bool ChecksSingleFix => false;
+
+	/// <summary>Checks that the selected edits are safe together.</summary>
+	protected virtual Task<ImmutableArray<TextChange>> CheckCombinedFixAsync(
+		FixDocument document,
+		ImmutableArray<TextChange> changes,
+		CancellationToken cancellationToken
+	) => Task.FromResult(changes);
 
 	public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
 	{
@@ -118,6 +131,9 @@ internal abstract class StanzaCodeFixProvider : CodeFixProvider
 
 			ImmutableArray<TextChange> changes = await create(document: view, diagnostic, cancellationToken: context.CancellationToken)
 				.ConfigureAwait(false);
+
+			if (ChecksSingleFix && !changes.IsEmpty)
+				changes = await CheckCombinedFixAsync(view, changes, context.CancellationToken).ConfigureAwait(false);
 
 			// A change the fix cannot make must not be offered: it would silently do nothing.
 			if (changes.IsEmpty)

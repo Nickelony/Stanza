@@ -25,6 +25,8 @@ public int GetValue() => _value;
 - `ZA0301` judges only expression bodies, so both can be enabled.
 - Only a block whose one statement is a `return` with a value, a `throw` with an expression or an expression statement converts.
   An `if` or a `yield return` keeps its block.
+- A `throw` with a conditional or an assignment keeps its block unless the operand has parentheses.
+  For example, `throw (flag ? a : b);` can follow an arrow, but `throw flag ? a : b;` cannot.
 - A deconstruction that declares a variable, such as `var (x, y) = Read();`, keeps its block, as an arrow body cannot hold the declaration.
 - A block keeps its braces when it holds two statements, a comment inside the braces,
   or a statement that spans lines.

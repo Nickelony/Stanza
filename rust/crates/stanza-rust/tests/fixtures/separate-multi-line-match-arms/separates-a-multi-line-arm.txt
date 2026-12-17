@@ -1,0 +1,28 @@
+=== before ===
+fn name(code: u32) -> &'static str {
+    match code {
+        0 => "zero",
+        1 => "one",
+        _ => {
+            log(code);
+            "many"
+        }
+        // Never reached.
+        _ => "none",
+    }
+}
+=== after ===
+fn name(code: u32) -> &'static str {
+    match code {
+        0 => "zero",
+        1 => "one",
+
+        _ => {
+            log(code);
+            "many"
+        }
+
+        // Never reached.
+        _ => "none",
+    }
+}

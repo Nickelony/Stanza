@@ -9,13 +9,13 @@ and leaves the expression on the line after it, one indent step deeper.
 private static Kind Pick(bool first)
 	=> first ? Kind.One : Kind.Two;
 
-// After
+// After - with ZA0305 enabled
 private static Kind Pick(bool first) =>
 	first ? Kind.One : Kind.Two;
 ```
 
-- The expression gets a line of its own while [`ZA0305`](ZA0305-Break-the-expression-off-the-signature-line.md) is on, which it is by default;
-  where `ZA0305` is off, the expression joins the signature line.
+- The expression gets a line of its own while [`ZA0305`](ZA0305-Break-the-expression-off-the-signature-line.md) is on, as it is at the `stanza` level.
+  Where `ZA0305` is off, the expression joins the signature line.
 - The rule measures no width.
 - A comment beside the arrow keeps it where it is.
 - A multi-line expression is left alone.

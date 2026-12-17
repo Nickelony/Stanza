@@ -13,7 +13,7 @@ internal static class BlankLineReceiverCalls
 		return IsInitializationCandidate(container, boundary)
 			&& (
 				boundary == 1
-				|| container.ReadsAnchors
+				|| container.ReadsOpenings
 				|| !BlankLineKeptPairs
 					.ReadRunBoundaries(container with { ReadsRuns = false }, StanzaRules.KeepInitializationWithCalls)
 					.Contains(boundary - 1)
@@ -35,7 +35,7 @@ internal static class BlankLineReceiverCalls
 			&& local.UsingKeyword.RawKind == 0
 			&& local.Declaration.Variables.Count == 1;
 
-		if (!singleInitialization || FindReceiver(call.Expression) is not IdentifierNameSyntax receiver)
+		if (!singleInitialization || FindChainRoot(call.Expression, container.Options) is not { } receiver)
 			return false;
 
 		VariableDeclaratorSyntax variable = local.Declaration.Variables[0];
@@ -59,6 +59,34 @@ internal static class BlankLineReceiverCalls
 
 		return BlankLineKeptPairs.HasStanzaOpening(container, boundary - 1, StanzaRules.KeepInitializationWithCalls)
 			&& BlankLineKeptPairs.IsWhitespaceGap(above, previous, container.CancellationToken);
+	}
+
+	/// <summary>Reads the name a call chain starts from, as <c>item</c> of <c>item.Open().Write(data)</c>.</summary>
+	/// <remarks>
+	/// A <c>?.</c>, an element access, a member hop or a longer chain with an assertion or guard root reads no name.
+	/// </remarks>
+	private static IdentifierNameSyntax? FindChainRoot(ExpressionSyntax expression, StanzaOptions options)
+	{
+		expression = BlankLineExpressions.UnwrapAwaitParenthesesAndSuppression(expression);
+
+		int links = 0;
+		bool checks = false;
+
+		while (
+			expression is InvocationExpressionSyntax invocation
+			&& BlankLineExpressions.UnwrapParenthesesAndSuppression(invocation.Expression) is MemberAccessExpressionSyntax member
+			&& member.IsKind(SyntaxKind.SimpleMemberAccessExpression)
+		)
+		{
+			links++;
+
+			string called = member.Name.Identifier.ValueText;
+
+			checks |= options.AssertionRoots.Contains(called) || options.GuardRoots.Contains(called);
+			expression = BlankLineExpressions.UnwrapAwaitParenthesesAndSuppression(member.Expression);
+		}
+
+		return links > 0 && expression is IdentifierNameSyntax root && (links == 1 || !checks) ? root : null;
 	}
 
 	/// <summary>The statements of each container that share a line with a neighboring statement.</summary>
@@ -103,19 +131,18 @@ internal static class BlankLineReceiverCalls
 
 	private static SyntaxNode ToStatement(SyntaxNode node) => node is GlobalStatementSyntax global ? global.Statement : node;
 
-	public static string? FindConfiguredReceiver(ExpressionSyntax expression, StanzaOptions options)
+	/// <summary>
+	/// Reads the selected owner of a single-line direct call and, for receiver groups, a member write or update.
+	/// </summary>
+	public static string? FindConfiguredOwner(ContainerContext container, SyntaxNode unit, bool includeWrites)
 	{
-		ExpressionSyntax? receiver = FindReceiver(expression);
-		return receiver is null ? null : FindConfiguredPath(receiver, options);
-	}
+		if (unit is not ExpressionStatementSyntax statement || StanzaSyntax.IsMultiLine(unit))
+			return null;
 
-	/// <summary>Reads the selected owner of a direct call, member write or update.</summary>
-	public static string? FindConfiguredOwner(ExpressionSyntax expression, StanzaOptions options)
-	{
-		expression = BlankLineExpressions.UnwrapParenthesesAndSuppression(expression);
+		ExpressionSyntax expression = BlankLineExpressions.UnwrapParenthesesAndSuppression(statement.Expression);
 		ExpressionSyntax? receiver = FindReceiver(expression);
 
-		if (receiver is null)
+		if (receiver is null && includeWrites)
 		{
 			ExpressionSyntax? target = expression switch
 			{
@@ -140,7 +167,27 @@ internal static class BlankLineReceiverCalls
 			}
 		}
 
-		return receiver is null ? null : FindConfiguredPath(receiver, options);
+		if (receiver is null || FindConfiguredPath(receiver, container.Options) is not { } path || IsJoinedStatement(unit))
+			return null;
+
+		if (BlankLineExpressions.FindInvocation(expression) is { } invocation)
+		{
+			ExpressionSyntax callee = BlankLineExpressions.GetRootInvocation(invocation).Expression;
+
+			if (
+				BlankLineGuards.IsGuard(unit, container.Options)
+				|| BlankLineExpressions.FindRoot(callee, container.Options.AssertionRoots) is not null
+				|| (
+					invocation.ArgumentList.Arguments.Count > 0
+					&& BlankLineKeptPairs.ReadNarrowedNames(unit, container.Context.SemanticModel).Count > 0
+				)
+			)
+			{
+				return null;
+			}
+		}
+
+		return path;
 	}
 
 	private static string? FindConfiguredPath(ExpressionSyntax receiver, StanzaOptions options)
@@ -157,12 +204,16 @@ internal static class BlankLineReceiverCalls
 			: null;
 	}
 
+	/// <summary>
+	/// Reads the name a direct call's receiver starts from, such as <c>db</c> for <c>db.Users.Add(x)</c>,
+	/// whatever the configured roots.
+	/// </summary>
+	public static string? FindReceiverRoot(ExpressionSyntax expression) =>
+		FindReceiver(expression) is { } receiver && FindPath(receiver) is { Length: > 0 } path ? path.Split('.')[0] : null;
+
 	public static ExpressionSyntax? FindReceiver(ExpressionSyntax expression)
 	{
-		expression = BlankLineExpressions.UnwrapParenthesesAndSuppression(expression);
-
-		if (expression is AwaitExpressionSyntax awaited)
-			expression = BlankLineExpressions.UnwrapParenthesesAndSuppression(awaited.Expression);
+		expression = BlankLineExpressions.UnwrapAwaitParenthesesAndSuppression(expression);
 
 		return
 			expression is InvocationExpressionSyntax invocation

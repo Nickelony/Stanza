@@ -24,6 +24,11 @@ internal sealed record RunOptions(ImmutableArray<DiagnosticAnalyzer> Analyzers)
 	/// <summary>The severities a <c>.globalconfig</c> sets for every tree.</summary>
 	public IReadOnlyDictionary<string, ReportDiagnostic>? GlobalOptions { get; init; }
 
+	/// <summary>
+	/// The severities a section of a <c>.globalconfig</c> sets for the snippet's file path.
+	/// </summary>
+	public IReadOnlyDictionary<string, ReportDiagnostic>? GlobalSectionOptions { get; init; }
+
 	/// <summary>Whether an iterative run fails on a snippet that does not compile.</summary>
 	public bool RequireCompiles { get; init; } = true;
 

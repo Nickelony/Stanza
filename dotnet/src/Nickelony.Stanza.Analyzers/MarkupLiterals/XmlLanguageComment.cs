@@ -17,7 +17,9 @@ internal static class XmlLanguageComment
 		SyntaxToken token = literal.Token;
 
 		// A comment that ends the line before the literal is trivia of the token before it.
-		if (HoldsMark(token.LeadingTrivia) || HoldsMark(token.GetPreviousToken().TrailingTrivia))
+		bool marked = HoldsMark(token.GetPreviousToken().TrailingTrivia);
+
+		if (HoldsMark(token.LeadingTrivia, marked))
 			return true;
 
 		SyntaxNode? holder = literal.FirstAncestorOrSelf<StatementSyntax>() ?? (SyntaxNode?)literal.FirstAncestorOrSelf<MemberDeclarationSyntax>();
@@ -25,15 +27,18 @@ internal static class XmlLanguageComment
 		return holder is not null && HoldsMark(holder.GetFirstToken().LeadingTrivia);
 	}
 
-	private static bool HoldsMark(SyntaxTriviaList trivia)
+	private static bool HoldsMark(SyntaxTriviaList trivia, bool marked = false)
 	{
-		foreach (SyntaxTrivia comment in trivia)
+		foreach (SyntaxTrivia item in trivia)
 		{
-			if (ReadCommentText(comment) is { } text && NamesXml(text))
-				return true;
+			// A disabled declaration can leave its marker in the next declaration's leading trivia.
+			if (item.IsKind(SyntaxKind.EndIfDirectiveTrivia))
+				marked = false;
+			else if (!marked && ReadCommentText(item) is { } text && NamesXml(text))
+				marked = true;
 		}
 
-		return false;
+		return marked;
 	}
 
 	/// <summary>Reads the text between the comment's markers, or <see langword="null"/> for other trivia.</summary>

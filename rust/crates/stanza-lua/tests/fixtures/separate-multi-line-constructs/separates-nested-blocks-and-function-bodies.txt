@@ -1,0 +1,29 @@
+=== before ===
+local function outer()
+  local first = 1
+  local handler = function(event)
+    handle(event)
+    log(event)
+  end
+  repeat
+    step()
+    wait()
+  until done()
+  return first, handler
+end
+=== after ===
+local function outer()
+  local first = 1
+
+  local handler = function(event)
+    handle(event)
+    log(event)
+  end
+
+  repeat
+    step()
+    wait()
+  until done()
+
+  return first, handler
+end

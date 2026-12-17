@@ -18,7 +18,7 @@ internal static class DocElementOrder
 		"seealso",
 	];
 
-	public static readonly IReadOnlyList<string> ItemOrder = ["listheader", "item", "term", "description"];
+	public static readonly IReadOnlyList<string> ListElementOrder = ["listheader", "item", "term", "description"];
 
 	public static int FindRank(IReadOnlyList<string> order, string name)
 	{

@@ -1,0 +1,6 @@
+=== before ===
+impl Total {
+    fn a(&self) {}
+    fn b(&self) {}
+    pub(self) fn c(&self) {}
+}

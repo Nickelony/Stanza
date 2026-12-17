@@ -1,6 +1,6 @@
 # ZA3004 - separate-invocation-runs
 
-**Level: moderate.**
+**Level: stanza.**
 Separates a run of two or more neighboring calls of one helper from the statements beside it.
 
 ```python
@@ -32,3 +32,11 @@ save(first)
 ## JS counterpart
 
 [`separate-invocation-runs`](../../js/rules/separate-invocation-runs.md).
+
+## Rust counterpart
+
+[`separate-invocation-runs`](../../rust/rules/separate-invocation-runs.md).
+
+## Lua counterpart
+
+[`separate-invocation-runs`](../../lua/rules/separate-invocation-runs.md).

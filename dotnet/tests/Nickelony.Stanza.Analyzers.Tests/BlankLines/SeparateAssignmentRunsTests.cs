@@ -16,6 +16,9 @@ namespace Nickelony.Stanza.Analyzers.Tests.BlankLines;
 public sealed class SeparateAssignmentRunsTests
 {
 	private static readonly IReadOnlyDictionary<string, ReportDiagnostic> s_on = TestRuleSets.Only(
+		DiagnosticDescriptors.SeparateDeclarationRuns,
+		DiagnosticDescriptors.SeparateInvocationRuns,
+		DiagnosticDescriptors.SeparateAssertionRuns,
 		DiagnosticDescriptors.SeparateAssignmentRuns
 	);
 
@@ -1173,6 +1176,30 @@ public sealed class SeparateAssignmentRunsTests
 		],
 
 		[
+			"a mixed deconstruction ends a run even when the assignments beside it discard their values",
+
+			"""
+				class C
+				{
+					int _a;
+
+					void M(int b)
+					{
+						_a = 1;
+						_ = b;
+						~
+						(_a, b) = (3, 4);
+						~
+						_ = _a;
+						b = 6;
+					}
+				}
+				""",
+
+			true,
+		],
+
+		[
 			"a discard has no kind, so it joins the run around it",
 
 			"""
@@ -1730,11 +1757,7 @@ public sealed class SeparateAssignmentRunsTests
 		);
 
 		SemanticModel model = CSharpCompilation
-			.Create(
-				"Targets",
-				[tree],
-				RoslynTestHarness.MetadataReferences
-			)
+			.Create("Targets", [tree], RoslynTestHarness.MetadataReferences)
 			.GetSemanticModel(tree);
 
 		StatementReads<BlankLineGrouping.AssignmentTarget> reads =

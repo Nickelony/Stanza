@@ -1,0 +1,17 @@
+=== before ===
+struct Totals {
+    sum: u32,
+
+    count: u32,
+
+    max: u32,
+
+    min: u32,
+}
+=== after ===
+struct Totals {
+    sum: u32,
+    count: u32,
+    max: u32,
+    min: u32,
+}

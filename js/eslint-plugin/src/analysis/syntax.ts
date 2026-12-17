@@ -19,6 +19,17 @@ export function unwrapExpression(node: Node): Node {
 	return current;
 }
 
+/** Reads through awaits and the type and chain wrappers between them. */
+export function unwrapAwait(node: Node): Node {
+	let current = unwrapExpression(node);
+
+	while (current.type === 'AwaitExpression') {
+		current = unwrapExpression(current.argument);
+	}
+
+	return current;
+}
+
 /** Reads the name of a member key, or undefined when it is computed from something other than a literal. */
 export function readKeyName(node: Node, computed: boolean): string | undefined {
 	if (node.type === 'Identifier' && !computed) {
@@ -54,7 +65,7 @@ function readCallee(callee: Node): CalleeReading | undefined {
 	let current: Node = callee;
 
 	for (;;) {
-		current = unwrapExpression(current);
+		current = unwrapAwait(current);
 
 		if (current.type === 'Identifier' || current.type === 'ThisExpression' || current.type === 'Super') {
 			const name = current.type === 'Identifier' ? current.name : current.type === 'Super' ? 'super' : 'this';
@@ -106,12 +117,9 @@ export function readStatementCall(statement: Node): StatementCall | 'await' | un
 		return undefined;
 	}
 
-	let expression = unwrapExpression(statement.expression);
-	const isAwaited = expression.type === 'AwaitExpression';
-
-	if (expression.type === 'AwaitExpression') {
-		expression = unwrapExpression(expression.argument);
-	}
+	const outer = unwrapExpression(statement.expression);
+	const isAwaited = outer.type === 'AwaitExpression';
+	const expression = isAwaited ? unwrapAwait(outer.argument) : outer;
 
 	if (expression.type !== 'CallExpression') {
 		return isAwaited ? 'await' : undefined;
@@ -201,12 +209,7 @@ export function readDirectReceiver(statement: Node, includeWrites = false): read
 		return undefined;
 	}
 
-	let expression = unwrapExpression(statement.expression);
-
-	if (expression.type === 'AwaitExpression') {
-		expression = unwrapExpression(expression.argument);
-	}
-
+	const expression = unwrapAwait(statement.expression);
 	let target: Node;
 
 	if (expression.type === 'CallExpression' && !expression.optional) {
@@ -256,4 +259,35 @@ export function readDirectReceiver(statement: Node, includeWrites = false): read
 	}
 
 	return names.reverse();
+}
+
+/**
+ * Reads the name a statement's call chain starts from and the names it calls, last first, awaited or not:
+ * `item.open().write(id);` reads `item` and `write`, `open`.
+ * Only calls link the chain, so a `?.`, a computed member or a member such as `item.child.call()` ends it without a name.
+ */
+export function readChainRoot(statement: Node): { readonly root: string; readonly called: readonly string[] } | undefined {
+	if (statement.type !== 'ExpressionStatement') {
+		return undefined;
+	}
+
+	let current = unwrapAwait(statement.expression);
+	const called: string[] = [];
+
+	for (;;) {
+		if (current.type !== 'CallExpression' || current.optional) {
+			break;
+		}
+
+		const callee = unwrapExpression(current.callee);
+
+		if (callee.type !== 'MemberExpression' || callee.computed || callee.optional) {
+			return undefined;
+		}
+
+		called.push(readKeyName(callee.property, false) ?? '');
+		current = unwrapAwait(callee.object);
+	}
+
+	return called.length > 0 && current.type === 'Identifier' ? { root: current.name, called } : undefined;
 }

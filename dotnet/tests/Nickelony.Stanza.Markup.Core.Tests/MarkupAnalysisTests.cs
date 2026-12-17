@@ -131,7 +131,7 @@ public sealed class MarkupAnalysisTests
 	}
 
 	[TestMethod]
-	public void ABlankLineAboveACommentGoesToTheSingleLineTightRuleWhereTheCommentedRuleIsEnabled()
+	public void TheCommentedRuleKeepsTheBlankLineAboveACommentBesideTheTightRule()
 	{
 		const string markup = "<root>\n  <a>1</a>\n\n  <!-- one -->\n  <b>2</b>\n</root>";
 
@@ -143,7 +143,14 @@ public sealed class MarkupAnalysisTests
 			]),
 		};
 
-		MarkupRemoval removal = Assert.ContainsSingle(Measure(markup, both).Removals);
+		Assert.IsEmpty(Measure(markup, both).Removals);
+
+		MarkupOptions tight = both with
+		{
+			Rules = MarkupRuleSet.From([MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId]),
+		};
+
+		MarkupRemoval removal = Assert.ContainsSingle(Measure(markup, tight).Removals);
 
 		Assert.AreEqual(MarkupDiagnostics.KeepSingleLineMarkupElementsTogetherId, removal.Id);
 		Assert.AreEqual(0, removal.KeptBlankLines);
@@ -258,6 +265,42 @@ public sealed class MarkupAnalysisTests
 	}
 
 	[TestMethod]
+	[DataRow("<pre xmlns='http://www.w3.org/1999/xhtml'><i>A</i>\n\n\n<b>B</b></pre>")]
+	[DataRow("<pre xmlns='http://www.w3.org/1999/xhtml'><i>A</i>\n<b\n id='x'>B</b></pre>")]
+	[DataRow(
+		"<r xmlns:h='http://www.w3.org/1999/xhtml'><h:pre><span><i>A</i>\n\n\n<b>B</b></span></h:pre></r>"
+	)]
+	[DataRow(
+		"<r xmlns='http://www.w3.org/1999/xhtml'><pre><span xml:space='default'><i>A</i>\n\n\n<b>B</b></span></pre></r>"
+	)]
+	public void XhtmlPreKeepsLineBreaksBetweenElementsAtAnyDepth(string markup)
+	{
+		MarkupFindings findings = Measure(markup);
+
+		Assert.IsEmpty(findings.Gaps);
+		Assert.IsEmpty(findings.Removals);
+	}
+
+	[TestMethod]
+	[DataRow("<pre><i>A</i>\n\n\n<b>B</b></pre>")]
+	[DataRow("<pre xmlns='urn:other'><i>A</i>\n\n\n<b>B</b></pre>")]
+	[DataRow(
+		"<r xmlns='http://www.w3.org/1999/xhtml'><pre></pre><div><i>A</i>\n\n\n<b>B</b></div></r>"
+	)]
+	[DataRow(
+		"<r xmlns='http://www.w3.org/1999/xhtml' xml:space='preserve'><div xml:space='default'><i>A</i>\n\n\n<b>B</b></div></r>"
+	)]
+	public void TheCapStillAppliesOutsideXhtmlPre(string markup)
+	{
+		MarkupRemoval removal = Assert.ContainsSingle(Measure(markup).Removals);
+
+		Assert.AreEqual(
+			MarkupDiagnostics.CollapseExtraBlankLinesBetweenMarkupElementsId,
+			removal.Id
+		);
+	}
+
+	[TestMethod]
 	public void APropertyElementTheProfileSkipsKeepsItsChildrenAsWritten()
 	{
 		const string markup =
@@ -363,6 +406,7 @@ public sealed class MarkupAnalysisTests
 		MarkupFindings findings = MarkupAnalysis.Measure(
 			sourceText: MarkupSourceText.Build("<root><a/></root>"),
 			options: s_defaults,
+			judged: MarkupRuleTable.Resolve(s_defaults.Rules, s_defaults.DisabledRules),
 			skipsMembers: false,
 			maxDocumentCharacters: 5,
 			cancellationToken: CancellationToken.None
@@ -389,6 +433,7 @@ public sealed class MarkupAnalysisTests
 			sourceText: source,
 			parse,
 			options: s_defaults,
+			judged: MarkupRuleTable.Resolve(s_defaults.Rules, s_defaults.DisabledRules),
 			skipsMembers: false,
 			cancellationToken: CancellationToken.None
 		);
@@ -402,6 +447,7 @@ public sealed class MarkupAnalysisTests
 				MaxBlankLines = 5,
 			},
 
+			judged: MarkupRuleTable.Resolve(s_defaults.Rules, s_defaults.DisabledRules),
 			skipsMembers: false,
 			cancellationToken: CancellationToken.None
 		);
@@ -424,6 +470,7 @@ public sealed class MarkupAnalysisTests
 				),
 
 				options: s_defaults,
+				judged: MarkupRuleTable.Resolve(s_defaults.Rules, s_defaults.DisabledRules),
 				skipsMembers: false,
 				maxDocumentCharacters: 0,
 				cancellationToken: cancellation.Token
@@ -440,6 +487,12 @@ public sealed class MarkupAnalysisTests
 		return MarkupAnalysis.Measure(
 			sourceText: MarkupSourceText.Build(markup),
 			options: options ?? s_defaults,
+
+			judged: MarkupRuleTable.Resolve(
+				(options ?? s_defaults).Rules,
+				(options ?? s_defaults).DisabledRules
+			),
+
 			skipsMembers,
 			maxDocumentCharacters: 0,
 			cancellationToken: CancellationToken.None

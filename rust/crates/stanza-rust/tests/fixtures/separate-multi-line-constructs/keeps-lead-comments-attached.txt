@@ -1,0 +1,19 @@
+=== before ===
+fn main() {
+    let a = 1;
+    // Check the sign first.
+    /* and the size */
+    if a > 0 {
+        positive();
+    }
+}
+=== after ===
+fn main() {
+    let a = 1;
+
+    // Check the sign first.
+    /* and the size */
+    if a > 0 {
+        positive();
+    }
+}

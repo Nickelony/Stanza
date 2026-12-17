@@ -1,0 +1,4 @@
+=== before ===
+-- License.
+-- stanza: ignore separate-file-header
+local m = require("m")

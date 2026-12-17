@@ -1,0 +1,56 @@
+=== before ===
+fn show(x: u8) {
+    let y = x;
+    match y {
+        1 => a(),
+        _ => b(),
+    }
+}
+
+fn poke_all(x: bool) -> () {
+    prepare();
+    unsafe {
+        poke();
+    }
+}
+
+fn pick(x: u8) -> u8 {
+    if x > 1 {
+        let y = x;
+        match y {
+            1 => a(),
+            _ => b(),
+        }
+    }
+    x
+}
+=== after ===
+fn show(x: u8) {
+    let y = x;
+
+    match y {
+        1 => a(),
+        _ => b(),
+    }
+}
+
+fn poke_all(x: bool) -> () {
+    prepare();
+
+    unsafe {
+        poke();
+    }
+}
+
+fn pick(x: u8) -> u8 {
+    if x > 1 {
+        let y = x;
+
+        match y {
+            1 => a(),
+            _ => b(),
+        }
+    }
+
+    x
+}

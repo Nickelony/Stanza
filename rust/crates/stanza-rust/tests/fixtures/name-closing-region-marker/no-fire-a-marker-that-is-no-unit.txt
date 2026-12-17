@@ -1,0 +1,25 @@
+=== before ===
+fn a() {}
+/// Doc.
+// #region Documented
+fn b() {}
+// #endregion
+
+#[derive(Debug)]
+// #region Attributed
+// #endregion
+struct S {
+    a: u8,
+    // #region Fields
+    // #endregion
+    b: u8,
+}
+
+fn g(x: u8) {
+    match x {
+        1 => {}
+        // #region Arms
+        // #endregion
+        _ => {}
+    }
+}

@@ -23,5 +23,6 @@ public int Count => _items.Count;
 - A member that fits only with the expression on its own line gets that shape,
   and [`stanza_multi_line_member_part`](../options/stanza_multi_line_member_part.md) decides whether the arrow counts, the same as for `ZA0302`.
 - A `with` expression or a query keeps its block where only that shape fits and `stanza_multi_line_member_part` counts the body, as for `ZA0302`.
+- A getter or other accessor keeps its block when a `throw` needs parentheses, as for `ZA0302`.
 - `ZA0303` judges only expression bodies, so both can be [enabled](../../Terms.md).
 - A project below C# 6.0 gets no report. An accessor needs C# 7.0, and so does a body that throws.

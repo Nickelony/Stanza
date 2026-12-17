@@ -1,0 +1,15 @@
+=== before ===
+struct Pair(
+    /// The left side.
+    u8,
+    /// The right side.
+    u8,
+);
+=== after ===
+struct Pair(
+    /// The left side.
+    u8,
+
+    /// The right side.
+    u8,
+);

@@ -1,6 +1,6 @@
 # ZA3052 - gather-loose-statements
 
-**Level: strong.**
+**Level: stanza.**
 Removes the blank lines between the statements of a loose run that holds more than `max-loose-run-size` statements.
 
 ```python
@@ -24,6 +24,7 @@ limit = 3
   The rule reports every blank line of a run past the limit, and the fix of any one of them removes the blank lines of the whole run.
 - One finding or all of them write the same text, and a gap that a `# noqa` comment silences keeps its blank lines.
 - A multi-line statement, a comment, a trailing comment or a gap with no blank line ends a run.
+  The first statement below a function docstring opens the body, so it starts a run whatever the gap above it holds.
 - A statement that sits tight against its other neighbor is not part of the run, so the blank line that sets that group apart stays.
   A statement tight against a neighbor that a rule asks to set apart, as [`ZA3001`](ZA3001-separate-multi-line-constructs.md) does beside a multi-line statement, still joins.
 - The rule never removes a blank line that another rule would write back.
@@ -51,3 +52,11 @@ whose option is [`stanza_max_loose_run_size`](../../csharp/options/stanza_max_lo
 ## JS counterpart
 
 [`gather-loose-statements`](../../js/rules/gather-loose-statements.md).
+
+## Rust counterpart
+
+[`gather-loose-statements`](../../rust/rules/gather-loose-statements.md).
+
+## Lua counterpart
+
+[`gather-loose-statements`](../../lua/rules/gather-loose-statements.md).

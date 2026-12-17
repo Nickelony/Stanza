@@ -1,8 +1,8 @@
 # stanza_local_function_modifiers
 
-Controls whether [`ZA0015`](../rules/ZA0015-Separate-local-function-runs.md) splits a run of local functions between `static` ones and the others.
+Controls whether [`ZA0011`](../rules/ZA0011-Separate-local-function-runs.md) splits a run of local functions between `static` ones and the others.
 Default: `merge`.
-Read by [`ZA0015`](../rules/ZA0015-Separate-local-function-runs.md), and by [`ZA0052`](../rules/ZA0052-Gather-a-run-of-loose-statements.md) and [`ZA0055`](../rules/ZA0055-Keep-a-run-of-statements-together.md) where `ZA0015` is on.
+Read by [`ZA0011`](../rules/ZA0011-Separate-local-function-runs.md), and by [`ZA0052`](../rules/ZA0052-Gather-a-run-of-loose-statements.md) and [`ZA0055`](../rules/ZA0055-Keep-a-run-of-statements-together.md) where `ZA0011` is on.
 
 | Value         | Effect                                                         |
 | ------------- | -------------------------------------------------------------- |
@@ -39,4 +39,4 @@ int Offset(int v) => v + shift;
 - A `static` local function cannot capture a local or a parameter of its method,
   so the split sets apart the functions that stand alone from those that read their method.
 - The other modifiers never split a run: `async`, `unsafe` and `extern` are ignored, and `static async` counts as `static`.
-- A multi-line local function has no run, as [`ZA0015`](../rules/ZA0015-Separate-local-function-runs.md) says, so it ends the runs beside it whatever this value says.
+- A multi-line local function has no run, as [`ZA0011`](../rules/ZA0011-Separate-local-function-runs.md) says, so it ends the runs beside it whatever this value says.

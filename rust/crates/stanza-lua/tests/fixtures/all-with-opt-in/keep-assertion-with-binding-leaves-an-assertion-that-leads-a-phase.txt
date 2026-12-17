@@ -1,0 +1,17 @@
+=== before ===
+local function f()
+  local x = g()
+
+  assert(x)
+  assert(y ~= nil)
+
+  assert(x == 1)
+end
+=== after ===
+local function f()
+  local x = g()
+
+  assert(x)
+  assert(y ~= nil)
+  assert(x == 1)
+end

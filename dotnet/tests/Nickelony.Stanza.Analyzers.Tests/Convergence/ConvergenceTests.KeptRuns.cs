@@ -12,22 +12,6 @@ namespace Nickelony.Stanza.Analyzers.Tests.Convergence;
 
 public sealed partial class ConvergenceTests
 {
-	// Both views of a file, since a conditional in a block gives each view runs of its own.
-	public static IEnumerable<object[]> Views { get; } =
-	[
-		["a file without the conditional view", ""],
-		["a file with the conditional view", "#define VIEW\n"],
-	];
-
-	// The statements read assignments as one kind or by their target, which splits the runs of fields and properties.
-	public static IEnumerable<object[]> ViewsAndTargets { get; } =
-	[
-		["a file without the conditional view, assignments of one kind", "", "merge"],
-		["a file without the conditional view, assignments by target", "", "split"],
-		["a file with the conditional view, assignments of one kind", "#define VIEW\n", "merge"],
-		["a file with the conditional view, assignments by target", "#define VIEW\n", "split"],
-	];
-
 	// The statements that the keep rule joins, beside the lone and tight statements that the joined run regroups.
 	// `_start` and the property written through it share a root, which joins them where assignments split by target.
 	// The first block sits whole in a conditional, the second holds a conditional statement, and neither is judged for all views.
@@ -80,6 +64,15 @@ public sealed partial class ConvergenceTests
 
 				Events.Closed += DoThing;
 				return;
+			}
+
+			void CheckAssertions(int width, int height, int depth)
+			{
+				Assert.AreEqual(1, width);
+
+				Assert.AreEqual(2, height);
+
+				Assert.AreEqual(3, depth);
 			}
 
 			void Whole()
@@ -305,172 +298,252 @@ public sealed partial class ConvergenceTests
 		}
 		""";
 
-	// Each rule the keep rule reads on or off, with the keep rule, so every state writes one text in every fix order.
-	// The rules sit in two groups, because the states of both together would outlast the test timeout on a slow runner.
-	// No assignment rule is among these, so the setting that splits assignments changes nothing.
-	[TestMethod]
-	[DynamicData(
-		nameof(Views),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public Task KeptRunsOfStatementsSettleOnOneTextInEveryStateOfTheDeclarationAndCallRules(
-		string name,
-		string view
-	)
+	private static string WithView(string view, string source) =>
+		view.Length == 0 ? source : view + "\n" + source;
+
+	private static IEnumerable<(
+		string Enabled,
+		bool CrLf,
+		string View,
+		string Targets
+	)> BuildKeptStatementStates(DiagnosticDescriptor[] readers, bool split = true)
 	{
-		return AssertKeptRunsSettleAsync(
-			source: view + KeptStatementsSource,
-			readers: s_keptDeclarationAndCallReaders,
-			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
-			beside: [],
-			targets: "merge",
-			name
-		);
+		return from state in RuleStates.BuildRows([
+				.. readers,
+				DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			])
+			from view in new[] { "", "#define VIEW" }
+			from targets in split ? new[] { "merge", "split" } : ["merge"]
+			select (state.Enabled, state.CrLf, view, targets);
 	}
 
+	public static IEnumerable<(
+		string Enabled,
+		bool CrLf,
+		string View,
+		string Targets
+	)> DeclarationAndCallStates =>
+		BuildKeptStatementStates(s_keptDeclarationAndCallReaders, split: false);
+
 	[TestMethod]
-	[DynamicData(
-		nameof(ViewsAndTargets),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public Task KeptRunsOfStatementsSettleOnOneTextInEveryStateOfTheAssertionAwaitAndAssignmentRules(
-		string name,
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(DeclarationAndCallStates))]
+	public Task KeptRunsOfStatementsSettleOnOneTextWithTheDeclarationAndCallRules(
+		string enabled,
+		bool crlf,
 		string view,
 		string targets
 	)
 	{
 		return AssertKeptRunsSettleAsync(
-			source: view + KeptStatementsSource,
+			source: WithView(view, KeptStatementsSource),
+			readers: s_keptDeclarationAndCallReaders,
+			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			beside: [],
+			targets,
+			enabled,
+			crlf
+		);
+	}
+
+	public static IEnumerable<(
+		string Enabled,
+		bool CrLf,
+		string View,
+		string Targets
+	)> AssertionAndAssignmentStates =>
+		BuildKeptStatementStates(s_keptAssertionAndAssignmentReaders);
+
+	[TestMethod]
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(AssertionAndAssignmentStates))]
+	public Task KeptRunsOfStatementsSettleOnOneTextWithTheAssertionAwaitAndAssignmentRules(
+		string enabled,
+		bool crlf,
+		string view,
+		string targets
+	)
+	{
+		return AssertKeptRunsSettleAsync(
+			source: WithView(view, KeptStatementsSource),
 			readers: s_keptAssertionAndAssignmentReaders,
 			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
 			beside: [],
 			targets,
-			name
+			enabled,
+			crlf
 		);
 	}
 
-	// The guard, jump and base call rules ask for the gap beside a stanza, which a joined run changes.
+	public static IEnumerable<(string Enabled, bool CrLf)> GuardJumpAndBaseCallStates =>
+		RuleStates.BuildRows([
+			.. s_keptGuardJumpAndBaseCallReaders,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+		]);
+
 	[TestMethod]
-	public Task KeptRunsOfStatementsSettleOnOneTextInEveryStateOfTheGuardJumpAndBaseCallRules()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GuardJumpAndBaseCallStates))]
+	public Task KeptRunsOfStatementsSettleOnOneTextWithTheGuardJumpAndBaseCallRules(
+		string enabled,
+		bool crlf
+	)
 	{
 		return AssertKeptRunsSettleAsync(
 			source: KeptGuardsSource,
 			readers: s_keptGuardJumpAndBaseCallReaders,
 			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
 			beside: [],
-			targets: "merge"
+			targets: "merge",
+			enabled,
+			crlf
 		);
 	}
 
-	// The same states, with the gather rules and the cap on beside the keep rule at a limit that has them gather every run.
+	public static IEnumerable<(
+		string Enabled,
+		bool CrLf,
+		string View,
+		string Targets
+	)> GatherStates => BuildKeptStatementStates(s_keptStatementReadersBesideGather);
+
 	[TestMethod]
-	[DynamicData(
-		nameof(ViewsAndTargets),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GatherStates))]
 	public Task KeptRunsOfStatementsSettleBesideTheGatherRules(
-		string name,
+		string enabled,
+		bool crlf,
 		string view,
 		string targets
 	)
 	{
 		return AssertKeptRunsSettleAsync(
-			source: view + KeptStatementsSource,
+			source: WithView(view, KeptStatementsSource),
 			readers: s_keptStatementReadersBesideGather,
 			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
 			beside: s_keptBesideStatements,
 			targets,
-			name
+			enabled,
+			crlf
 		);
 	}
 
+	public static IEnumerable<(
+		string Enabled,
+		bool CrLf,
+		string View,
+		string Targets
+	)> GatherAwaitStates => BuildKeptStatementStates(s_keptAwaitAndSubscriptionReadersBesideGather);
+
 	[TestMethod]
-	[DynamicData(
-		nameof(ViewsAndTargets),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GatherAwaitStates))]
 	public Task KeptRunsOfStatementsSettleBesideTheGatherRulesWithTheAwaitAndSubscriptionRules(
-		string name,
+		string enabled,
+		bool crlf,
 		string view,
 		string targets
 	)
 	{
 		return AssertKeptRunsSettleAsync(
-			source: view + KeptStatementsSource,
+			source: WithView(view, KeptStatementsSource),
 			readers: s_keptAwaitAndSubscriptionReadersBesideGather,
 			keep: DiagnosticDescriptors.KeepRunOfStatementsTogether,
 			beside: s_keptBesideStatements,
 			targets,
-			name
+			enabled,
+			crlf
 		);
 	}
 
+	public static IEnumerable<(string Enabled, bool CrLf, string View)> MemberViewStates =>
+		from state in MemberStates
+		from view in new[] { "", "#define VIEW" }
+		select (state.Enabled, state.CrLf, view);
+
 	[TestMethod]
-	[DynamicData(
-		nameof(Views),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public Task KeptRunsOfMembersSettleOnOneTextInEveryStateOfTheRulesTheyRead(
-		string name,
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(MemberViewStates))]
+	public Task KeptRunsOfMembersSettleOnOneTextWithTheRulesTheyRead(
+		string enabled,
+		bool crlf,
 		string view
 	)
 	{
 		return AssertKeptRunsSettleAsync(
-			source: view + KeptMembersSource,
+			source: WithView(view, KeptMembersSource),
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: [],
 			targets: "merge",
-			name
+			enabled,
+			crlf
 		);
 	}
 
+	public static IEnumerable<(string Enabled, bool CrLf)> MemberStates =>
+		RuleStates.BuildRows([
+			.. s_keptMemberReaders,
+			DiagnosticDescriptors.KeepRunOfMembersTogether,
+		]);
+
 	[TestMethod]
-	public Task KeptRunsOfMembersSettleOnOneTextWhereTheRunsOfTwoRulesCross()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(MemberStates))]
+	public Task KeptRunsOfMembersSettleOnOneTextWhereTheRunsOfTwoRulesCross(
+		string enabled,
+		bool crlf
+	)
 	{
 		return AssertKeptRunsSettleAsync(
 			source: KeptCrossingMembersSource,
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: [],
-			targets: "merge"
+			targets: "merge",
+			enabled,
+			crlf
 		);
 	}
 
+	public static IEnumerable<(string Enabled, bool CrLf, int Groups)> CrossingMemberStates =>
+		from state in MemberStates
+		from groups in new[] { 2, 10 }
+		select (state.Enabled, state.CrLf, groups);
+
 	[TestMethod]
-	[DataRow(2)]
-	[DataRow(10)]
-	public Task KeptRunsOfMembersSettleOnOneTextWhereManyRunsOfTwoRulesCross(int groups)
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(CrossingMemberStates))]
+	public Task KeptRunsOfMembersSettleOnOneTextWhereManyRunsOfTwoRulesCross(
+		string enabled,
+		bool crlf,
+		int groups
+	)
 	{
 		return AssertKeptRunsSettleAsync(
 			source: BuildKeptCrossingMembersSource(groups),
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: [],
-			targets: "merge"
+			targets: "merge",
+			enabled,
+			crlf
 		);
 	}
 
 	[TestMethod]
-	[DynamicData(
-		nameof(Views),
-		DynamicDataDisplayName = nameof(RowNames.GetRowName),
-		DynamicDataDisplayNameDeclaringType = typeof(RowNames)
-	)]
-	public Task KeptRunsOfMembersSettleBesideTheGatherRules(string name, string view)
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(MemberViewStates))]
+	public Task KeptRunsOfMembersSettleBesideTheGatherRules(string enabled, bool crlf, string view)
 	{
 		return AssertKeptRunsSettleAsync(
-			source: view + KeptMembersSource,
+			source: WithView(view, KeptMembersSource),
 			readers: s_keptMemberReaders,
 			keep: DiagnosticDescriptors.KeepRunOfMembersTogether,
 			beside: s_keptBesideMembers,
 			targets: "merge",
-			name
+			enabled,
+			crlf
 		);
 	}
 
@@ -679,10 +752,10 @@ public sealed partial class ConvergenceTests
 
 		Assert.AreSequenceEqual(
 			[DiagnosticDescriptors.KeepRunOfStatementsTogether.Id],
-			reported.Diagnostics.Select(diagnostic => diagnostic.Id).ToArray()
+			[.. reported.Diagnostics.Select(diagnostic => diagnostic.Id)]
 		);
 
-		Assert.AreSequenceEqual([2], FixOptions.Parse(reported.Diagnostics[0]).Boundaries.ToArray());
+		Assert.AreSequenceEqual([2], [.. FixOptions.Parse(reported.Diagnostics[0]).Boundaries]);
 
 		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
 	}
@@ -739,7 +812,7 @@ public sealed partial class ConvergenceTests
 
 		Assert.AreSequenceEqual(
 			[DiagnosticDescriptors.SeparateDeclarationRuns.Id],
-			reported.Diagnostics.Select(diagnostic => diagnostic.Id).ToArray()
+			[.. reported.Diagnostics.Select(diagnostic => diagnostic.Id)]
 		);
 
 		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(fixedSource, source, options);
@@ -751,7 +824,8 @@ public sealed partial class ConvergenceTests
 		DiagnosticDescriptor keep,
 		DiagnosticDescriptor[] beside,
 		string targets,
-		string? name = null
+		string enabled,
+		bool crlf
 	)
 	{
 		DiagnosticDescriptor[] toggled = [.. readers, keep];
@@ -766,17 +840,19 @@ public sealed partial class ConvergenceTests
 			["stanza_assignment_targets"] = targets,
 		};
 
-		int reporting = 0;
-
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
+			selection: (enabled, crlf),
 			toggled,
 			alwaysOn: beside,
 			analyzerConfigOptions: options,
 
 			inspect: async state =>
 			{
-				AnalyzerRunResult reported = await RoslynTestHarness.ReportAsync(source, state.Run);
+				AnalyzerRunResult reported = await RoslynTestHarness.ReportAsync(
+					state.Source,
+					state.Run
+				);
 
 				// The gather rules and the cap report a span of blank lines, which is no one gap, so only the toggled rules are judged.
 				AnalyzerRunResult gaps = new(
@@ -792,13 +868,21 @@ public sealed partial class ConvergenceTests
 				if (gaps.Diagnostics.Length > 0)
 					RoslynTestHarness.AssertEachGapIsClaimedOnce(gaps);
 
-				if (reported.Diagnostics.Any(diagnostic => diagnostic.Id == keep.Id))
-				{
-					reporting++;
+				bool reports = reported.Diagnostics.Any(diagnostic => diagnostic.Id == keep.Id);
 
+				if (toggled.All(state.RulesOn.Contains))
+				{
+					Assert.IsTrue(
+						reports,
+						$"The fixture must exercise {keep.Id} when every reader is enabled."
+					);
+				}
+
+				if (reports)
+				{
 					// The fix of the keep rule alone leaves no gap for another rule that the source did not already leave.
 					AnalyzerRunResult kept = await RoslynTestHarness.RunIterativelyAsync(
-						source,
+						state.Source,
 
 						new RunOptions([keepAnalyzer])
 						{
@@ -821,14 +905,6 @@ public sealed partial class ConvergenceTests
 					);
 				}
 			}
-		);
-
-		Assert.IsGreaterThan(
-			0,
-			reporting,
-
-			"No state reported the keep rule, so the matrix proves nothing."
-				+ (name is null ? string.Empty : $" ({name})")
 		);
 	}
 

@@ -12,10 +12,12 @@ namespace Nickelony.Stanza.Analyzers.Tests.BlankLines;
 public sealed class ReceiverGroupInterplayTests
 {
 	// The calls as written: two pairs, a blank line inside each pair and none between them.
-	private const string WrittenCalls = "item.A();\n\nitem.B();\nitem.child.A();\n\nitem.child.B();";
+	private const string WrittenCalls =
+		"item.A();\n\nitem.B();\nitem.child.A();\n\nitem.child.B();";
 
 	// A blank line between every two calls.
-	private const string SeparatedCalls = "item.A();\n\nitem.B();\n\nitem.child.A();\n\nitem.child.B();";
+	private const string SeparatedCalls =
+		"item.A();\n\nitem.B();\n\nitem.child.A();\n\nitem.child.B();";
 
 	// One blank line, between the calls on item and the calls on item.child.
 	private const string GroupedCalls = "item.A();\nitem.B();\n\nitem.child.A();\nitem.child.B();";
@@ -24,7 +26,9 @@ public sealed class ReceiverGroupInterplayTests
 	private const string TightCalls = "item.A();\nitem.B();\nitem.child.A();\nitem.child.B();";
 
 	// The calls each set of rules writes, keyed by the receiver comparison and the enabled rules.
-	private static readonly Dictionary<string, string> s_receiverPolicyCalls = new(StringComparer.Ordinal)
+	private static readonly Dictionary<string, string> s_receiverPolicyCalls = new(
+		StringComparer.Ordinal
+	)
 	{
 		["root: none"] = WrittenCalls,
 		["root: ZA0004"] = WrittenCalls,
@@ -274,6 +278,81 @@ public sealed class ReceiverGroupInterplayTests
 				diagnostic.Id == DiagnosticDescriptors.KeepInitializationWithCalls.Id
 			)
 		);
+
+		RoslynTestHarness.AssertEachGapIsClaimedOnce(reported);
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunIterativelyAsync(
+			source,
+			rules,
+			options
+		);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+
+		await RoslynTestHarness.AssertFixAllPerIdSettlesAsync(
+			fixedSource,
+			source,
+
+			new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = rules,
+				AnalyzerConfigOptions = options,
+			}
+		);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	[DataRow("ZA0010")]
+	[DataRow("ZA0004")]
+	public async Task AChainOnTheBoundNameJoinsItsInitializationAboveTheReceiverGroup(
+		string separator
+	)
+	{
+		const string source = """
+			class C
+			{
+				void M()
+				{
+					var client = new C();
+
+					client.Open().First();
+					client.First();
+					client.Second();
+				}
+				C Open() => this;
+				void First() { }
+				void Second() { }
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				void M()
+				{
+					var client = new C();
+					client.Open().First();
+
+					client.First();
+					client.Second();
+				}
+				C Open() => this;
+				void First() { }
+				void Second() { }
+			}
+			""";
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			separator == "ZA0010"
+				? DiagnosticDescriptors.SeparateReceiverGroups
+				: DiagnosticDescriptors.SeparateInvocationRuns,
+
+			DiagnosticDescriptors.KeepInitializationWithCalls,
+		]);
+
+		var options = new Dictionary<string, string> { ["stanza_receiver_roots"] = "client" };
+		AnalyzerRunResult reported = await RoslynTestHarness.ReportAllAsync(source, rules, options);
 
 		RoslynTestHarness.AssertEachGapIsClaimedOnce(reported);
 
@@ -582,7 +661,10 @@ public sealed class ReceiverGroupInterplayTests
 		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source, rules);
 		Assert.HasCount(1, result.Diagnostics);
 
-		Assert.AreEqual(DiagnosticDescriptors.SeparateMultiLineConstructs.Id, result.Diagnostics[0].Id);
+		Assert.AreEqual(
+			DiagnosticDescriptors.SeparateMultiLineConstructs.Id,
+			result.Diagnostics[0].Id
+		);
 
 		Assert.AreEqual(
 			source.IndexOf("System.GC", System.StringComparison.Ordinal),
@@ -836,5 +918,189 @@ public sealed class ReceiverGroupInterplayTests
 				AnalyzerConfigOptions = options,
 			}
 		);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	[DataRow("root", null, false, false)]
+	[DataRow("root", "ZA0004", true, false)]
+	[DataRow("root", "ZA0010", true, false)]
+	[DataRow("root", "ZA0064", true, false)]
+	[DataRow("root", "ZA0004", false, true)]
+	[DataRow("path", null, false, false)]
+	[DataRow("path", "ZA0004", true, false)]
+	[DataRow("path", "ZA0010", true, false)]
+	[DataRow("path", "ZA0064", true, false)]
+	[DataRow("path", "ZA0004", false, false)]
+	public async Task OnlyAnActiveReceiverRunCanMoveTheBlankLineBetweenAwaits(
+		string comparison,
+		string? consumer,
+		bool silenced,
+		bool moves
+	)
+	{
+		string opening =
+			"class C { async System.Threading.Tasks.Task M(dynamic db) {\n"
+			+ (silenced ? $"#pragma warning disable {consumer}\n" : "");
+
+		const string closing = "\n} void End() {} }";
+
+		string source = opening + "await db.Left.A();\n\nawait db.Right.B();\nEnd();" + closing;
+
+		string fixedSource = moves
+			? opening + "await db.Left.A();\nawait db.Right.B();\n\nEnd();" + closing
+			: source;
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+		]);
+
+		if (consumer is not null)
+			rules[consumer] = ReportDiagnostic.Warn;
+
+		var options = new Dictionary<string, string>
+		{
+			["stanza_receiver_roots"] = "db",
+			["stanza_receiver_comparison"] = comparison,
+		};
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules, options);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	[DataRow("await await db.Open();")]
+	[DataRow("await (await db.Open())!;")]
+	public async Task RepeatedAwaitsKeepADirectCallInItsReceiverGroup(string call)
+	{
+		const string opening =
+			"using System.Threading.Tasks;\nclass C {\nTask<Task> Open() => null!;\nvoid Close() { }\nasync Task Run(C db) {\n";
+
+		const string closing = "Close();\n}\n}";
+
+		string source = opening + "db.Close();\n\n" + call + "\n" + closing;
+		string fixedSource = opening + "db.Close();\n" + call + "\n\n" + closing;
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+		]);
+
+		var options = new Dictionary<string, string> { ["stanza_receiver_roots"] = "db" };
+
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source, rules, options);
+
+		Assert.Contains("ZA0010", result.Diagnostics.Select(diagnostic => diagnostic.Id));
+		Assert.Contains("ZA0064", result.Diagnostics.Select(diagnostic => diagnostic.Id));
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			fixedSource,
+			source,
+
+			new RunOptions(RoslynTestHarness.AllAnalyzers)
+			{
+				DiagnosticOptions = rules,
+				AnalyzerConfigOptions = options,
+			}
+		);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	[DataRow("db.Do(v);\n\ndb.Narrow(v);")]
+	[DataRow("db.Narrow(v);\n\ndb.Do(v);")]
+	[DataRow("db.A()\n;\ndb.B();")]
+	[DataRow("db.A();\ndb.B()\n;")]
+	[DataRow("Start(); db.A();\ndb.B();")]
+	[DataRow("db.A();\ndb.B(); Start();")]
+	[DataRow("db?.A();\n\ndb?.B();")]
+	public async Task CallsOutsideReceiverGroupsStayOutsideReceiverRuns(string calls)
+	{
+		string source =
+			"""
+				using System.Diagnostics.CodeAnalysis;
+				class C
+				{
+					void A() {}
+					void B() {}
+					void Start() {}
+					void End() {}
+					void Do(string? x) {}
+					void Narrow([NotNull] string? x) {}
+					void M(C db, string? v) {
+				"""
+			+ "\n"
+			+ calls
+			+ "\nEnd();\n}\n}";
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+			DiagnosticDescriptors.KeepReceiverGroupTogether,
+		]);
+
+		var options = new Dictionary<string, string> { ["stanza_receiver_roots"] = "db" };
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source, rules, options);
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[CrossCutting]
+	[DataRow("Assert?.True(true);\nAssert?.False(false);", "Assert", "none", "ZA0005")]
+	[DataRow("db?.Verify?.True(true);\ndb.Verify?.False(false);", "Verify", "none", "ZA0005")]
+	[DataRow("db?.Verify.NotNull(db);", "none", "Verify", "ZA0012")]
+	[DataRow("Assert?.Checks?.That(db);\nAssert?.Checks?.Equal(db);", "Assert", "none", "ZA0005")]
+	[DataRow("Guard?.Check(db);", "none", "Guard", "ZA0012")]
+	[DataRow("db?.MyException?.ThrowIfNull(db);", "none", "none", "ZA0012")]
+	[DataRow("db.Build()?.Guard();", "none", "Guard", null)]
+	[DataRow("db.Build()?.Assert();\ndb.Build()?.Assert();", "Assert", "none", "ZA0004")]
+	[DataRow("db.Build()?.Next();\ndb.Build().Other();", "none", "none", "ZA0004")]
+	[DataRow("Guard?.First()?.Next();", "none", "Guard", "ZA0012")]
+	[DataRow("Assert?.First()?.Next();\nAssert?.First()?.Other();", "Assert", "none", "ZA0005")]
+	[DataRow(
+		"await Assert?.First()?.Next();\nawait Assert?.First()?.Other();",
+		"Assert",
+		"none",
+		"ZA0005"
+	)]
+	[DataRow("(Assert?.First())?.Next();\nAssert.First()?.Other();", "Assert", "none", "ZA0005")]
+	[DataRow("Assert?.True(true);\nAssert?.False(false);", "none", "none", null)]
+	[DataRow("Guard?.Check(db);", "none", "none", null)]
+	public async Task ConditionalCallsKeepTheirConfiguredAssertionAndGuardRoots(
+		string calls,
+		string assertions,
+		string guards,
+		string? owner
+	)
+	{
+		const string opening =
+			"class C { async System.Threading.Tasks.Task M(dynamic db, dynamic Assert, dynamic Guard) {\n";
+
+		const string closing = "\nEnd();\n} void End() {} }";
+
+		string source = opening + calls + closing;
+		string fixedSource = owner is null ? source : opening + calls + "\n" + closing;
+
+		Dictionary<string, ReportDiagnostic> rules = TestRuleSets.OnSuppressingAllOthers([
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateAwaitRuns,
+			DiagnosticDescriptors.SeparateGuardClauses,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateReceiverGroups,
+		]);
+
+		var options = new Dictionary<string, string>
+		{
+			["stanza_receiver_roots"] = "*",
+			["stanza_assertion_roots"] = assertions,
+			["stanza_guard_roots"] = guards,
+		};
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunAllAsync(source, rules, options);
+		Assert.AreEqual(owner, result.Diagnostics.SingleOrDefault()?.Id);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 }

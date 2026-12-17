@@ -1,0 +1,16 @@
+=== before ===
+struct Totals {
+    sum: u32,
+
+    count: u32,
+
+    /// The largest.
+    max: u32,
+
+    min: u32,
+
+    #[allow(dead_code)]
+    mean: u32,
+
+    median: u32,
+}

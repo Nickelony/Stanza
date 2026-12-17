@@ -403,6 +403,29 @@ public sealed class MarkDocumentationParagraphsTests
 	}
 
 	[TestMethod]
+	public async Task AParagraphBreakThatWouldLeaveAPrefixUndeclaredIsLeftAlone()
+	{
+		const string source = """
+			/// <summary>
+			/// <para xmlns:x="urn:a">
+			/// First.
+			///
+			/// Second <x:c>value</x:c>.
+			/// </para>
+			/// </summary>
+			internal sealed class Sample { }
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<MarkDocumentationParagraphsAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
 	public async Task AParagraphElementKeepsTheTagTheAuthorWrote()
 	{
 		const string source = """

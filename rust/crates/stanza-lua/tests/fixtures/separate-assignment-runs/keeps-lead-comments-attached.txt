@@ -1,0 +1,11 @@
+=== before ===
+start()
+-- Reset both.
+a = 0
+b = 0
+=== after ===
+start()
+
+-- Reset both.
+a = 0
+b = 0

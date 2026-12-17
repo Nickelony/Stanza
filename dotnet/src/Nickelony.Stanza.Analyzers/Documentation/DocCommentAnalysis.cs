@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,15 +10,22 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Nickelony.Stanza.Markup.Core;
 using Nickelony.Stanza.Markup.Core.DocComments;
+using Nickelony.Stanza.Markup.Core.Options;
 
 namespace Nickelony.Stanza.Analyzers.Documentation;
 
 /// <summary>Reports the documentation rules' diagnostics over the documentation comments of a tree.</summary>
 internal static class DocCommentAnalysis
 {
-	public static void ReportCommentLayout(SyntaxTreeAnalysisContext context, DiagnosticDescriptor descriptor, bool markParagraphs)
+	public static void ReportCommentLayout(
+		SyntaxTreeAnalysisContext context,
+		CompilationOptions compilationOptions,
+		DiagnosticDescriptor descriptor,
+		bool markParagraphs
+	)
 	{
-		var options = StanzaOptions.From(context.Options, context.Tree);
+		var pass = new RulePass(context, compilationOptions, descriptor);
+		StanzaOptions options = pass.Options;
 
 		if (options.DocLayout is null)
 			return;
@@ -47,6 +55,9 @@ internal static class DocCommentAnalysis
 
 				// The fix makes the same comparison, so a no-op is never reported.
 				if (DocCommentEdits.CreateLayout(sourceText, trivia, comment, layout, markParagraphs) is null)
+					return;
+
+				if (IsWaitingForListOrder(pass, trivia, comment, sourceText, cancellationToken: context.CancellationToken))
 					return;
 
 				// The layout rides the diagnostic as a property, so the fix lays the comment out with the options it was judged by.
@@ -146,8 +157,9 @@ internal static class DocCommentAnalysis
 
 	public static void ReportMissingCapitals(SyntaxTreeAnalysisContext context, DiagnosticDescriptor descriptor)
 	{
-		// The keywords the file lists keep their first letter, so the keyword rule still finds them.
-		MarkupNameSet? keywords = StanzaOptions.From(context.Options, context.Tree).Markup.Langwords;
+		// The keywords and the lowercase words the file lists keep their first letter, so the keyword rule still finds the keywords.
+		MarkupOptions markup = StanzaOptions.From(context.Options, context.Tree).Markup;
+		MarkupNameSet? keywords = DocTextRules.MergeKeptWords(markup.Langwords, markup.LowercaseWords);
 
 		ForEachDocComment(
 			context,
@@ -265,6 +277,9 @@ internal static class DocCommentAnalysis
 				if (!LayoutDeclines(sourceText, trivia) && CommentRulesOwnTheComment(pass, trivia, comment, layout))
 					return;
 
+				if (IsWaitingForListOrder(pass, trivia, comment, sourceText, cancellationToken: context.CancellationToken))
+					return;
+
 				ReportEach(
 					context,
 					descriptor,
@@ -276,7 +291,7 @@ internal static class DocCommentAnalysis
 		);
 	}
 
-	public static void ReportListItemOrder(SyntaxTreeAnalysisContext context, DiagnosticDescriptor descriptor)
+	public static void ReportListElementOrder(SyntaxTreeAnalysisContext context, DiagnosticDescriptor descriptor)
 	{
 		SourceText sourceText = context.Tree.GetText(context.CancellationToken);
 
@@ -286,7 +301,7 @@ internal static class DocCommentAnalysis
 			(trivia, comment) =>
 			{
 				if (
-					DocCommentLists.CreateListItemOrderEdits(trivia, comment, sourceText, cancellationToken: context.CancellationToken) is
+					DocCommentLists.CreateListElementOrderEdits(trivia, comment, sourceText, cancellationToken: context.CancellationToken) is
 					{ Count: > 0 } edits
 				)
 				{
@@ -387,6 +402,37 @@ internal static class DocCommentAnalysis
 	{
 		// The caller has already refused a file whose width key turned the layout off.
 		return options.DocLayout!.Value.NarrowBy(TextColumns.GetColumns(indentation, options.TabColumns) + delimiters.MarkerWidth);
+	}
+
+	/// <summary>Whether the list order rule is on and would order a list of the comment first.</summary>
+	/// <remarks>
+	/// The layout can join the elements of a row into one line, where the order rule leaves them alone.
+	/// </remarks>
+	private static bool IsWaitingForListOrder(
+		RulePass pass,
+		SyntaxTrivia trivia,
+		DocumentationCommentTriviaSyntax comment,
+		SourceText sourceText,
+		CancellationToken cancellationToken
+	)
+	{
+		foreach (DocCommentEdit edit in DocCommentLists.CreateListElementOrderEdits(trivia, comment, sourceText, cancellationToken))
+		{
+			if (
+				StanzaRuleState.IsRequiredDeferralOnAt(
+					scope: pass.Scope,
+					options: pass.Options,
+					rule: pass.Rule,
+					target: DiagnosticDescriptors.OrderElementsOfDocumentationList,
+					position: edit.Anchor.Start
+				)
+			)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>Whether the layout rule or the paragraph rule writes the comment.</summary>

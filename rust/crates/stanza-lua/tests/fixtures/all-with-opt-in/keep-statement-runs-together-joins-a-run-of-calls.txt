@@ -1,0 +1,14 @@
+=== before ===
+local function report()
+  log("first")
+
+  log("second")
+
+  log("third")
+end
+=== after ===
+local function report()
+  log("first")
+  log("second")
+  log("third")
+end

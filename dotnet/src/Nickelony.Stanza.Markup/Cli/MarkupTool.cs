@@ -6,8 +6,9 @@ using System.Linq;
 using System.Threading;
 using Nickelony.Stanza.Markup.Collection;
 using Nickelony.Stanza.Markup.Configuration;
-using Nickelony.Stanza.Markup.Core.Formatting;
+using Nickelony.Stanza.Markup.Core;
 using Nickelony.Stanza.Markup.Files;
+using Nickelony.Stanza.Markup.Formatting;
 using Nickelony.Stanza.Markup.Notices;
 using Nickelony.Stanza.Markup.Paths;
 using Nickelony.Stanza.Shared;
@@ -85,12 +86,15 @@ internal sealed class MarkupTool(TextWriter output, TextWriter error, string wor
 	private ImmutableArray<MarkupInput> CollectInputs(MarkupCommandLine commandLine, MarkupProfile? forced, MarkupNotices notices)
 	{
 		// Problems the configuration hits while resolving go to the same notices as the scan's own, so --strict escalates them alike.
-		MarkupConfiguration configuration = new(_paths, notices, reprintForced: commandLine.Reprint);
+		MarkupConfiguration configuration = new(
+			paths: _paths,
+			notices,
+			excludedFixes: MarkupRuleSet.From(commandLine.ExcludedRules),
+			onlyFixes: commandLine.OnlyRules.IsEmpty ? null : MarkupRuleSet.From(commandLine.OnlyRules)
+		);
 
-		// The exclude patterns are read before the walk,
-		// so a directory one of them covers is pruned while the walk reaches it,
-		// not after its entries are read.
-		var excludes = MarkupExcludeSet.Resolve(commandLine.Excludes, _paths, notices);
+		// Resolve the excludes before the walk so it can prune entire directories.
+		var excludes = ExcludeSet.Resolve(commandLine.Excludes, _paths.WorkingDirectory, notices.AddError);
 
 		// A refused exclude ends the run here, before any input is collected.
 		if (excludes.HasRefused)
@@ -132,7 +136,7 @@ internal sealed class MarkupTool(TextWriter output, TextWriter error, string wor
 			if (result.Outcome == MarkupFileOutcome.Changed)
 			{
 				changed++;
-				reporter.ReportChanged(result.DisplayPath, result.Edits, write);
+				reporter.ReportChanged(result, input.Values, write);
 			}
 			else if (result.FailsTheRun(strict))
 			{
@@ -193,7 +197,7 @@ internal sealed class MarkupTool(TextWriter output, TextWriter error, string wor
 
 	private MarkupFileResult FormatFile(MarkupInput input, string displayPath, bool write, MarkupReporter reporter, bool strict)
 	{
-		if (!MarkupSource.TryRead(path: input.Path, out MarkupSource? source, error: out string? readError, statedLength: input.Length))
+		if (!MarkupSource.TryRead(path: input.ListedPath, out MarkupSource? source, error: out string? readError, statedLength: input.Length))
 		{
 			reporter.ReportFailure(displayPath, message: readError ?? "could not be read.", line: null, column: null, isError: strict);
 			return new(MarkupFileOutcome.Failed, displayPath, []);
@@ -223,7 +227,8 @@ internal sealed class MarkupTool(TextWriter output, TextWriter error, string wor
 			return new(MarkupFileOutcome.Failed, displayPath, []);
 		}
 
-		if (write && !source.TryWrite(input.Path, result.Text, out string? writeError))
+		// On Windows a replace takes the spelling of its destination, so only the report uses the argument's case.
+		if (write && !source.TryWrite(input.ListedPath, result.Text, out string? writeError))
 		{
 			reporter.ReportFailure(displayPath, message: $"could not be written: {writeError}", line: null, column: null, isError: true);
 			return new(MarkupFileOutcome.NotWritten, displayPath, []);

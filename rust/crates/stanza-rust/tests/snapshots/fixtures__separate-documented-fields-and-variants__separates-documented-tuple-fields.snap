@@ -1,0 +1,5 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 5: separate-documented-fields-and-variants (InsertBlankLine { before: 3 })

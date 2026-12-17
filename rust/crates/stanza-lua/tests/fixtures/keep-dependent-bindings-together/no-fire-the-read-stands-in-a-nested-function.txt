@@ -1,0 +1,4 @@
+=== before ===
+local path = root .. "/config"
+
+local load = function() return read(path) end

@@ -8,7 +8,7 @@ export const sideBySide = `@media (min-width: ${sideBySideAt}px)`;
 export const stacked = `(max-width: ${sideBySideAt - 1}px)`;
 
 /** Below this width the header stacks its title, its links and its buttons. */
-export const headerStacks = '@media (max-width: 620px)';
+export const headerStacks = '@media (max-width: 730px)';
 
 /** At the width of a phone and below, a row stacks its ID above its title and its controls grow to a touch target. */
 export const phone = '@media (max-width: 520px)';

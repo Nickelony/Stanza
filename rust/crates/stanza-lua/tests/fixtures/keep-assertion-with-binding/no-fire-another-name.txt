@@ -1,0 +1,4 @@
+=== before ===
+local order = load(id)
+
+assert(id)

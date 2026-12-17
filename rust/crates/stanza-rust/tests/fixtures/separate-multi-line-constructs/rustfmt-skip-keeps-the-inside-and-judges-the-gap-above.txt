@@ -1,0 +1,22 @@
+=== before ===
+fn a() {}
+#[rustfmt::skip]
+fn table() {
+    first(
+        1,
+    );
+    second();
+}
+fn b() {}
+=== after ===
+fn a() {}
+
+#[rustfmt::skip]
+fn table() {
+    first(
+        1,
+    );
+    second();
+}
+
+fn b() {}

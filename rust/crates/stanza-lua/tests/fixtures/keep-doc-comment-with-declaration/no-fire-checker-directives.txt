@@ -1,0 +1,11 @@
+=== before ===
+local function load(cmd)
+  cmd = type(cmd) == "table" and cmd or { cmd }
+  ---@cast cmd string[]
+
+  for _, c in ipairs(cmd) do
+    ---@diagnostic disable-next-line: no-unknown
+
+    run(c)
+  end
+end

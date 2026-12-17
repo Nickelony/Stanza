@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+
 from dataclasses import dataclass
 
 from nickelony_stanza.analysis.model import STATEMENT_KINDS, Container
@@ -13,7 +14,6 @@ from nickelony_stanza.analysis.syntax import executing_nodes, read_name_binding
 def read_simple_binding(node: ast.AST | None) -> tuple[str, frozenset[str]] | None:
     """Reads one initialized plain name and its eager value reads, without entering nested scopes."""
     binding = read_name_binding(node)
-
     if binding is None:
         return None
 

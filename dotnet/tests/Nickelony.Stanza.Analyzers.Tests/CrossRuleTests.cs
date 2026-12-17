@@ -151,19 +151,6 @@ public sealed class CrossRuleTests
 			}
 			""";
 
-		// The rules that ship on, and the same-type rule, which shares the run gaps.
-		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
-			source,
-			TestRuleSets.Only(DiagnosticDescriptors.SeparateSameTypeDeclarationRuns)
-		);
-
-		ImmutableArray<TextSpan> locations =
-		[
-			.. result
-				.Diagnostics.Where(diagnostic => diagnostic.Location.SourceTree is not null)
-				.Select(diagnostic => diagnostic.Location.SourceSpan),
-		];
-
 		Dictionary<string, int> expectedCounts = new(StringComparer.Ordinal)
 		{
 			[DiagnosticDescriptors.SeparateDeclarationRuns.Id] = 1,
@@ -183,6 +170,23 @@ public sealed class CrossRuleTests
 			[DiagnosticDescriptors.SeparateRegionMarker.Id] = 2,
 			[DiagnosticDescriptors.BreakExpressionOffSignatureLine.Id] = 1,
 		};
+
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(
+			source,
+
+			expectedCounts.Keys.ToDictionary(
+				id => id,
+				_ => ReportDiagnostic.Warn,
+				StringComparer.Ordinal
+			)
+		);
+
+		ImmutableArray<TextSpan> locations =
+		[
+			.. result
+				.Diagnostics.Where(diagnostic => diagnostic.Location.SourceTree is not null)
+				.Select(diagnostic => diagnostic.Location.SourceSpan),
+		];
 
 		Dictionary<string, int> counts = new(StringComparer.Ordinal);
 
@@ -264,6 +268,7 @@ public sealed class CrossRuleTests
 			diagnosticOptions: new Dictionary<string, ReportDiagnostic>
 			{
 				[DiagnosticDescriptors.SeparateMultiLineConstructs.Id] = ReportDiagnostic.Suppress,
+				[DiagnosticDescriptors.SeparateInvocationRuns.Id] = ReportDiagnostic.Warn,
 			}
 		);
 
@@ -382,7 +387,6 @@ public sealed class CrossRuleTests
 			internal sealed class Sample
 			{
 				private int _value;
-
 				internal int Value
 				{
 					get => _value;

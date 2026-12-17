@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
@@ -10,15 +11,16 @@ namespace Nickelony.Stanza.Analyzers.BlankLines;
 internal readonly record struct GapOwners(
 	string? MultiLineId,
 	string? CommentedSiblingId,
+	string? DocumentedSiblingId,
 	ImmutableArray<GapOwners.DirectiveOwner> DirectiveOwners,
 	ImmutableHashSet<int>? OwnedBoundaries = null,
-	bool AwaitRuleEnabled = false,
-	bool YieldRuleEnabled = false,
-	bool LocalFunctionRuleEnabled = false,
+	bool AwaitRuleOn = false,
+	bool YieldRuleOn = false,
+	bool LocalFunctionRuleOn = false,
 	ImmutableHashSet<int>? BaseCallBoundaries = null,
 	ImmutableHashSet<int>? CheckedBoundaries = null,
 	ImmutableHashSet<int>? ReceiverBoundaries = null,
-	Func<int, bool>? ReadsReceiverAt = null,
+	Func<SyntaxNode, string?>? FindReceiverCall = null,
 	Func<int, bool>? ReceiverBarrier = null,
 	ImmutableHashSet<int>? JoinedBoundaries = null,
 	ImmutableHashSet<int>? ProtectedSections = null,

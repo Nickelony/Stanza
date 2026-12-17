@@ -39,7 +39,7 @@ private int limit;
 - [`ZA0001`](ZA0001-Separate-multi-line-constructs.md) asks for one beside a multi-line member,
   [`ZA0019`](ZA0019-Separate-the-import-section.md) below the imports,
   [`ZA0401`](ZA0401-Separate-a-region-marker.md) beside a region marker and
-  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md) above a comment.
+  [`ZA0016`](ZA0016-Separate-a-commented-sibling.md) or [`ZA0015`](ZA0015-Separate-a-documented-sibling.md) above a comment.
 - A gap stays blank when gathering it would leave a grouping rule asking for a blank line that is not there now.
 - A blank line a grouping rule asks for now counts as written,
   and one it holds until the gap above it is written counts as tight, since that blank line ends the run that asks for it.

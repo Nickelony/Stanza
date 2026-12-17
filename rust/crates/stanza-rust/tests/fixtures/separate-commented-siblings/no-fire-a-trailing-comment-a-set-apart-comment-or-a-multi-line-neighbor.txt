@@ -1,0 +1,12 @@
+=== before ===
+fn report() {
+    open(); // Opens the file.
+    write();
+
+    // Close it.
+    close();
+    // Check it.
+    if done() {
+        log();
+    }
+}

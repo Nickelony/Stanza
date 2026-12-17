@@ -1,0 +1,25 @@
+=== before ===
+fn total(items: &[u32]) -> Option<u32> {
+    if items.is_empty() {
+        return None;
+    }
+    let Some(first) = items.first() else { return None };
+    let sum = items.iter().sum();
+    if sum > 9 {
+        return Some(9);
+    }
+    Some(sum + first)
+}
+=== after ===
+fn total(items: &[u32]) -> Option<u32> {
+    if items.is_empty() {
+        return None;
+    }
+    let Some(first) = items.first() else { return None };
+
+    let sum = items.iter().sum();
+    if sum > 9 {
+        return Some(9);
+    }
+    Some(sum + first)
+}

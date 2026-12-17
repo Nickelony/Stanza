@@ -8,6 +8,7 @@ export default createAddRule({
 
 	createClaim: () => (container, gapIndex) => {
 		const { kind } = container;
+
 		const previous = container.units[gapIndex];
 		const next = container.units[gapIndex + 1];
 

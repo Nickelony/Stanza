@@ -1,0 +1,7 @@
+=== before ===
+local customer = find(id)
+
+-- A missing customer ends the lookup.
+if not customer then
+  return nil
+end

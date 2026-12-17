@@ -1,0 +1,168 @@
+=== return-gaps ===
+multiline-or-unrelated
+=== before ===
+fn audit_only() {
+    audit();
+    // Ready.
+    return result;
+}
+
+fn shadowed() {
+    visit(|result| result.save());
+    return result;
+}
+
+fn other_field() {
+    use_value(other.result);
+    return result;
+}
+
+fn literal() {
+    audit();
+    return 1
+}
+
+fn several_calls() {
+    result.refresh();
+    result.normalize();
+    return result;
+}
+
+fn earlier_jump() {
+    audit();
+    return result;
+    return result;
+}
+
+fn attribute() {
+    audit();
+    #[allow(audit)]
+    return result;
+}
+
+fn attributed(result: i32) -> i32 {
+    #[allow(unused)] if let Some(result) = pick() { log(result); }
+    return result;
+}
+
+fn inner_constant() {
+    let read = || { const RESULT: i32 = 1; RESULT };
+    return RESULT;
+}
+
+fn raw_shadow() {
+    visit(|r#result| result.save());
+    return result;
+}
+
+impl Item {
+    fn inspect(self) -> Self {
+        dbg!(self::ANSWER);
+        return self;
+    }
+}
+
+fn other_constant() -> i32 {
+    const OTHER: i32 = 42;
+    return ANSWER;
+}
+
+fn other_function() -> i32 {
+    fn other() -> i32 { ANSWER }
+    return ANSWER;
+}
+
+fn qualified_name() -> i32 {
+    dbg!(other::ANSWER);
+    return ANSWER;
+}
+=== after ===
+fn audit_only() {
+    audit();
+
+    // Ready.
+    return result;
+}
+
+fn shadowed() {
+    visit(|result| result.save());
+
+    return result;
+}
+
+fn other_field() {
+    use_value(other.result);
+
+    return result;
+}
+
+fn literal() {
+    audit();
+
+    return 1
+}
+
+fn several_calls() {
+    result.refresh();
+    result.normalize();
+
+    return result;
+}
+
+fn earlier_jump() {
+    audit();
+
+    return result;
+    return result;
+}
+
+fn attribute() {
+    audit();
+
+    #[allow(audit)]
+    return result;
+}
+
+fn attributed(result: i32) -> i32 {
+    #[allow(unused)] if let Some(result) = pick() { log(result); }
+
+    return result;
+}
+
+fn inner_constant() {
+    let read = || { const RESULT: i32 = 1; RESULT };
+
+    return RESULT;
+}
+
+fn raw_shadow() {
+    visit(|r#result| result.save());
+
+    return result;
+}
+
+impl Item {
+    fn inspect(self) -> Self {
+        dbg!(self::ANSWER);
+
+        return self;
+    }
+}
+
+fn other_constant() -> i32 {
+    const OTHER: i32 = 42;
+
+    return ANSWER;
+}
+
+fn other_function() -> i32 {
+    fn other() -> i32 { ANSWER }
+
+    return ANSWER;
+}
+
+fn qualified_name() -> i32 {
+    dbg!(other::ANSWER);
+
+    return ANSWER;
+}

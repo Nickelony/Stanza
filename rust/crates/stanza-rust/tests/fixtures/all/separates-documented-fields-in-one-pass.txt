@@ -1,0 +1,19 @@
+=== before ===
+struct Buffer {
+    first: u8,
+    /// The size of the buffer.
+
+    size: usize,
+    second: u8,
+
+    third: u8,
+}
+=== after ===
+struct Buffer {
+    first: u8,
+
+    /// The size of the buffer.
+    size: usize,
+    second: u8,
+    third: u8,
+}

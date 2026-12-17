@@ -10,7 +10,7 @@ using Nickelony.Stanza.Markup.Core.DocComments;
 
 namespace Nickelony.Stanza.Analyzers.Documentation;
 
-/// <summary>Builds the list layout and list item order edits of a documentation comment.</summary>
+/// <summary>Builds the list layout and list element order edits of a documentation comment.</summary>
 internal static class DocCommentLists
 {
 	public static List<DocCommentEdit> CreateListLayoutEdits(
@@ -315,7 +315,7 @@ internal static class DocCommentLists
 	private static bool IsBlankCommentLine(SourceText sourceText, TextLine line, DocCommentDelimiters delimiters) =>
 		StanzaText.IsBlankLine(sourceText, line.LineNumber) || DocCommentLines.StandsAfterAMarker(sourceText, line, position: line.End, delimiters);
 
-	public static List<DocCommentEdit> CreateListItemOrderEdits(
+	public static List<DocCommentEdit> CreateListElementOrderEdits(
 		SyntaxTrivia trivia,
 		DocumentationCommentTriviaSyntax comment,
 		SourceText sourceText,
@@ -350,7 +350,7 @@ internal static class DocCommentLists
 			int[] ranks = new int[items.Count];
 
 			for (int index = 0; index < items.Count; index++)
-				ranks[index] = DocElementOrder.FindRank(DocElementOrder.ItemOrder, items[index].StartTag.Name.LocalName.ValueText);
+				ranks[index] = DocElementOrder.FindRank(DocElementOrder.ListElementOrder, items[index].StartTag.Name.LocalName.ValueText);
 
 			foreach ((int start, int end) in DocElementOrder.FindRuns(ranks, minLength: 1))
 			{
@@ -395,7 +395,7 @@ internal static class DocCommentLists
 
 		for (int index = 0; index < items.Count; index++)
 		{
-			ranks[index] = DocElementOrder.FindRank(DocElementOrder.ItemOrder, items[index].StartTag.Name.LocalName.ValueText);
+			ranks[index] = DocElementOrder.FindRank(DocElementOrder.ListElementOrder, items[index].StartTag.Name.LocalName.ValueText);
 
 			// The list caller passes only ranked names, but a row passes every child element,
 			// so an unranked one leaves the run as it stands.

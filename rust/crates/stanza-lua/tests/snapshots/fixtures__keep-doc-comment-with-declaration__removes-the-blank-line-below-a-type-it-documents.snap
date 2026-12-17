@@ -1,0 +1,5 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: keep-doc-comment-with-declaration (DeleteLines { lines: 3..4 })

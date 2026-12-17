@@ -7,7 +7,7 @@ from nickelony_stanza.rules.base import Rule
 RULE = Rule(
     code="ZA3054",
     name="keep-two-units-together",
-    level="moderate",
+    level="stanza",
     message="Remove the blank line between these two lines.",
     description="Remove the blank line between the only two units of a container when each spans one line.",
     claim=None,

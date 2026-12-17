@@ -4,11 +4,11 @@ using System.IO;
 namespace Nickelony.Stanza.Shared;
 
 /// <summary>Names the exceptions a file operation raises for a file or path it cannot use.</summary>
-/// <remarks>
-/// The first set is the base, two add one exception each, and the last joins them: pick the narrowest that fits.
-/// </remarks>
 internal static class FileFailures
 {
+	/// <summary>Whether the platform cannot resolve a path, as one too long or with a refused character.</summary>
+	public static bool IsUnresolvable(Exception exception) => exception is ArgumentException or NotSupportedException or PathTooLongException;
+
 	/// <summary>The file cannot be read, listed or written: an I/O failure, or access the platform refuses.</summary>
 	public static bool IsFileFailure(Exception exception) => exception is IOException or UnauthorizedAccessException;
 

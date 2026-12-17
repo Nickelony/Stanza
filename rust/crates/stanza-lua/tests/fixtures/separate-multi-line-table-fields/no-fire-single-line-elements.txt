@@ -1,0 +1,5 @@
+=== before ===
+local config = {
+  name = "x",
+  size = 1,
+}

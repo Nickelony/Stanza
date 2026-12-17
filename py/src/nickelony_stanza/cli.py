@@ -5,21 +5,24 @@ from __future__ import annotations
 import argparse
 import difflib
 import sys
+
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TextIO
 
 from nickelony_stanza import __version__
 from nickelony_stanza.analysis.document import Document, read_document
 from nickelony_stanza.analysis.module_index import MAX_PROJECT_BYTES, MAX_PROJECT_FILES
 from nickelony_stanza.analysis.projects import Projects
 from nickelony_stanza.analysis.shapes import Reason
-from nickelony_stanza.atomic_write import write_atomically
-from nickelony_stanza.config import Config, ConfigError, load_config
+from nickelony_stanza.atomic_write import FileSnapshot, write_atomically
+from nickelony_stanza.config import LAST_WORDS, Config, ConfigError, load_config
 from nickelony_stanza.engine import FixError, fix, lint
 from nickelony_stanza.formatter import FORMATTERS, Formatter, FormatterError, find_formatter
 from nickelony_stanza.paths import collect_files
 from nickelony_stanza.pipeline import run_pipeline
+from nickelony_stanza.reset import reset_blank_lines
 from nickelony_stanza.rules import ALL_RULES
 from nickelony_stanza.rules.base import LEVELS
 
@@ -38,18 +41,21 @@ def _split(values: Sequence[str]) -> list[str]:
 
 def _create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="stanza-py", description="Lay out the blank lines of Python code and name the arguments of its calls."
+        prog="stanza-py", description="Lay out Python code, edit region markers and name call arguments."
     )
 
     parser.add_argument("--version", action="version", version=f"stanza-py {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     for name, help_text in (
-        ("check", "Report the blank lines and argument names the rules ask for. Exits with 1 when there are any."),
-        ("fix", "Write the blank lines and argument names the rules ask for."),
+        ("check", "Report findings of enabled rules. Exit with 1 for any unsilenced finding."),
+        ("fix", "Apply the fixes of enabled rules except those set to report-only."),
+
         (
             "format",
-            "Run the formatter, write what the rules ask for, and check that the formatter keeps it.",
+
+            "Run the formatter and the fix until the text settles. "
+            "With last-word stanza the fix runs last, and with formatter the formatter does.",
         ),
     ):
         command = commands.add_parser(name, help=help_text, description=help_text)
@@ -57,6 +63,12 @@ def _create_parser() -> argparse.ArgumentParser:
         command.add_argument("paths", nargs="*", default=["."], help="Files, directories, or - for standard input.")
         command.add_argument("--config", type=Path, help="A pyproject.toml with a [tool.stanza] table.")
         command.add_argument("--level", choices=list(LEVELS), help="The preset to start from.")
+
+        command.add_argument(
+            "--last-word",
+            choices=list(LAST_WORDS),
+            help="Who keeps the blank lines a formatter removes. The default is the last-word key, else stanza.",
+        )
 
         command.add_argument(
             "--enable", action="append", default=[], metavar="RULES", help="Rules to add, by code or name."
@@ -70,7 +82,13 @@ def _create_parser() -> argparse.ArgumentParser:
             help="Rules to remove, by code or name.",
         )
 
-        command.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="Paths to skip.")
+        command.add_argument(
+            "--exclude",
+            action="append",
+            default=[],
+            metavar="GLOB",
+            help="Skip this glob and each comma-separated part. Repeat for more globs.",
+        )
 
         command.add_argument(
             "--stdin-filename",
@@ -87,6 +105,12 @@ def _create_parser() -> argparse.ArgumentParser:
             )
 
             command.add_argument(
+                "--reset",
+                action="store_true",
+                help="Drop blank lines, but keep one beside a comment-only line or between imports. Not with --check.",
+            )
+
+            command.add_argument(
                 "--formatter",
                 choices=list(FORMATTERS),
                 help="The formatter to run first. The default is the formatter key, else auto.",
@@ -100,8 +124,12 @@ def _create_parser() -> argparse.ArgumentParser:
 def _load(args: argparse.Namespace) -> tuple[Config, Path]:
     """Loads the configuration of a run, and names the directory the formatter detection starts from."""
     config, pyproject = load_config(args.config, Path.cwd())
-    config = config.override(args.level, _split(args.enable), _split(args.disable))
-    config = replace(config, exclude=(*config.exclude, *_split(args.exclude)))
+
+    config = config.override(args.level, _split(args.enable), _split(args.disable), args.last_word)
+
+    # Keep a comma in a file name without dropping the protection of a comma-separated list.
+    exclusions = dict.fromkeys([*args.exclude, *_split(args.exclude)])
+    config = replace(config, exclude=(*config.exclude, *exclusions))
 
     if getattr(args, "formatter", None):
         config = replace(config, formatter=args.formatter)
@@ -135,16 +163,16 @@ _SCAN_NOTES = {
 
 @dataclass(frozen=True)
 class _Target:
-    """A file a run reads, or standard input with no `path`, and the path its calls resolve against."""
+    """A file a run reads, or standard input with no snapshot, and the path its calls resolve against."""
 
     label: str
-    path: Path | None
+    original: FileSnapshot | None
     source: Path | None
 
 
 def _print_rules() -> int:
     for rule in ALL_RULES:
-        print(f"{rule.code}  {rule.level:<9} {rule.name:<32} {rule.description}")
+        print(f"{rule.code}  {rule.level:<11} {rule.name:<32} {rule.description}")
 
     return EXIT_CLEAN
 
@@ -166,44 +194,85 @@ def _check_document(target: _Target, document: Document, config: Config, project
     return len(findings)
 
 
+def _report_only_lines(target: _Target, text: str, config: Config, projects: Projects) -> list[str]:
+    """Lists the findings of the `report-only` rules that a text still has, written as `check` writes them."""
+    if not config.report_only:
+        return []
+
+    findings = lint(text, config, path=target.source, projects=projects)
+
+    return [
+        f"{target.label}:{finding.line}:{finding.column}: {finding.code} {finding.message} ({finding.rule.name})"
+        for finding in findings
+        if finding.code in config.report_only
+    ]
+
+
 def _format_document(
-    target: _Target, document: Document, config: Config, formatter: Formatter | None, projects: Projects, *, check: bool
+    target: _Target,
+    document: Document,
+    config: Config,
+    formatter: Formatter | None,
+    projects: Projects,
+    *,
+    check: bool,
+    reset: bool,
+    reported: list[str],
+    status: TextIO,
 ) -> tuple[bool, bool]:
-    """Runs the formatter and the fix over a document, and tells whether it changed and whether it settled."""
-    label, path = target.label, target.path
-    filename = label if path else str(target.source or "stdin.py")
-    result = run_pipeline(document, config, formatter, filename, path=target.source, projects=projects)
+    """Runs the formatter and the fix over a document, and tells whether it changed and whether it stayed unsettled."""
+    label, original = target.label, target.original
+
+    filename = label if original else str(target.source or "stdin.py")
+    source = replace(document, text=reset_blank_lines(document.text)) if reset else document
+    result = run_pipeline(source, config, formatter, filename, path=target.source, projects=projects)
     changed = result.text != document.text
 
-    if path is None:
-        if not check:
-            sys.stdout.buffer.write(result.text.encode(document.encoding))
+    reported.extend(_report_only_lines(target, result.text, config, projects))
+
+    if changed or original is None:
+        data = document.encode(result.text)
+
+        if check:
+            if original is not None:
+                print(f"would format {label}", file=status)
+        elif original is None:
+            sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
-    elif changed and check:
-        print(f"would format {label}")
-    elif changed:
-        write_atomically(path, result.text.encode(document.encoding))
-        print(f"formatted {label}")
+        else:
+            write_atomically(original, data)
+            print(f"formatted {label}", file=status)
 
     if not result.is_settled:
         name = formatter.name if formatter else "the formatter"
-        print(f"{label}: unsettled: {name} changes what the rules wrote. Run it once more.", file=sys.stderr)
+
+        print(
+            f"{label}: unsettled: {name} changes what the rules wrote. Run the command again. "
+            "If this repeats, disable the rule or change the formatter setting it disagrees with.",
+
+            file=sys.stderr,
+        )
 
     return changed, not result.is_settled
 
 
-def _fix_document(target: _Target, document: Document, config: Config, projects: Projects) -> bool:
+def _fix_document(
+    target: _Target, document: Document, config: Config, projects: Projects, reported: list[str], status: TextIO
+) -> bool:
     """Fixes a document, writes the result to its file or to standard output, and tells whether it changed."""
-    label, path = target.label, target.path
+    label, original = target.label, target.original
+
     result = fix(document.text, config, path=target.source, projects=projects)
     changed = result.text != document.text
 
-    if path is None:
-        sys.stdout.buffer.write(result.text.encode(document.encoding))
+    reported.extend(_report_only_lines(target, result.text, config, projects))
+
+    if original is None:
+        sys.stdout.buffer.write(document.encode(result.text))
         sys.stdout.buffer.flush()
     elif changed:
-        write_atomically(path, result.text.encode(document.encoding))
-        print(f"fixed {label}")
+        write_atomically(original, document.encode(result.text))
+        print(f"fixed {label}", file=status)
 
     return changed
 
@@ -211,15 +280,26 @@ def _fix_document(target: _Target, document: Document, config: Config, projects:
 def run(argv: Sequence[str] | None = None) -> int:
     """Runs the command line and returns its exit code."""
     args = _create_parser().parse_args(argv)
-
     if args.command == "rules":
         return _print_rules()
+
+    if args.command == "format" and args.reset and args.check:
+        print(
+            "stanza-py: error: --reset cannot be combined with --check, "
+            "as a check would have to reset a copy of each file. "
+            "To enforce the reset, run 'stanza-py format --reset', then 'git diff --exit-code'.",
+
+            file=sys.stderr,
+        )
+
+        return EXIT_ERROR
 
     # The directories the walk could not open, whose files the run does not handle.
     unreadable: list[OSError] = []
 
     try:
         config, project = _load(args)
+
         formatter = find_formatter(config.formatter, project) if args.command == "format" else None
         files = [Path(path) for path in collect_files([p for p in args.paths if p != "-"], config.exclude, unreadable)]
     except (ConfigError, FormatterError, FileNotFoundError) as error:
@@ -229,11 +309,11 @@ def run(argv: Sequence[str] | None = None) -> int:
     for failure in unreadable:
         print(f"{failure.filename}: error: {failure.strerror or failure}", file=sys.stderr)
 
-    targets = [_Target(str(path), path, path) for path in files]
+    targets: list[Path | None] = list(files)
+    status = sys.stderr if "-" in args.paths else sys.stdout
 
     if "-" in args.paths:
-        stdin_path = Path(args.stdin_filename) if args.stdin_filename else None
-        targets.append(_Target(args.stdin_filename or "<stdin>", None, stdin_path))
+        targets.append(None)
 
     # One set of indexes serves every file of the run, so each module a file imports is parsed once.
     projects = Projects(config.options.source_roots)
@@ -244,11 +324,21 @@ def run(argv: Sequence[str] | None = None) -> int:
     changed = 0
     unsettled = 0
 
-    for target in targets:
-        label, path = target.label, target.path
+    # The findings of the rules `report-only` lists, which no fix writes and no exit code counts.
+    reported: list[str] = []
+
+    for path in targets:
+        label = str(path) if path is not None else args.stdin_filename or "<stdin>"
 
         try:
-            data = sys.stdin.buffer.read() if path is None else path.read_bytes()
+            if path is None:
+                target = _Target(label, None, Path(args.stdin_filename) if args.stdin_filename else None)
+                data = sys.stdin.buffer.read()
+            else:
+                original = FileSnapshot.read(path)
+                target = _Target(label, original, path)
+                data = original.data
+
             document = read_document(data)
 
             if args.command == "check":
@@ -257,7 +347,15 @@ def run(argv: Sequence[str] | None = None) -> int:
 
             if args.command == "format":
                 is_changed, is_unsettled = _format_document(
-                    target, document, config, formatter, projects, check=args.check
+                    target,
+                    document,
+                    config,
+                    formatter,
+                    projects,
+                    check=args.check,
+                    reset=args.reset,
+                    reported=reported,
+                    status=status,
                 )
 
                 changed += is_changed
@@ -265,10 +363,9 @@ def run(argv: Sequence[str] | None = None) -> int:
 
                 continue
 
-            changed += _fix_document(target, document, config, projects)
+            changed += _fix_document(target, document, config, projects, reported, status)
         except (
             SyntaxError,
-            UnicodeDecodeError,
             OSError,
             FixError,
             FormatterError,
@@ -281,6 +378,12 @@ def run(argv: Sequence[str] | None = None) -> int:
     for reason, note in _SCAN_NOTES.items():
         if reason in projects.scan_gaps:
             print(note, file=sys.stderr)
+
+    if reported:
+        print("report-only: these findings are never fixed, and they do not change the exit code:", file=sys.stderr)
+
+        for line in reported:
+            print(f"  {line}", file=sys.stderr)
 
     if failed:
         return EXIT_ERROR

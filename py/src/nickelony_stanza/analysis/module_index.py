@@ -32,17 +32,19 @@ from __future__ import annotations
 import ast
 import hashlib
 import importlib.machinery
-import io
 import os
 import sys
-import tokenize
 import warnings
+
 from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
+from weakref import WeakSet
 
+from nickelony_stanza.analysis.document import read_document
+from nickelony_stanza.analysis.project_facts import ProjectFacts
 from nickelony_stanza.analysis.scopes import (
     ClassSite,
     ModuleScan,
@@ -54,7 +56,7 @@ from nickelony_stanza.analysis.scopes import (
     scan_module,
 )
 from nickelony_stanza.analysis.shapes import Reason, Skipped, Source
-from nickelony_stanza.paths import is_broad_directory, is_skipped_directory
+from nickelony_stanza.paths import is_broad_directory, is_junction, is_skipped_directory
 
 LocatedStatus = Literal["source", "namespace", "unreadable", "missing", "shadowed"]
 
@@ -148,16 +150,47 @@ class ParsedFiles:
     def __init__(self) -> None:
         self._files: dict[Path, ParsedModule | None] = {}
 
-        # The files whose read failed, as against the ones that do not decode or parse.
+        # A failed read or decoding can hide a patch even when the interpreter can import the file.
         self._unreadable: set[Path] = set()
+        self._edits: dict[Path, ParsedModule] = {}
+        self._saved_inputs: set[Path] = set()
+        self._indexes: WeakSet[SourceIndex] = WeakSet()
+
+    def register(self, index: SourceIndex) -> None:
+        """Shares edits with a new index, whose roots may give the same file a different module name."""
+        self._indexes.add(index)
+
+        for path, parsed in self._edits.items():
+            if any(root in path.parents for root in index.roots):
+                index.set_overlay(path, parsed)
+
+    def note_input(self, path: Path) -> None:
+        """A newly saved input can change import precedence even when its text matches the disk."""
+        if path in self._saved_inputs or (path not in self._files and not path.is_file()):
+            return
+
+        self._saved_inputs.add(path)
+
+        for index in self._indexes:
+            index.note_candidate(path)
+
+    def publish(self, owner: SourceIndex, path: Path, parsed: ParsedModule | None) -> None:
+        """Invalidates the indexes that can see an edited or restored module, without scanning them."""
+        if parsed is None:
+            self._edits.pop(path, None)
+        else:
+            self._edits[path] = parsed
+
+        for index in self._indexes:
+            if index is owner or any(root in path.parents for root in index.roots):
+                index.set_overlay(path, parsed)
 
     def get(self, path: Path) -> ParsedModule | None:
         """Gets a file read and parsed once, or gives None when it cannot be read, decoded or parsed."""
         if path not in self._files:
-            try:
-                text = decode_source(path)
-            except OSError:
-                text = None
+            text = read_source(path)
+
+            if text is None:
                 self._unreadable.add(path)
 
             tree = None if text is None else parse_source(text, path)
@@ -167,16 +200,24 @@ class ParsedFiles:
         return self._files[path]
 
     def is_unreadable(self, path: Path) -> bool:
-        """Tells whether reading a file failed, rather than decoding or parsing it."""
+        """Tells whether reading or decoding a file failed before the parser saw it."""
         return path in self._unreadable
 
     def find(self, path: Path) -> ParsedModule | None:
         """Gives the parse of a file an index has read, without reading it."""
         return self._files.get(path)
 
-    def keep(self, path: Path, parsed: ParsedModule) -> ParsedModule:
-        """Offers a parse of the text a file holds on disk, and gives the one the run keeps for it."""
-        return self._files.setdefault(path, parsed) or parsed
+    def disk_version(self, path: Path, parsed: ParsedModule) -> ParsedModule | None:
+        """Shares the input tree if it matches the run's disk snapshot, even when the editor has since saved it."""
+        if path not in self._files:
+            disk = read_source(path)
+            if disk is None or digest_of(disk) != parsed.digest:
+                return None
+
+            self._files[path] = parsed
+
+        held = self._files[path]
+        return held if held is not None and held.digest == parsed.digest else None
 
 
 @dataclass(eq=False)
@@ -266,20 +307,8 @@ def digest_of(text: str) -> str:
 def read_source(path: Path) -> str | None:
     """Reads a source file in the encoding its cookie declares, or None when it cannot be read or decoded."""
     try:
-        return decode_source(path)
-    except OSError:
-        return None
-
-
-def decode_source(path: Path) -> str | None:
-    """Reads a source file as its cookie declares, or None when it cannot decode it; a failed read raises `OSError`."""
-    with path.open("rb") as stream:
-        data = stream.read()
-
-    try:
-        encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
-        return data.decode(encoding)
-    except (SyntaxError, UnicodeDecodeError, LookupError):
+        return read_document(path.read_bytes()).text
+    except (OSError, SyntaxError, ValueError):
         return None
 
 
@@ -312,7 +341,6 @@ def _same_except_names(old: object, new: object, *, in_body: bool) -> bool:
         moved = len(old.args) - len(new.args)
         named = new.keywords[: max(moved, 0)]
         builtin = isinstance(old.func, ast.Name) and old.func.id in _ATTRIBUTE_BUILTINS
-
         if moved and (not in_body or builtin or moved < 0 or any(keyword.arg is None for keyword in named)):
             return False
 
@@ -327,7 +355,6 @@ def _same_except_names(old: object, new: object, *, in_body: bool) -> bool:
 
     for name in old._fields:
         inside = in_body or (name == "body" and isinstance(old, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda))
-
         if not _same_except_names(getattr(old, name, None), getattr(new, name, None), in_body=inside):
             return False
 
@@ -375,6 +402,15 @@ def detect_roots(path: Path) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(roots))
 
 
+def _import_name(name: str) -> str:
+    """Windows FileFinder folds the part after the first dot, preserving the case of the module name."""
+    if sys.platform != "win32":
+        return name
+
+    stem, dot, suffix = name.partition(".")
+    return stem + dot + suffix.lower()
+
+
 def _is_package(directory: Path) -> bool:
     return any((directory / f"__init__{suffix}").is_file() for suffix in _SOURCE_SUFFIXES)
 
@@ -385,7 +421,6 @@ def _scan_mode(root: Path, *, configured: bool) -> ScanMode:
         return "flat"
 
     backed = configured or any((root / marker).is_file() for marker in _ROOT_MARKERS)
-
     if backed or (root.name == "src" and any((root.parent / marker).is_file() for marker in _ROOT_MARKERS)):
         return "tree"
 
@@ -395,16 +430,10 @@ def _scan_mode(root: Path, *, configured: bool) -> ScanMode:
 def _is_skipped_source_directory(directory: Path) -> bool:
     """Tells whether the project scan skips a directory: a hidden one, a cache, a build or a virtual environment."""
     name = directory.name
-
     if is_skipped_directory(name) or name.startswith(".") or name == "site-packages":
         return True
 
     return (directory / "pyvenv.cfg").is_file()
-
-
-def _is_junction(entry: os.DirEntry[str]) -> bool:
-    is_junction = getattr(entry, "is_junction", None)
-    return bool(is_junction()) if is_junction is not None else False
 
 
 def _is_under(path: Path, root: Path) -> bool:
@@ -493,6 +522,7 @@ class SourceIndex:
         )
 
         self._listings: dict[Path, frozenset[str] | None] = {}
+        self._package_suffixes: dict[Path, str | None] = {}
         self._located: dict[str, Located] = {}
         self._by_path: dict[Path, ModuleInfo | None] = {}
         self._overlay: dict[Path, ModuleInfo] = {}
@@ -504,8 +534,14 @@ class SourceIndex:
         self._equivalent: dict[Path, set[str]] = {}
         self._namespaces: dict[str, ModuleInfo] = {}
         self._project: tuple[ModuleInfo, ...] | None = None
+        self._project_facts: ProjectFacts | None = None
         self._scan_gap: Reason | None = None
         self._memo: dict[str, dict[Hashable, Any]] = {}
+
+        # Resolvers holding tables from an earlier generation must refresh them before reading project facts.
+        self.generation = 0
+
+        self._parsed.register(self)
 
     def memo(self, table: str) -> dict[Hashable, Any]:
         """Gives the resolver a cache of facts built from several modules, which a changed file clears."""
@@ -533,10 +569,30 @@ class SourceIndex:
 
         return ".".join(parts), is_package
 
+    def script_shadows(self, path: Path | None, name: str) -> bool:
+        """A package directory is no import root but a script launched from it searches it first."""
+        if self.configured or path is None or not self.roots or path.parent in self.roots:
+            return False
+
+        directory = path.parent
+        parts = name.split(".")
+
+        for depth, part in enumerate(parts, 1):
+            local = self._search_directory(part, directory, "project")
+            if local is None:
+                return False
+
+            # Namespace portions can coexist. Only a module or regular package settles which path wins.
+            if local.status != "namespace":
+                return local.status == "unreadable" or local.path != self.locate(".".join(parts[:depth])).path
+
+            directory = local.search[0]
+
+        return False
+
     def is_project_shadow(self, name: str) -> bool:
         """Tells whether the roots define a top-level module that hides the standard or installed one of this name."""
         located = self.locate(name.split(".")[0])
-
         if located.status == "shadowed":
             return True
 
@@ -559,6 +615,7 @@ class SourceIndex:
             parsed = self._parsed.find(key)
 
             if parsed is not None and parsed.digest == digest:
+                self._parsed.note_input(key)
                 name, is_package = self.module_name_for(key)
                 held = self._by_path[key] = self._build(name, key, "project", is_package, parsed)
 
@@ -567,11 +624,12 @@ class SourceIndex:
     def adopt(self, path: Path, text: str, tree: ast.Module, digest: str | None = None) -> ModuleInfo:
         """Reads the file a rule analyzes from the engine's text and tree, which wins over the disk for its path."""
         key = normalize(path)
+        self._parsed.note_input(key)
+
         digest = digest_of(text) if digest is None else digest
         overlay = self._overlay.get(key)
         loaded = self._by_path.get(key)
         held = overlay or loaded
-
         if held is not None and digest in self._equivalent.get(key, ()):
             return held
 
@@ -587,39 +645,76 @@ class SourceIndex:
             self._equivalent.setdefault(key, set()).add(digest)
             return held
 
-        name, is_package = self.module_name_for(key)
-        info = self._build(name, key, "project", is_package, ParsedModule(tree, digest))
+        parsed = ParsedModule(tree, digest)
 
         if key not in self._by_path:
-            disk = read_source(key)
+            disk = self._parsed.disk_version(key, parsed)
 
-            if disk is not None and digest_of(disk) == digest:
-                info.parsed = self._parsed.keep(key, info.parsed)
+            if disk is not None:
+                name, is_package = self.module_name_for(key)
+                info = self._build(name, key, "project", is_package, disk)
+
                 self._by_path[key] = info
 
                 self._drop_overlay(key)
 
                 return info
 
-        self._overlay[key] = info
-        self._equivalent.pop(key, None)
-        self._clear_derived()
+        if self.roots:
+            self._parsed.publish(self, key, parsed)
+        else:
+            self.set_overlay(key, parsed)
 
-        return info
+        return self._overlay[key]
+
+    def note_candidate(self, path: Path) -> None:
+        """An added module or package can hide a whole namespace, including imports under other roots."""
+        if path in self._by_path or (self._project is None and not self._listings):
+            return
+
+        if any(root in path.parents for root in self.roots):
+            self._clear_locations()
+            self._clear_derived(path)
+
+    def _clear_locations(self) -> None:
+        self._listings.clear()
+        self._package_suffixes.clear()
+        self._located.clear()
+        self._namespaces.clear()
 
     def _drop_overlay(self, key: Path) -> None:
-        if self._overlay.pop(key, None) is not None:
-            self._equivalent.pop(key, None)
-            self._clear_derived()
+        if key in self._overlay:
+            self._parsed.publish(self, key, None)
 
-    def _clear_derived(self) -> None:
+    def set_overlay(self, key: Path, parsed: ParsedModule | None) -> None:
+        """Keeps the shared edit under this index's module name, or restores its disk version."""
+        if parsed is None:
+            self._overlay.pop(key, None)
+        else:
+            name, is_package = self.module_name_for(key)
+            self._overlay[key] = self._build(name, key, "project", is_package, parsed)
+
+        self._equivalent.pop(key, None)
+        self._clear_derived(key)
+
+    def _clear_derived(self, changed: Path) -> None:
+        self.generation += 1
         self._memo.clear()
+
         self._project = None
+        self._project_facts = None
+
+        # Binding __path__ can hide every descendant, and dropping it can reveal them under several import names.
+        if changed.stem == "__init__":
+            prefixes = tuple(f"{name}." for name, location in self._located.items() if location.path == changed)
+
+            if prefixes:
+                for name in [name for name in self._located if name.startswith(prefixes)]:
+                    del self._located[name]
 
     def get_module(self, name: str) -> ModuleInfo | Skipped:
         """Gets the parsed module of a dotted name, or why it cannot be read."""
         located = self.locate(name)
-
         if located.status in ("unreadable", "missing", "shadowed") or located.source is None:
             return Skipped(Reason.UNREADABLE_MODULE)
 
@@ -689,7 +784,6 @@ class SourceIndex:
 
     def _locate(self, name: str) -> Located:
         parts = name.split(".")
-
         if not all(part.isidentifier() for part in parts):
             return Located("missing")
 
@@ -697,7 +791,6 @@ class SourceIndex:
             return self._locate_top(name)
 
         parent = self.get_module(".".join(parts[:-1]))
-
         if isinstance(parent, Skipped) or not parent.is_package:
             return Located("missing" if isinstance(parent, ModuleInfo) else "unreadable")
 
@@ -705,7 +798,6 @@ class SourceIndex:
             return Located("unreadable")
 
         found = self._search(parts[-1], [(directory, parent.source) for directory in parent.search])
-
         if found.status == "source" and parent.stub:
             return Located(found.status, found.source, found.path, found.search, found.is_package, True)
 
@@ -718,6 +810,9 @@ class SourceIndex:
         in_roots = self._search(name, [(root, "project") for root in self.roots], namespace=False)
         elsewhere = self._search(name, list(self._entries), namespace=False)
         stub = any(f"{name}-stubs" in (self._listing(entry) or frozenset()) for entry, _ in self._entries)
+
+        if in_roots.status == "shadowed":
+            return in_roots
 
         if in_roots.status in ("source", "unreadable"):
             if (
@@ -747,13 +842,16 @@ class SourceIndex:
     def _search(self, name: str, entries: list[tuple[Path, Source]], *, namespace: bool = True) -> Located:
         portions: list[Path] = []
         portion_source: Source | None = None
+        candidate: Located | None = None
 
         for directory, source in entries:
+            if candidate is not None and source != "project":
+                break
+
             if directory in self._archives:
                 return Located("unreadable", source)
 
             found = self._search_directory(name, directory, source)
-
             if found is None:
                 continue
 
@@ -763,7 +861,17 @@ class SourceIndex:
 
                 continue
 
-            return found
+            if self.configured or source != "project":
+                return found
+
+            # A script and a module launch can search the same project directories in a different order.
+            if candidate is not None and candidate.path != found.path:
+                return Located("shadowed")
+
+            candidate = found
+
+        if candidate is not None:
+            return candidate
 
         if portions and namespace:
             return Located("namespace", portion_source, None, tuple(portions), True)
@@ -772,7 +880,6 @@ class SourceIndex:
 
     def _search_directory(self, name: str, directory: Path, source: Source) -> Located | None:
         listing = self._listing(directory)
-
         if listing is None:
             return None
 
@@ -783,9 +890,9 @@ class SourceIndex:
             inner = self._listing(package)
 
             if inner is not None:
-                for suffix in (*_EXTENSION_SUFFIXES, *_SOURCE_SUFFIXES, *_BYTECODE_SUFFIXES):
-                    if f"__init__{suffix}" in inner and (package / f"__init__{suffix}").is_file():
-                        return self._found(package, "__init__", suffix, source, is_package=True, listing=inner)
+                initializer = self._package_suffix(package)
+                if initializer is not None:
+                    return self._found(package, "__init__", initializer, source, is_package=True, listing=inner)
 
                 is_namespace = True
 
@@ -797,6 +904,17 @@ class SourceIndex:
             return Located("namespace", source, None, (directory / name,), True)
 
         return None
+
+    def _package_suffix(self, package: Path) -> str | None:
+        """A script can check the same package on every call. Python probes the initializer by filesystem path."""
+        if package not in self._package_suffixes:
+            suffixes = (*_EXTENSION_SUFFIXES, *_SOURCE_SUFFIXES, *_BYTECODE_SUFFIXES)
+
+            self._package_suffixes[package] = next(
+                (suffix for suffix in suffixes if (package / f"__init__{suffix}").is_file()), None
+            )
+
+        return self._package_suffixes[package]
 
     def _found(
         self, directory: Path, stem: str, suffix: str, source: Source, *, is_package: bool, listing: frozenset[str]
@@ -814,7 +932,7 @@ class SourceIndex:
             return self._listings[directory]
 
         try:
-            listing: frozenset[str] | None = frozenset(os.listdir(directory))
+            listing: frozenset[str] | None = frozenset(_import_name(name) for name in os.listdir(directory))
         except OSError:
             listing = None
 
@@ -837,13 +955,21 @@ class SourceIndex:
         self.project_modules()
         return self._scan_gap
 
+    @property
+    def project_facts(self) -> ProjectFacts:
+        """Reads the module scans only after the project passes the file and size caps."""
+        if self._project_facts is None:
+            self._project_facts = ProjectFacts(self.project_modules())
+
+        return self._project_facts
+
     def project_modules(self) -> tuple[ModuleInfo, ...]:
         """
         Parses every source file of the roots once, or none when the scan leaves a module out, as `project_gap` says.
 
         A root backed by a project file is read as a whole tree. Any other root is read flat, with the regular packages
         it holds, and a root too broad to read, such as the home directory, is read flat alone.
-        A file that reads but does not decode or parse is left out, as the interpreter could not import it either.
+        A decoding failure stops the scan. A file with invalid syntax cannot be imported and is left out.
         """
         if self._project is not None:
             return self._project
@@ -895,21 +1021,30 @@ class SourceIndex:
                 if (status.st_dev, status.st_ino) in visited and status.st_ino:
                     continue
 
+                # A rescan after an edit can discover the new module before its own text arrives.
+                if directory in self._listings and self._listings[directory] != frozenset(
+                    _import_name(entry.name) for entry in entries
+                ):
+                    self._clear_locations()
+
                 visited.add((status.st_dev, status.st_ino))
                 children: list[tuple[Path, bool]] = []
 
                 for entry in entries:
                     try:
-                        if entry.is_symlink() or _is_junction(entry):
+                        if entry.is_symlink():
                             continue
 
                         if entry.is_dir():
                             child = Path(entry.path)
+                            if is_junction(child):
+                                continue
+
                             descends = whole or (mode == "packages" and _is_package(child))
 
                             if descends and not _is_skipped_source_directory(child):
                                 children.append((child, True))
-                        elif entry.name.endswith(_SOURCE_SUFFIXES) and entry.is_file():
+                        elif _import_name(entry.name).endswith(_SOURCE_SUFFIXES) and entry.is_file():
                             path = normalize(Path(entry.path))
 
                             if path not in found:

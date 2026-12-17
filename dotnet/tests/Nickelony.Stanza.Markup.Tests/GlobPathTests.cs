@@ -1,6 +1,6 @@
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nickelony.Stanza.Markup.Paths;
+using Nickelony.Stanza.Shared;
 using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Markup.Tests;

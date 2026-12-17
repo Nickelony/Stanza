@@ -1,0 +1,16 @@
+=== receiver-roots ===
+db
+=== before ===
+local function run(db, id)
+  audit()
+  db:write(id); db:close()
+  db:write(id)
+  audit()
+end
+
+local function other(db, id)
+  audit()
+  db:write(id)
+  db:write(id); db:close()
+  audit()
+end

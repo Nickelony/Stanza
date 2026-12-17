@@ -18,13 +18,13 @@ import { addOrder, keepOrder, removeOrder } from '../src/analysis/ruleNames.ts';
 import plugin, { configs, rules } from '../src/index.ts';
 import { optInRules } from '../src/presets.ts';
 
-import { createConfig, fix, fixWithPreset, lines, lintWithPreset, readPresetRules, readRuleLevel, reporters } from './helpers.ts';
+import { createConfig, fix, fixWithPreset, lines, lintWithPreset, readPresetRules, readPrettierRules, readRuleLevel, reporters } from './helpers.ts';
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
 describe('the presets', () => {
 	it('enable no rule at none and more rules at each level', () => {
-		const counts = [configs.none, configs.minimal, configs.moderate, configs.strong].map((config) => Object.keys(config.rules ?? {}).length);
+		const counts = [configs.none, configs.minimal, configs.recommended, configs.stanza].map((config) => Object.keys(config.rules ?? {}).length);
 
 		assert.equal(counts[0], 0);
 
@@ -37,7 +37,7 @@ describe('the presets', () => {
 	});
 
 	it('hold every rule of the level before them', () => {
-		const levels = [configs.minimal, configs.moderate, configs.strong].map((config) => Object.keys(config.rules ?? {}));
+		const levels = [configs.minimal, configs.recommended, configs.stanza].map((config) => Object.keys(config.rules ?? {}));
 
 		for (const [index, names] of levels.entries()) {
 			for (const earlier of levels.slice(0, index)) {
@@ -60,11 +60,24 @@ describe('the presets', () => {
 		}
 	});
 
-	it('enable the pair rule at the moderate level, and every rule but an opt-in one at the strong level', () => {
-		assert.ok('stanza/keep-two-units-together' in (configs.moderate.rules ?? {}));
+	it('add only the file header and imports to Minimal at the Recommended level', () => {
+		const minimal = Object.keys(readPresetRules('minimal'));
+		const recommended = Object.keys(readPresetRules('recommended'));
 
+		assert.deepEqual(minimal, [
+			'keep-single-line-declarators-together',
+			'keep-stacked-case-labels-together',
+			'keep-jsdoc-block-with-declaration',
+			'keep-decorator-with-declaration',
+			'collapse-extra-blank-lines',
+		]);
+
+		assert.deepEqual(recommended, [...minimal, 'separate-file-header', 'separate-import-section']);
+	});
+
+	it('enable every rule but an opt-in one at the Stanza level', () => {
 		assert.deepEqual(
-			Object.keys(configs.strong.rules ?? {}).sort(),
+			Object.keys(configs.stanza.rules ?? {}).sort(),
 
 			Object.keys(rules)
 				.filter((name) => !(optInRules as readonly string[]).includes(name))
@@ -79,10 +92,31 @@ describe('the presets', () => {
 		for (const name of optInRules) {
 			assert.ok(name in rules, name);
 
-			for (const [level, config] of Object.entries(configs)) {
+			for (const [level, config] of Object.entries(configs).filter(([key]) => key !== 'prettier')) {
 				assert.ok(!(`stanza/${name}` in (config.rules ?? {})), `${name} is in the ${level} preset`);
 			}
 		}
+	});
+});
+
+describe('the prettier config', () => {
+	it('turns off each separating rule Prettier undoes and turns on its tight half, and changes no other rule', () => {
+		assert.deepEqual(configs.prettier.rules, {
+			'stanza/separate-multi-line-declarators': 'off',
+			'stanza/keep-multi-line-declarators-together': 'error',
+		});
+
+		assert.ok('stanza/separate-multi-line-declarators' in (configs.stanza.rules ?? {}));
+		assert.ok((optInRules as readonly string[]).includes('keep-multi-line-declarators-together'));
+	});
+
+	it('leaves the declarators as Prettier writes them, where the Stanza preset separates a multi-line one', () => {
+		const tight = lines('const a = 1,', '  b = {', '    c: 2,', '  };');
+		const apart = lines('const a = 1,', '', '  b = {', '    c: 2,', '  };');
+
+		assert.equal(fixWithPreset(tight, 'stanza'), apart);
+		assert.equal(fix(apart, readPrettierRules('stanza')), tight);
+		assert.equal(fix(tight, readPrettierRules('stanza')), tight);
 	});
 });
 
@@ -90,61 +124,55 @@ describe('the levels of the rules that remove blank lines', () => {
 	const list = lines('const o = {', '  a: 1,', '', '  b: 2,', '};');
 	const flat = lines('const o = {', '  a: 1,', '  b: 2,', '};');
 
-	it('puts keep-single-line-elements-together in the minimal, moderate and strong presets and in no other', () => {
-		for (const level of ['minimal', 'moderate', 'strong'] as const) {
-			assert.ok('keep-single-line-elements-together' in readPresetRules(level), level);
+	it('removes the blank line between two single-line elements only at the Stanza level', () => {
+		for (const level of ['none', 'minimal', 'recommended'] as const) {
+			assert.equal(fixWithPreset(list, level), list);
 		}
 
-		assert.ok(!('keep-single-line-elements-together' in readPresetRules('none')));
-	});
-
-	it('removes the blank line between two single-line elements at the minimal level, where no rule that adds one is on', () => {
 		assert.deepEqual(
-			lintWithPreset(list, 'minimal').map((message) => message.ruleId),
-			['stanza/keep-single-line-elements-together'],
+			lintWithPreset(list, 'stanza').map((message) => message.ruleId),
+			['stanza/keep-single-line-object-members-together'],
 		);
 
-		assert.equal(fixWithPreset(list, 'minimal'), flat);
-		assert.equal(fixWithPreset(list, 'moderate'), flat);
-		assert.equal(fixWithPreset(list, 'strong'), flat);
+		assert.equal(fixWithPreset(list, 'stanza'), flat);
 	});
 
-	it('leaves a multi-line element as written below the strong level, where separate-multi-line-elements is not on', () => {
+	it('leaves a multi-line element as written below the Stanza level, where separate-multi-line-object-members is not on', () => {
 		const tight = lines('const o = {', '  a: 1,', '  b: {', '    c: 1,', '  },', '};');
 		const apart = lines('const o = {', '  a: 1,', '', '  b: {', '    c: 1,', '  },', '};');
 		const mixed = lines('const o = {', '  a: 1,', '', '  b: 2,', '  c: {', '    d: 1,', '  },', '};');
 
 		assert.equal(fixWithPreset(apart, 'minimal'), apart);
 		assert.equal(fixWithPreset(tight, 'minimal'), tight);
-		assert.equal(fixWithPreset(tight, 'strong'), apart);
-		assert.equal(fixWithPreset(mixed, 'minimal'), lines('const o = {', '  a: 1,', '  b: 2,', '  c: {', '    d: 1,', '  },', '};'));
-		assert.equal(fixWithPreset(mixed, 'strong'), lines('const o = {', '  a: 1,', '  b: 2,', '', '  c: {', '    d: 1,', '  },', '};'));
+		assert.equal(fixWithPreset(tight, 'stanza'), apart);
+		assert.equal(fixWithPreset(mixed, 'minimal'), mixed);
+		assert.equal(fixWithPreset(mixed, 'stanza'), lines('const o = {', '  a: 1,', '  b: 2,', '', '  c: {', '    d: 1,', '  },', '};'));
 	});
 
 	it('keeps both rules that keep a run together out of every preset, and joins a run only where an entry enables them', () => {
 		const code = lines('log(1);', '', 'log(2);', '', 'log(3);');
 
-		for (const level of ['none', 'minimal', 'moderate', 'strong'] as const) {
+		for (const level of ['none', 'minimal', 'recommended', 'stanza'] as const) {
 			assert.ok(!('keep-statement-runs-together' in readPresetRules(level)), level);
 			assert.ok(!('keep-member-runs-together' in readPresetRules(level)), level);
 		}
 
-		assert.equal(fixWithPreset(code, 'strong'), code);
-		assert.equal(fixWithPreset(code, 'strong', 'file.ts', true), lines('log(1);', 'log(2);', 'log(3);'));
+		assert.equal(fixWithPreset(code, 'stanza'), code);
+		assert.equal(fixWithPreset(code, 'stanza', 'file.ts', true), lines('log(1);', 'log(2);', 'log(3);'));
 
 		assert.deepEqual(
-			lintWithPreset(code, 'moderate', 'file.ts', true).map((message) => message.ruleId),
+			lintWithPreset(code, 'stanza', 'file.ts', true).map((message) => message.ruleId),
 			['stanza/keep-statement-runs-together', 'stanza/keep-statement-runs-together'],
 		);
 
 		assert.deepEqual(lintWithPreset(code, 'minimal', 'file.ts', true), []);
 	});
 
-	it('puts both rules that gather loose runs in the strong preset and in no level below it', () => {
+	it('puts both rules that gather loose runs in the Stanza preset and in no level below it', () => {
 		for (const name of ['gather-loose-statements', 'gather-loose-members']) {
-			assert.ok(name in readPresetRules('strong'), name);
+			assert.ok(name in readPresetRules('stanza'), name);
 
-			for (const level of ['none', 'minimal', 'moderate'] as const) {
+			for (const level of ['none', 'minimal', 'recommended'] as const) {
 				assert.ok(!(name in readPresetRules(level)), `${name} at ${level}`);
 			}
 		}
@@ -163,10 +191,10 @@ describe('the levels of the rules that remove blank lines', () => {
 			...['a();', '', 'b();', '', 'c();', '', 'd();'],
 		);
 
-		assert.equal(fixWithPreset(code, 'moderate'), code);
+		assert.equal(fixWithPreset(code, 'recommended'), code);
 
 		assert.equal(
-			fixWithPreset(code, 'strong'),
+			fixWithPreset(code, 'stanza'),
 			lines('class A {', '  a = 1;', '  b = 2;', '  c = 3;', '  d = 4;', '}', '', 'a();', 'b();', 'c();', 'd();'),
 		);
 	});
@@ -207,32 +235,19 @@ describe('the options', () => {
 		}
 
 		assert.throws(
-			() => new Linter().verify(code, createConfig({ 'separate-multi-line-elements': ['error', { objectMembers: 'yes' }] })),
-			/should be boolean/,
-		);
-
-		assert.throws(
-			() => new Linter().verify(code, createConfig({ 'separate-multi-line-elements': ['error', { elements: true }] })),
-			/Unexpected property/,
+			() => new Linter().verify(code, createConfig({ 'separate-multi-line-object-members': ['error', { objectMembers: false }] })),
+			/should NOT have more than 0 items/,
 		);
 	});
 
-	it('fill a missing option from the default options of the rule', () => {
-		const code = lines('const o = {', '  a: 1,', '  b: {', '    c: 1,', '  },', '};');
-		const messages = new Linter().verify(code, createConfig({ 'separate-multi-line-elements': ['error', {}] }));
-
-		assert.equal(messages.length, 1, 'objectMembers stays true');
+	it('defaults to grouping type imports with value imports', () => {
 		assert.deepEqual(rules['separate-import-groups'].meta.defaultOptions, [{ typeImports: false }]);
-
-		assert.deepEqual(rules['separate-multi-line-elements'].meta.defaultOptions, [
-			{ objectMembers: true, arrayElements: true, enumMembers: true, callArguments: true, parameters: true },
-		]);
 	});
 });
 
 /** Reads the rule and the level of each row of a table that links the rules, in the order of the rows. */
 function readLevels(markdown: string): [string, string][] {
-	const row = /^\| (?:[^|]*\| )?\[`([a-z-]+)`\]\([^)]*\) \| (none|minimal|moderate|strong|opt-in) \|/gm;
+	const row = /^\| (?:[^|]*\| )?\[`([a-z-]+)`\]\([^)]*\) \| (none|minimal|recommended|stanza|opt-in) \|/gm;
 	return [...markdown.matchAll(row)].map((match) => [match[1] ?? '', match[2] ?? '']);
 }
 
@@ -269,17 +284,16 @@ function readCounterparts(name: string): string[] {
 
 /** The words of a C# title that step 5 of the naming steps of the rule map swaps for the JS construct. */
 const constructSwaps: [string, string][] = [
+	['initializer members', 'object members'],
+	['collection elements', 'array elements'],
 	['switch sections', 'switch-cases'],
 	['file-scoped namespace', 'directives'],
+	['region directive', 'region-marker'],
+	['directive block', 'suppression-block'],
 	['markup elements', 'jsx-children'],
-];
-
-/** The words of a C# title that step 6 swaps for the noun that covers the kinds of list of a rule that folds several. */
-const coveringNouns: [string, string][] = [
-	['initializer members', 'elements'],
-	['collection elements', 'elements'],
-	['arguments', 'elements'],
-	['parameters', 'elements'],
+	['documentation comment', 'jsdoc block'],
+	['attribute with declaration', 'decorator with declaration'],
+	['markup element', 'jsx-element'],
 ];
 
 /** The rules that the rule map lists as names that break the steps, with what each breaks. */
@@ -289,14 +303,13 @@ const namingExceptions: Record<string, string> = {
 	'keep-two-units-together': 'drops of a container',
 	'keep-assertion-with-binding': 'drops narrowing',
 	'keep-stacked-case-labels-together': 'names the one gap of ZA0204 that it judges',
+	'separate-multi-line-enum-members': 'has no C# counterpart',
+	'keep-single-line-enum-members-together': 'has no C# counterpart',
 	'separate-test-blocks': 'has no C# counterpart',
 };
 
-/**
- * Turns a C# title into a JS rule name by the naming steps of the rule map, each marked with its number.
- * A rule that folds several C# rules passes `folds`, so the covering noun of step 6 replaces the kind of list of the first.
- */
-function deriveName(title: string, folds = false): string {
+/** Turns a C# title into a JS rule name by the naming steps of the rule map. */
+function deriveName(title: string): string {
 	// 1: the articles and its are dropped.
 	const kept = (word: string) => !['a', 'an', 'the', 'its'].includes(word);
 	const [verb = '', ...rest] = title.toLowerCase().split(' ');
@@ -324,8 +337,8 @@ function deriveName(title: string, folds = false): string {
 	// 2: the noun after of leads the object, and the closing words follow it.
 	let words = [verb, ...after, ...head, ...tail.filter(kept)].join(' ');
 
-	// 5 and 6: a construct that JS lacks, and the kinds of list that a fold covers.
-	for (const [from, to] of folds ? [...constructSwaps, ...coveringNouns] : constructSwaps) {
+	// 5: a construct takes its JS name.
+	for (const [from, to] of constructSwaps) {
 		words = words.replace(new RegExp(`\\b${from}\\b`), to);
 	}
 
@@ -378,7 +391,8 @@ describe('the shared settings', () => {
 	});
 
 	it('reject an unknown key, and name the keys that exist', () => {
-		const known = 'the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots and testRoots.';
+		const known =
+			'the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots, returnGaps, suppressionBlockPadding and testRoots.';
 
 		assert.throws(
 			() => readSharedSettings({ stanza: { maxLooseRunsize: 5 } }),
@@ -459,7 +473,7 @@ describe('the shared settings', () => {
 		for (const value of ['strict', 3, null, true, ['guardRoots']]) {
 			assert.throws(
 				() => readSharedSettings({ stanza: value }),
-				/^Error: Stanza: settings.stanza must be an object of settings, but is .*; the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots and testRoots.$/,
+				/^Error: Stanza: settings.stanza must be an object of settings, but is .*; the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots, returnGaps, suppressionBlockPadding and testRoots.$/,
 				String(value),
 			);
 		}
@@ -469,7 +483,7 @@ describe('the shared settings', () => {
 		const code = lines('run();');
 
 		const message =
-			/Stanza: unknown setting "maxLooseRunsize" in settings.stanza; the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots and testRoots./;
+			/Stanza: unknown setting "maxLooseRunsize" in settings.stanza; the settings are assertionRoots, declarationShapes, guardRoots, maxLooseRunSize, receiverComparison, receiverRoots, returnGaps, suppressionBlockPadding and testRoots./;
 
 		for (const name of Object.keys(rules)) {
 			assert.throws(() => new Linter().verify(code, createConfig({ [name]: 'error' }, { stanza: { maxLooseRunsize: 5 } })), message, name);
@@ -481,7 +495,7 @@ describe('the shared settings', () => {
 		);
 
 		assert.throws(
-			() => new Linter().verify(code, createConfig(readPresetRules('strong'), { stanza: { assertionRoots: 'expect' } })),
+			() => new Linter().verify(code, createConfig(readPresetRules('stanza'), { stanza: { assertionRoots: 'expect' } })),
 			/Stanza: setting "assertionRoots" must be an array of strings, but is "expect"./,
 		);
 	});
@@ -498,7 +512,7 @@ describe('the shared settings', () => {
 		const code = lines('run();');
 		const settings = { stanza: { assertionRoots: ['should'], testRoots: ['spec'], guardRoots: ['ensure'], maxLooseRunSize: 0 } };
 
-		assert.deepEqual(new Linter().verify(code, createConfig(readPresetRules('strong'), settings)), []);
+		assert.deepEqual(new Linter().verify(code, createConfig(readPresetRules('stanza'), settings)), []);
 	});
 
 	it('give both rules that gather loose runs the one limit', () => {
@@ -563,12 +577,12 @@ describe('the roots', () => {
 });
 
 describe('the documentation', () => {
-	it('lists each rule, at the level of its preset and in the order of the presets, in the readme', () => {
+	it('lists each rule once at the level of its preset in the readme', () => {
 		const listed = readLevels(read('../README.md'));
 
 		assert.deepEqual(
-			listed.map(([name]) => name),
-			[...Object.keys(configs.strong.rules ?? {}).map((name) => name.replace('stanza/', '')), ...optInRules],
+			listed.map(([name]) => name).sort(),
+			[...Object.keys(configs.stanza.rules ?? {}).map((name) => name.replace('stanza/', '')), ...optInRules].sort(),
 		);
 
 		for (const [name, level] of listed) {
@@ -604,7 +618,7 @@ describe('the documentation', () => {
 
 		for (const name of Object.keys(rules)) {
 			const codes = readCounterparts(name);
-			const derived = codes.length === 0 ? 'none' : deriveName(titles.get(codes[0] ?? '') ?? '', codes.length > 1);
+			const derived = codes.length === 0 ? 'none' : deriveName(titles.get(codes[0] ?? '') ?? '');
 
 			if (name in namingExceptions) {
 				assert.notEqual(name, derived, `${name} follows the steps, so it breaks none`);

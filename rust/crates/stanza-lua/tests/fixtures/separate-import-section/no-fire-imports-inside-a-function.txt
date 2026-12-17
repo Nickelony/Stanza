@@ -1,0 +1,5 @@
+=== before ===
+local function load()
+  local util = require("util")
+  util.start()
+end

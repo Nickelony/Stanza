@@ -26,7 +26,10 @@ public sealed class SeparateMultiLineSwitchExpressionArmsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms)
+			);
 
 		Assert.IsEmpty(result.Diagnostics);
 	}
@@ -81,7 +84,10 @@ public sealed class SeparateMultiLineSwitchExpressionArmsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms)
+			);
 
 		Assert.HasCount(2, result.Diagnostics);
 
@@ -139,7 +145,10 @@ public sealed class SeparateMultiLineSwitchExpressionArmsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms)
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -195,7 +204,10 @@ public sealed class SeparateMultiLineSwitchExpressionArmsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms)
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 
@@ -248,7 +260,10 @@ public sealed class SeparateMultiLineSwitchExpressionArmsTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(source);
+			await RoslynTestHarness.RunAsync<SeparateMultiLineSwitchExpressionArmsAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.SeparateMultiLineSwitchExpressionArms)
+			);
 
 		Assert.HasCount(1, result.Diagnostics);
 

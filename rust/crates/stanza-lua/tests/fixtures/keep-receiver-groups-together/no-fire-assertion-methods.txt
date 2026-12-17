@@ -1,0 +1,8 @@
+=== receiver-roots ===
+assert
+=== receiver-comparison ===
+path
+=== before ===
+assert:check(x)
+
+assert:verify(y)

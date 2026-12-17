@@ -55,17 +55,19 @@ internal sealed class MarkupSource
 			{
 				// A file that states no length, as a pipe never does, is empty text and is not opened:
 				// opening a FIFO blocks until a writer opens it, and none ever does.
-				stamp = new MarkupFileStamp(Length: 0, File.GetLastWriteTimeUtc(path));
 				bytes = [];
+				stamp = new MarkupFileStamp(bytes, File.GetLastWriteTimeUtc(path));
 			}
 			else
 			{
 				// A file another program holds open for writing is still read, as the share mode lets a write land during the read.
 				using var stream = new FileStream(path, mode: FileMode.Open, access: FileAccess.Read, share: FileShare.ReadWrite);
 
-				// The stamp is taken before the read, so a write that lands during it is caught before the file is replaced.
-				stamp = new MarkupFileStamp(stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle));
+				// Take the timestamp before the read so a save during it can still be detected.
+				DateTime lastWrite = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+
 				bytes = ReadBounded(stream, maxDocumentCharacters, out string? sizeRefusal);
+				stamp = new MarkupFileStamp(bytes, lastWrite);
 
 				if (sizeRefusal is not null)
 				{
@@ -157,7 +159,8 @@ internal sealed class MarkupSource
 	}
 
 	/// <summary>
-	/// The tool reads <see cref="WriteBackRefusal"/> before formatting a file to write, so no refused file gets here.
+	/// The tool reads <see cref="WriteBackRefusal"/> after formatting, before it writes a changed file, so no refused
+	/// file gets here.
 	/// </summary>
 	public bool TryWrite(string path, string text, [NotNullWhen(false)] out string? error) =>
 		MarkupAtomicWrite.TryReplace(path, text, encoding: Encoding, stamp: _stamp, out error);

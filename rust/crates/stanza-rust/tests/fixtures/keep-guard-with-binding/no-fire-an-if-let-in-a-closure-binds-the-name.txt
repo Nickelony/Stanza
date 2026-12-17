@@ -1,0 +1,9 @@
+=== before ===
+fn check(xs: &[Option<i32>]) -> bool {
+    let x = limit();
+
+    if xs.iter().any(|c| if let Some(x) = c { *x == 1 } else { false }) {
+        return false;
+    }
+    x > 0
+}

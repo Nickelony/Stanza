@@ -1,6 +1,6 @@
 # keep-single-line-jsx-children-together
 
-**Level: strong.**
+**Level: stanza.**
 Removes the blank line between two children of a JSX element when each spans a single line.
 
 ```ts

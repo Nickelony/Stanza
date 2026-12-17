@@ -1,6 +1,6 @@
 # ZA3008 - separate-subscription-runs
 
-**Level: strong.**
+**Level: stanza.**
 Separates a run of two or more neighboring event subscriptions from the statements beside it, so the wiring of a component reads as one stanza.
 
 ```python
@@ -27,8 +27,8 @@ start()
 - A call that `assertion-roots` matches is an assertion and stays with [`ZA3005`](ZA3005-separate-assertion-runs.md).
 - An assignment such as `connection = database.connect()` is a declaration, not a subscription.
 - A lone subscription stays tight, as a lone call does.
-- While this rule is off, a subscription is an invocation, and [`ZA3004`](ZA3004-separate-invocation-runs.md) joins only calls of one callee path.
-  With this rule on, `saved.connect(...)` beside `closed.connect(...)` is one run.
+- With this rule off, [`ZA3004`](ZA3004-separate-invocation-runs.md) groups calls by callee path unless they share a [selected receiver](../Configuration.md#receiver-groups).
+  For example, `receiver-roots = ["saved"]` groups `saved.connect(on_saved)` with `saved.disconnect(on_saved)`.
 - [`ZA3055`](ZA3055-keep-statement-runs-together.md) removes the blank lines inside a run of subscriptions where it is enabled.
 
 ## Options
@@ -46,4 +46,4 @@ Unlike the exact names of the C# and JS roots, it can match a family of names.
 
 ## JS counterpart
 
-None. JS Stanza reads `addEventListener(...)` and `emitter.on(...)` runs as invocation runs of one callee path.
+None. JS Stanza treats `addEventListener(...)` and `emitter.on(...)` as [invocations](../../js/rules/separate-invocation-runs.md).

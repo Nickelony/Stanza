@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,7 @@ def test_the_keys_without_facts_are_the_ones_that_take_free_text() -> None:
         "level",
         "named-argument-ignore",
         "receiver-roots",
+        "report-only",
         "source-roots",
     }
 

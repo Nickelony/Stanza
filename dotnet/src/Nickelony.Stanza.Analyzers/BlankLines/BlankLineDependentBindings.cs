@@ -15,7 +15,7 @@ internal static class BlankLineDependentBindings
 
 	private readonly record struct Binding(ILocalSymbol Symbol, ExpressionSyntax Value);
 
-	/// <summary>Shares one dependency scan across keeper claims and projected borders.</summary>
+	/// <summary>Shares one dependency scan across keeper claims and displaced borders.</summary>
 	public sealed class Reading(object gate)
 	{
 		private Groups? _groups;
@@ -30,6 +30,57 @@ internal static class BlankLineDependentBindings
 	public static ImmutableHashSet<int> GetInner(ContainerContext container) => container.DependentBindings?.Get(container).Inner ?? [];
 	public static ImmutableHashSet<int> GetJoined(ContainerContext container) => container.DependentBindings?.Get(container).Joined ?? [];
 	public static ImmutableHashSet<int> GetSections(ContainerContext container) => container.DependentBindings?.Get(container).Sections ?? [];
+
+	/// <summary>
+	/// Holds a checked binding gap if closing it would turn a reported dependency gap into a section break.
+	/// </summary>
+	public static ImmutableHashSet<int> ReadWaitingGaps(ContainerContext container)
+	{
+		if (container.DependentBindings?.Get(container) is not { } groups || groups.Inner.IsEmpty || groups.Joined.Count == groups.Inner.Count)
+			return [];
+
+		bool IsInside(int boundary) => groups.Joined.Contains(boundary) || groups.Sections.Contains(boundary);
+
+		bool IsLoose(int boundary) =>
+			IsInside(boundary) && BlankLineGaps.HasBlankLineBetween(container.Siblings[boundary - 1], container.Siblings[boundary]);
+
+		ImmutableHashSet<int> connected = groups.Joined.Except(groups.Inner);
+
+		if (!connected.Any(boundary => IsLoose(boundary) && IsLoose(boundary - 1)))
+			return [];
+
+		ImmutableHashSet<int>.Builder waiting = ImmutableHashSet.CreateBuilder<int>();
+
+		BlankLineKeptRuns.KeptRuns kept = BlankLineKeptRuns.ReadReportedRuns(
+			container,
+			StanzaRules.KeepDependentBindingsTogether,
+			judgesMembers: false
+		);
+
+		void AddIfSectionBreak(int upper, int lower)
+		{
+			if (
+				connected.Contains(lower)
+				&& IsLoose(lower)
+				&& BlankLineSections.IsSectionBreak(container, boundary: upper, isInside: IsInside, isLoose: IsLoose, joined: lower)
+			)
+			{
+				waiting.Add(lower);
+			}
+		}
+
+		foreach (BlankLineLooseRuns.LooseRun run in kept.Runs)
+		{
+			// A section can start directly below the gap or one loose binding farther down.
+			for (int upper = run.Start + 1; upper < run.End; upper++)
+			{
+				AddIfSectionBreak(upper, lower: upper + 1);
+				AddIfSectionBreak(upper, lower: upper + 2);
+			}
+		}
+
+		return waiting.ToImmutable();
+	}
 
 	private static Groups ReadGroups(ContainerContext container)
 	{

@@ -1,6 +1,6 @@
 # ZA0305 - Break the expression off the signature line
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Breaks an expression body onto a second line when the signature and the expression do not fit on one line within [`stanza_max_line_length`](../options/stanza_max_line_length.md).
 
 The examples set [`stanza_max_line_length`](../options/stanza_max_line_length.md) to `60`.

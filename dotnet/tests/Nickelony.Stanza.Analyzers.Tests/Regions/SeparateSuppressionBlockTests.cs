@@ -310,7 +310,11 @@ public sealed class SeparateSuppressionBlockTests
 	[DataRow("618", "619", 0)]
 	[DataRow("CS0618", "CS618", 0)]
 	[DataRow("CS0618", "CS0619", 0)]
-	public async Task ANumberAndItsCsCodePairAsTheSameWarning(string disabled, string restored, int expected)
+	public async Task ANumberAndItsCsCodePairAsTheSameWarning(
+		string disabled,
+		string restored,
+		int expected
+	)
 	{
 		string source = $$"""
 			class C
@@ -457,7 +461,10 @@ public sealed class SeparateSuppressionBlockTests
 				BlockRuleOnly
 			);
 
-		Assert.IsEmpty(result.Diagnostics, "A pragma inside an expression is no block between units.");
+		Assert.IsEmpty(
+			result.Diagnostics,
+			"A pragma inside an expression is no block between units."
+		);
 	}
 
 	[TestMethod]
@@ -605,7 +612,7 @@ public sealed class SeparateSuppressionBlockTests
 	}
 
 	[TestMethod]
-	public async Task TheRuleShipsOnAsASuggestion()
+	public async Task TheRuleShipsOff()
 	{
 		const string source = """
 			class C
@@ -618,11 +625,9 @@ public sealed class SeparateSuppressionBlockTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<SeparateSuppressionBlockAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source);
 
-		Assert.HasCount(2, result.Diagnostics);
-		Assert.AreEqual(DiagnosticSeverity.Info, result.Diagnostics[0].Severity);
+		Assert.IsEmpty(result.Diagnostics);
 	}
 
 	[TestMethod]
@@ -698,8 +703,26 @@ public sealed class SeparateSuppressionBlockTests
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
+	private static readonly DiagnosticDescriptor[] s_gapRules =
+	[
+		DiagnosticDescriptors.SeparateSuppressionBlock,
+		DiagnosticDescriptors.SeparateDeclarationRuns,
+		DiagnosticDescriptors.SeparateInvocationRuns,
+		DiagnosticDescriptors.SeparateMultiLineConstructs,
+		DiagnosticDescriptors.GatherRunOfLooseStatements,
+		DiagnosticDescriptors.KeepRunOfStatementsTogether,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf)> GapStates =>
+		RuleStates.BuildRows(s_gapRules);
+
 	[TestMethod]
-	public async Task EveryStateOfTheRulesBesideTheBlockSettlesOnOneTextInEveryFixOrder()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GapStates))]
+	public async Task TheRulesBesideTheBlockSettleOnOneTextInEveryFixOrder(
+		string enabled,
+		bool crlf
+	)
 	{
 		const string source = """
 			class C
@@ -732,18 +755,10 @@ public sealed class SeparateSuppressionBlockTests
 			}
 			""";
 
-		await RoslynTestHarness.AssertEveryStateSettlesAsync(
+		await RoslynTestHarness.AssertStateSettlesAsync(
 			source,
-
-			toggled:
-			[
-				DiagnosticDescriptors.SeparateSuppressionBlock,
-				DiagnosticDescriptors.SeparateDeclarationRuns,
-				DiagnosticDescriptors.SeparateInvocationRuns,
-				DiagnosticDescriptors.SeparateMultiLineConstructs,
-				DiagnosticDescriptors.GatherRunOfLooseStatements,
-				DiagnosticDescriptors.KeepRunOfStatementsTogether,
-			]
+			(enabled, crlf),
+			toggled: s_gapRules
 		);
 	}
 

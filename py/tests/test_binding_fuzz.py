@@ -5,8 +5,10 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import operator
 import random
 import typing
+
 from pathlib import Path
 
 import pytest
@@ -127,7 +129,6 @@ def _check(
         nameable = parameters[holder].kind == inspect.Parameter.POSITIONAL_OR_KEYWORD and not holder.startswith(
             ("_C__", "__")
         )
-
         if name is None and nameable:
             return f"left argument {index} unnamed"
 
@@ -139,7 +140,6 @@ def _check(
     if all(name is not None for name in binding.names_for(positional)[first:]):
         moved = dict(zip(binding.names_for(positional)[first:], values[first:], strict=True))
         rebound = signature.bind_partial(*values[:first], **{str(key): value for key, value in moved.items()}, **named)
-
         if rebound.arguments != bound.arguments:
             return "naming the arguments binds them elsewhere"
 
@@ -155,6 +155,7 @@ def test_generated_signatures_bind_as_inspect_binds_them(tmp_path: Path) -> None
 
     for case in range(600):
         shape = _SHAPES[case % len(_SHAPES)]
+
         parameters, keywords = _random_parameters(rng)
         positional, chosen = _random_call(rng, keywords, "**extra" in parameters)
 
@@ -303,6 +304,10 @@ def test_a_standard_library_callee_binds_to_the_signature_inspect_reads(tmp_path
         if isinstance(statement, ast.FunctionDef | ast.ClassDef) and not statement.name.startswith("_")
     ]
 
+    # The public constructors configparser exposes with readable bases are exceptions.
+    if module_name == "configparser":
+        names.append("Interpolation.before_get")
+
     text = f"import {module_name}\n" + "".join(f"{module_name}.{name}()\n" for name in names)
 
     write_tree(tmp_path, {"main.py": text})
@@ -315,14 +320,13 @@ def test_a_standard_library_callee_binds_to_the_signature_inspect_reads(tmp_path
 
     for name in names:
         result = resolve_call(find_call(tree, f"{module_name}.{name}"), context, index, ALL)
-
         if isinstance(result, Skipped):
             continue
 
         bound += 1
 
         try:
-            signature = inspect.signature(getattr(module, name))
+            signature = inspect.signature(operator.attrgetter(name)(module))
         except (TypeError, ValueError):
             disagreements.append(f"{name}: bound, but inspect reads no signature")
             continue

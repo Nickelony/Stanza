@@ -1,0 +1,13 @@
+=== before ===
+local function prepare()
+  setup()
+  local a = 1
+  local b = 2
+end
+=== after ===
+local function prepare()
+  setup()
+
+  local a = 1
+  local b = 2
+end

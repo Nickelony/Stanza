@@ -82,7 +82,9 @@ internal sealed record DirectiveBlock(
 
 		List<DirectiveTriviaSyntax> related = directive.GetRelatedDirectives();
 
-		return related.Count == 2 && related[0] is RegionDirectiveTriviaSyntax { IsActive: true } && related[1] is EndRegionDirectiveTriviaSyntax { IsActive: true };
+		return related.Count == 2
+			&& related[0] is RegionDirectiveTriviaSyntax { IsActive: true }
+			&& related[1] is EndRegionDirectiveTriviaSyntax { IsActive: true };
 	}
 
 	private static MarkerSides ReadSuppressionBlockSides(DirectiveTriviaSyntax directive, bool padded)

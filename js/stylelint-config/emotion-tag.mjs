@@ -2,9 +2,6 @@ import { extname } from 'node:path';
 
 import ts from 'typescript';
 
-/** The packages whose `keyframes` export is the Emotion factory. */
-const keyframesPackages = new Set(['@emotion/react', '@emotion/css']);
-
 /**
  * Parses a source text and binds its names, so a tag can be traced to the import it came from.
  * Nothing else is checked, and no other file is read: the program holds the one file, without the standard library.
@@ -27,19 +24,59 @@ export function createBindings(text, fileName) {
 		readFile: () => undefined,
 	};
 
-	const program = ts.createProgram({ rootNames: [virtualName], options, host });
+	let checker;
 
-	return { sourceFile, checker: program.getTypeChecker() };
+	return {
+		sourceFile,
+
+		get checker() {
+			return (checker ??= ts.createProgram({ rootNames: [virtualName], options, host }).getTypeChecker());
+		},
+	};
 }
 
-/** Recognises an identifier that the import of `keyframes` from Emotion binds, so a shadowing name is skipped. */
-export function isEmotionKeyframes(identifier, checker) {
-	const declarations = checker.getSymbolAtLocation(identifier)?.declarations ?? [];
+/** A local type can share an import alias, but a local value competes with the imported tag. */
+export function importedTag(identifier, checker) {
+	const symbol = checker.getSymbolAtLocation(identifier);
 
-	return declarations.some(
-		(declaration) =>
-			ts.isImportSpecifier(declaration) &&
-			(declaration.propertyName ?? declaration.name).text === 'keyframes' &&
-			keyframesPackages.has(declaration.parent.parent.parent.moduleSpecifier.text),
-	);
+	if (!symbol || symbol.flags & ts.SymbolFlags.Value) {
+		return;
+	}
+
+	const declarations = symbol.declarations?.filter((node) => ts.isImportClause(node) || ts.isImportSpecifier(node));
+
+	if (declarations?.length !== 1) {
+		return;
+	}
+
+	const [declaration] = declarations;
+
+	if (ts.isImportClause(declaration) && !declaration.isTypeOnly) {
+		const module = declaration.parent.moduleSpecifier.text;
+
+		if (module === '@emotion/styled' || module === 'styled-components') {
+			return 'styled';
+		}
+	}
+
+	if (!ts.isImportSpecifier(declaration) || declaration.isTypeOnly || declaration.parent.parent.isTypeOnly) {
+		return;
+	}
+
+	const module = declaration.parent.parent.parent.moduleSpecifier.text;
+	const name = (declaration.propertyName ?? declaration.name).text;
+
+	if (module === '@emotion/react' || module === '@emotion/css') {
+		if (name === 'css' || name === 'keyframes') {
+			return name;
+		}
+	}
+
+	if (module === 'styled-components' && ['css', 'styled', 'default', 'createGlobalStyle'].includes(name)) {
+		return name === 'default' ? 'styled' : name;
+	}
+
+	if (module === '@emotion/styled' && name === 'default') {
+		return 'styled';
+	}
 }

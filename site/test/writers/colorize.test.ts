@@ -13,7 +13,7 @@ describe('the colors of generated text', () => {
 	});
 
 	it('read a TOML table as it reads an .editorconfig', () => {
-		expect(colorize('toml', '[tool.stanza]\nlevel = "strong"\n').map((line) => line.kind ?? line.tokens.at(-1)!.kind)).toEqual(['section', 'value']);
+		expect(colorize('toml', '[tool.stanza]\nlevel = "stanza"\n').map((line) => line.kind ?? line.tokens.at(-1)!.kind)).toEqual(['section', 'value']);
 	});
 
 	it('mark the keywords, strings and comments of an eslint.config.mjs, and leave the rest plain', () => {

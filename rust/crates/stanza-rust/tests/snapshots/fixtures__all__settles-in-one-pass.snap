@@ -1,0 +1,9 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: remove-block-padding (DeleteLines { lines: 1..2 })
+line 4: separate-multi-line-constructs (InsertBlankLine { before: 3 })
+line 5: remove-block-padding (DeleteLines { lines: 4..5 })
+line 12: separate-multi-line-constructs (InsertBlankLine { before: 11 })
+line 13: remove-block-padding (DeleteLines { lines: 12..13 })

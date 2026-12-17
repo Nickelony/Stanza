@@ -7,16 +7,19 @@ and it reports the files that do not follow that layout.
 
 The tool needs the .NET 8 runtime or a later one.
 
+Replace the example `1.0.0-rc.1` with a version published on NuGet.
+For the latest stable release, omit `--version 1.0.0-rc.1`.
+
 ```text
-dotnet tool install --global Nickelony.Stanza.Markup
+dotnet tool install --global Nickelony.Stanza.Markup --version 1.0.0-rc.1
 stanza-markup check . --strict
 ```
 
-As a local tool in a repository:
+For a local install, skip `dotnet new tool-manifest` if the repository already has a manifest.
 
 ```text
 dotnet new tool-manifest
-dotnet tool install Nickelony.Stanza.Markup
+dotnet tool install Nickelony.Stanza.Markup --version 1.0.0-rc.1
 dotnet stanza-markup check . --strict
 ```
 
@@ -58,7 +61,7 @@ Elements that each fit on one line stay tight:
 
 ## Commands
 
-- `check` reports the files that are not formatted, and exits with `1` when there are any.
+- `check` and `format --check` report the files that need formatting without writing them and exit with `1` when there are any.
 - `format` adds the missing blank lines, caps the gaps that are too long, spaces a comment marker from its text, and writes the files back.
 
 The [command reference](https://github.com/Nickelony/Stanza/blob/main/docs/markup/Markup-command-reference.md) lists the options, the exit codes and the build output.

@@ -45,3 +45,11 @@ The [configuration page](../Configuration.md#receiver-groups) defines selector n
 ## JS counterpart
 
 [`separate-receiver-groups`](../../js/rules/separate-receiver-groups.md).
+
+## Rust counterpart
+
+[`separate-receiver-groups`](../../rust/rules/separate-receiver-groups.md).
+
+## Lua counterpart
+
+[`separate-receiver-groups`](../../lua/rules/separate-receiver-groups.md).

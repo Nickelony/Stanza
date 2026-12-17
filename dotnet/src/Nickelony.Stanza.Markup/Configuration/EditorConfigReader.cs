@@ -24,9 +24,6 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 	/// <summary>The problems one file reports, first in line order; a last warning counts the rest.</summary>
 	internal const int MaxProblems = 100;
 
-	/// <summary>The characters of a line, key, value or glob that a warning quotes.</summary>
-	private const int MaxQuotedLength = 200;
-
 	private const string FileName = ".editorconfig";
 
 	/// <summary>The parsed file at each <c>.editorconfig</c> path, so a file many chains share is read once.</summary>
@@ -42,6 +39,11 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 	private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
 	private readonly MarkupRealPaths _realPaths = new();
+
+	/// <summary>
+	/// The timeout of each header in each file, keyed by the file's real path, so every spelling shares it.
+	/// </summary>
+	private readonly Dictionary<(string RealPath, string Glob), SectionTimeout> _timeouts = [];
 
 	/// <summary>The problems kept for the file being read, the first in line order.</summary>
 	private readonly List<Problem> _problems = [];
@@ -99,25 +101,14 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 	}
 
 	/// <summary>Cuts text a warning quotes to a fixed length, so a hostile file cannot flood the report.</summary>
-	private static string ToQuoted(string text)
-	{
-		if (text.Length <= MaxQuotedLength)
-			return text;
-
-		// A cut between the halves of a surrogate pair would leave a character no encoding can write.
-		int length = char.IsHighSurrogate(text[MaxQuotedLength - 1]) ? MaxQuotedLength - 1 : MaxQuotedLength;
-
-		return $"{text[..length]}...";
-	}
-
-	private void CheckKey(string path, int line, string key, string value, string rawValue)
+	private void CheckKey(string path, int line, string key, string value)
 	{
 		// `unset` removes what an outer file set rather than naming a value to judge,
 		// and a key the check finds no problem with is not reported.
-		if (EditorConfigChain.IsUnset(value) || MarkupKeyCheck.FindProblem(key, value, rawValue) is not { } problem)
+		if (EditorConfigChain.IsUnset(value) || MarkupKeyCheck.FindProblem(key, value) is not { } problem)
 			return;
 
-		AddProblem(path, line, $"sets {ToQuoted(key)} to '{ToQuoted(value)}': {problem}.");
+		AddProblem(path, line, $"sets {OptionValueCheck.ToQuoted(key)} to '{OptionValueCheck.ToQuoted(value)}': {problem}.");
 	}
 
 	public EditorConfigChain GetChain(string filePath)
@@ -143,7 +134,16 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			current = Path.GetDirectoryName(current);
 		}
 
-		return new EditorConfigChain(sections);
+		return new EditorConfigChain(sections, ReportTimeout);
+	}
+
+	/// <summary>Warns that a header ran out of time on a path, which the chain reports once for each section.</summary>
+	private void ReportTimeout(EditorConfigSection section)
+	{
+		notices.AddWarning(
+			$"has the section [{OptionValueCheck.ToQuoted(section.Glob)}], which ran out of time matching a path; it reaches no file from here on.",
+			paths.GetDisplayPath(Path.Combine(section.Directory, FileName))
+		);
 	}
 
 	private ParsedFile? FindFile(string path, string directory)
@@ -189,15 +189,15 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		}
 	}
 
-	/// <summary>Reports a section glob the dialect refuses, or that holds a backslash before a wildcard.</summary>
+	/// <summary>Reports a section glob Roslyn refuses, or that holds a backslash before a wildcard.</summary>
 	private void ValidateGlob(string path, int headerLine, string glob)
 	{
-		if (!GlobMatcher.TryValidate(glob, out string? refusal))
+		if (!SectionGlob.TryValidate(glob, out string? refusal))
 		{
 			AddProblem(
 				path,
 				line: headerLine,
-				$"has a section '[{ToQuoted(glob)}]' whose pattern is refused ({ToQuoted(refusal)}); it matches nothing."
+				$"has a section '[{OptionValueCheck.ToQuoted(glob)}]' whose pattern is refused ({OptionValueCheck.ToQuoted(refusal)}); it matches nothing."
 			);
 		}
 
@@ -209,14 +209,30 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			AddProblem(
 				path,
 				line: headerLine,
-				$"has a section '[{ToQuoted(glob)}]' where a backslash escapes '{glob[escaped]}', so it names that character itself; write a slash to separate directories."
+				$"has a section '[{OptionValueCheck.ToQuoted(glob)}]' where a backslash escapes '{glob[escaped]}', so it names that character itself; write a slash to separate directories."
 			);
 		}
 	}
 
+	private SectionTimeout GetTimeout(string realPath, string glob)
+	{
+		(string, string) key = (realPath, glob);
+
+		if (!_timeouts.TryGetValue(key, out SectionTimeout? timeout))
+		{
+			timeout = new SectionTimeout();
+			_timeouts.Add(key, timeout);
+		}
+
+		return timeout;
+	}
+
 	private ParsedFile ReadSections(string path, string directory)
 	{
-		SectionBuilder builder = new(directory);
+		// The real path is resolved once for the file, and only when it holds a section.
+		string? realPath = null;
+		SectionBuilder builder = new(directory, glob => GetTimeout(realPath ??= _realPaths.GetRealPath(path), glob));
+
 		using StringReader lines = new(ReadText(path));
 		int lineNumber = 0;
 
@@ -309,7 +325,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		if (!IsSectionHeader(header))
 		{
 			// Not a header, so the keys below it do not join the section above.
-			AddProblem(path, lineNumber, $"has the line '{ToQuoted(line)}', which is not a section header; it was ignored.");
+			AddProblem(path, lineNumber, $"has the line '{OptionValueCheck.ToQuoted(line)}', which is not a section header; it was ignored.");
 
 			builder.StartSection(glob: null);
 
@@ -340,7 +356,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 		{
 			// Reported rather than dropped in silence:
 			// a mistyped key would look like one the tool never reads.
-			AddProblem(path, lineNumber, $"has the line '{ToQuoted(line)}', which is not a key with a value; it was ignored.");
+			AddProblem(path, lineNumber, $"has the line '{OptionValueCheck.ToQuoted(line)}', which is not a key with a value; it was ignored.");
 			return;
 		}
 
@@ -349,8 +365,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			return;
 
 		string key = line[..separator].Trim().ToLowerInvariant();
-		string rawValue = line[(separator + 1)..];
-		string value = MarkupOptionReader.StripCommentAndSeverity(key, rawValue);
+		string value = MarkupOptionReader.StripCommentAndSeverity(key, line[(separator + 1)..]);
 
 		if (builder.Glob is null && key == "root")
 		{
@@ -359,7 +374,7 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 				AddProblem(
 					path,
 					lineNumber,
-					$"sets root to '{ToQuoted(value)}': {OptionValues.Boolean.DescribeNeither()}, so the search for a parent .editorconfig continues."
+					$"sets root to '{OptionValueCheck.ToQuoted(value)}': {OptionValues.Boolean.DescribeNeither()}, so the search for a parent .editorconfig continues."
 				);
 			}
 
@@ -367,8 +382,32 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			return;
 		}
 
+		// Roslyn reads no key above the first section but `root` and the two that mark a global config, so neither does the tool.
+		// Only a key the tool reads is reported, so a key of another tool there never fails a strict check.
+		if (builder.Glob is null)
+		{
+			if (IsReadByTheTool(key))
+			{
+				AddProblem(
+					path,
+					lineNumber,
+					$"sets {OptionValueCheck.ToQuoted(key)} above its first section, where it applies to no file; it was ignored."
+				);
+			}
+
+			return;
+		}
+
 		builder.Add(key, value);
-		CheckKey(path, line: lineNumber, key, value, rawValue);
+		CheckKey(path, line: lineNumber, key, value);
+	}
+
+	/// <summary>Whether the tool reads the key: a Stanza key or severity line, or a width or indentation key.</summary>
+	private static bool IsReadByTheTool(string key)
+	{
+		return key.StartsWith(OptionKeys.StanzaPrefix, StringComparison.Ordinal)
+			|| key is OptionKeys.TabWidth or OptionKeys.IndentSize or OptionKeys.StandardMaxLineLength
+			|| key.StartsWith(OptionKeys.SeverityPrefix + "za", StringComparison.Ordinal);
 	}
 
 	/// <summary>This reader accepts <c>=</c> and <c>:</c>, and the key ends at whichever comes first.</summary>
@@ -390,10 +429,9 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 	private readonly record struct Problem(string Path, int? Line, string Message);
 
 	/// <summary>Gathers the sections of one file as its lines are read.</summary>
-	private sealed class SectionBuilder(string directory)
+	private sealed class SectionBuilder(string directory, Func<string, SectionTimeout> getTimeout)
 	{
 		private readonly List<EditorConfigSection> _sections = [];
-		private readonly Dictionary<string, string> _global = new(StringComparer.OrdinalIgnoreCase);
 
 		private Dictionary<string, string> _pending = new(StringComparer.OrdinalIgnoreCase);
 
@@ -419,31 +457,18 @@ internal sealed class EditorConfigReader(MarkupPaths paths, MarkupNotices notice
 			InUnreadableSection = glob is null;
 		}
 
-		public void Add(string key, string value)
-		{
-			if (Glob is null)
-				_global[key] = value;
-			else
-				_pending[key] = value;
-		}
+		public void Add(string key, string value) => _pending[key] = value;
 
 		public ParsedFile Build()
 		{
 			AddPendingSection();
-
-			// Keys written before the first section apply to every file, so they go first.
-			// The format requires every pair but `root` to sit under a section,
-			// so reading them at all is this tool's own leniency rather than the dialect's rule.
-			if (_global.Count > 0)
-				_sections.Insert(0, new(directory, "*", _global));
-
 			return new(IsRoot, _sections);
 		}
 
 		private void AddPendingSection()
 		{
 			if (Glob is not null && _pending.Count > 0)
-				_sections.Add(new(Directory: directory, Glob, Values: _pending));
+				_sections.Add(new(Directory: directory, Glob, Values: _pending, Timeout: getTimeout(Glob)));
 		}
 	}
 }

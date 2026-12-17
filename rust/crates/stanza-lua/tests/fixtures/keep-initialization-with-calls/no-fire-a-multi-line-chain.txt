@@ -1,0 +1,8 @@
+=== before ===
+local function start(config)
+  local server = Server.new(config)
+
+  server
+    :bind(8080)
+    :listen()
+end

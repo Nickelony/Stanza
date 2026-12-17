@@ -5,6 +5,7 @@ import type { Runs } from './classify.ts';
 import type { DependentBindingReader } from './dependentBindings.ts';
 import type { Environment } from './environment.ts';
 import type { ReceiverGroupReader } from './receivers.ts';
+import type { RegionPadding } from './regions.ts';
 import type { AddRuleName, KeepRuleName, RemoveRuleName, RuleName } from './ruleNames.ts';
 import type { Container, Gap, Unit } from './types.ts';
 
@@ -15,8 +16,14 @@ export type SectionReading = Pick<Reading, 'receiverGroupsOf' | 'dependentBindin
 export interface Reading {
 	readonly environment: Environment;
 
-	/** Tells whether a comment is an ESLint directive, a disable or enable comment, which a run of blank lines reads through. */
+	/** Tells whether a comment is an ESLint directive, a disable or enable comment, which a run of blank lines reads through, unless it opens or closes a suppression block that a suppression rule judges. */
 	readonly isEslintDirective: (comment: TSESTree.Comment) => boolean;
+
+	/**
+	 * Tells whether a comment is a region marker that a region rule judges, so no rule reads it as the heading of a unit:
+	 * a marker of a region while `separate-region-markers` is enabled, and a marker of an empty region while `remove-empty-regions` is enabled.
+	 */
+	readonly isRegionMarker: (comment: TSESTree.Comment) => boolean;
 	readonly receiverGroupsOf: ReceiverGroupReader;
 	readonly dependentBindingsOf: DependentBindingReader;
 
@@ -82,6 +89,7 @@ export interface RunHold {
 
 export interface Claimant {
 	readonly name: RuleName;
+	readonly regionPadding?: RegionPadding;
 
 	/** For a rule of the add order, the gaps it asks to separate; for a rule of the keep order, the gaps it keeps together. */
 	readonly claim?: Claim;

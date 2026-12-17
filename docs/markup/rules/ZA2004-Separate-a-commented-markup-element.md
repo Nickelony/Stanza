@@ -28,15 +28,16 @@ const string Project = """
 ```
 
 - The rule judges a [gap](../../Terms.md) only when neither neighboring element spans more than one line.
-  A gap beside a wrapped or multi-line element stays with [`ZA2001`](ZA2001-Separate-multi-line-markup-elements.md).
+  The [scope](../../csharp/options/stanza_markup_scope.md) and [listed elements](../../csharp/options/stanza_markup_separated_elements.md)
+  decide which gaps count as multi-line and fall outside this rule.
 - A comment or processing instruction counts, and it has to stand on the line directly above the element, with no blank line between them.
 - The blank line goes above the first line of a run of comment lines, never between the comment and the element.
 - The rule stays quiet for the first child of a container, for a gap that already holds a blank line,
   and for a comment that trails the earlier element on its line.
   A comment on its own line below that trailing comment still fires.
-- Where [`ZA2003`](ZA2003-Keep-single-line-markup-elements-together.md) is [enabled](../../Terms.md),
-  it removes the blank line above such a comment and this rule writes nothing, so the two never undo each other.
-  A `#pragma` that silences `ZA2003` over a literal hands its gaps back to this rule.
+- Where a file [enables](../../Terms.md) this rule and [`ZA2003`](ZA2003-Keep-single-line-markup-elements-together.md),
+  this rule owns the gap above a leading comment or processing instruction. `ZA2003` keeps the other single-line elements together.
+  A `#pragma` that silences `ZA2004` over a literal lets `ZA2003` remove the blank line there.
 - The analyzer reads only the raw string literals that [`stanza_markup_literals`](../../csharp/options/stanza_markup_literals.md) picks, by default those marked as XML.
   No [level](../../csharp/Presets.md) enables the rule, so there only its own severity line does, the line `stanza-markup` reads too.
 - Unlike `ZA2001`, the [`stanza-markup`](../../../dotnet/src/Nickelony.Stanza.Markup/README.md) tool applies this rule only where a file enables it.

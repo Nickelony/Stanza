@@ -16,7 +16,7 @@ else
 	Skip();
 }
 
-// After
+// After - with ZA0001 enabled
 if (root is null)
 {
 	return;
@@ -47,7 +47,11 @@ else if (root.IsEmpty)
 - An empty `else` stays.
 - The statements join the block around the chain, so the `else` stays when that block reads a name they declare.
   Those names are a local, a local function, a label, and a variable that an `out` argument, a pattern or a deconstruction declares.
-- Disabled text that holds such a name counts as a read, because another view reads it as code.
+- An identifier in disabled text counts as a read, even if it uses a Unicode escape.
+  For example, a local named `field` could hide the field in `return \u0066ield;` in another [view](../../Terms.md).
+- When the block contains a `goto`, the rule keeps the `else` if its statements declare a name
+  and contain a lambda, anonymous method, local function or query.
+  A jump back to the declaration could make callbacks from separate visits share a variable.
 - A name that the condition of the `if` declares is in that block already, so it is no obstacle.
 - A `using` declaration, also one behind a label, stays in its `else`, as it would be disposed later in the block around.
 - An `if` inside the `else` of another `if` that this rule reports waits for the outer one, so a Fix All never moves a name twice.

@@ -1,0 +1,8 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: keep-attribute-with-item (DeleteLines { lines: 1..2 })
+line 4: keep-attribute-with-item (DeleteLines { lines: 3..4 })
+line 8: keep-attribute-with-item (DeleteLines { lines: 7..8 })
+line 14: keep-attribute-with-item (DeleteLines { lines: 13..14 })

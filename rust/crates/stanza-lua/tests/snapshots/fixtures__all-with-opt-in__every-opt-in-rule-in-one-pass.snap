@@ -1,0 +1,23 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 3: keep-guard-clauses-together (DeleteLines { lines: 2..3 })
+line 11: separate-checked-stanzas (InsertBlankLine { before: 10 })
+line 12: keep-guard-with-binding (DeleteLines { lines: 11..12 })
+line 14: separate-checked-stanzas (InsertBlankLine { before: 13 })
+line 21: keep-jump-with-binding (DeleteLines { lines: 20..21 })
+line 27: separate-narrowing-assertion-stanzas (InsertBlankLine { before: 26 })
+line 28: keep-assertion-with-binding (DeleteLines { lines: 27..28 })
+line 35: keep-dependent-bindings-together (DeleteLines { lines: 34..35 })
+line 37: keep-dependent-bindings-together (DeleteLines { lines: 36..37 })
+line 39: separate-declaration-runs (InsertBlankLine { before: 38 })
+line 44: keep-initialization-with-calls (DeleteLines { lines: 43..44 })
+line 51: keep-accumulator-with-loop (DeleteLines { lines: 50..51 })
+line 61: keep-statement-runs-together (DeleteLines { lines: 60..61 })
+line 63: keep-statement-runs-together (DeleteLines { lines: 62..63 })
+line 69: separate-receiver-groups (InsertBlankLine { before: 68 })
+line 70: keep-receiver-groups-together (DeleteLines { lines: 69..70 })
+line 72: separate-receiver-groups (InsertBlankLine { before: 71 })
+line 78: separate-clause-keywords (InsertBlankLine { before: 77 })
+line 85: separate-multi-line-arguments (InsertBlankLine { before: 84 })

@@ -13,6 +13,94 @@ namespace Nickelony.Stanza.Analyzers.Tests.Bodies;
 public sealed class UseBlockBodyForMultiLineMemberTests
 {
 	[TestMethod]
+	[DataRow("")]
+	[DataRow("#define A\n")]
+	public async Task AConditionalReturnTypeOrAsyncModifierKeepsTheArrow(string view)
+	{
+		string source =
+			view
+			+ """
+				using System.Threading.Tasks;
+				class C
+				{
+					static int Value(int n) => n;
+
+				#if A
+					static void
+				#else
+					static int
+				#endif
+					Pick() => Value(
+						1);
+
+				#if A
+					async
+				#endif
+					Task Read() => Task.FromResult(
+						1);
+
+					static
+				#if A
+					async
+				#endif
+					Task Write() => Task.FromResult(
+						1);
+				}
+				""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<UseBlockBodyForMultiLineMemberAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.UseBlockBodyForMultiLineMember)
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	public async Task AWholeConditionalMemberStillGetsABlock()
+	{
+		const string source = """
+			class C
+			{
+				int Value(int n) => n;
+			#if A
+				void Pick() => Value(
+					1);
+			#else
+				int Pick() => Value(
+					1);
+			#endif
+			}
+			""";
+
+		const string fixedSource = """
+			class C
+			{
+				int Value(int n) => n;
+			#if A
+				void Pick() => Value(
+					1);
+			#else
+				int Pick()
+				{
+					return Value(
+					1);
+				}
+			#endif
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<UseBlockBodyForMultiLineMemberAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.UseBlockBodyForMultiLineMember)
+			);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
 	public async Task AMemberWhoseBodyCannotBeIndentedIsLeftAlone()
 	{
 		const string source = """
@@ -683,15 +771,118 @@ public sealed class UseBlockBodyForMultiLineMemberTests
 	}
 
 	[TestMethod]
+	[DataRow("")]
+	[DataRow("#define A\n")]
+	public async Task AConditionalTaskAliasOrAnEarlierAsyncModifierCanChangeTheReturn(string view)
+	{
+		string source =
+			view
+			+ """
+				#nullable enable
+				using System.Threading.Tasks;
+				#if A
+				using Result = System.Threading.Tasks.Task;
+				#else
+				using Result = System.Threading.Tasks.Task<int>;
+				#endif
+				class C
+				{
+					static async Result Read() => await Task.FromResult(
+						1);
+
+					static async Result? ReadOptional() => await Task.FromResult(
+						1);
+
+				#if A
+					async
+				#endif
+				#if B
+					Task Run() => Task.Delay(1);
+				#else
+					Task Run() => Task.FromResult(
+						1);
+				#endif
+				#if A
+					async
+				#endif
+				#if !B
+					Task Load() => Task.FromResult(
+						1);
+				#endif
+				}
+				""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<UseBlockBodyForMultiLineMemberAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.UseBlockBodyForMultiLineMember)
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("")]
+	[DataRow("#define A\n")]
+	public async Task AConditionalStaticModifierKeepsTheReturnInBothViews(string view)
+	{
+		const string header = """
+			using System.Threading.Tasks;
+			class C
+			{
+			#if A
+				static
+			#endif
+			#if !B
+
+			""";
+
+		string source =
+			view
+			+ header
+			+ """
+					Task Run() => Task.FromResult(
+						1);
+				#endif
+				}
+				""";
+
+		string fixedSource =
+			view
+			+ header
+			+ """
+					Task Run()
+					{
+						return Task.FromResult(
+						1);
+					}
+				#endif
+				}
+				""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<UseBlockBodyForMultiLineMemberAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.UseBlockBodyForMultiLineMember)
+			);
+
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
 	public async Task AnAsyncTaskTypeWrittenThroughAnAliasStillReturnsItsValue()
 	{
 		const string source = """
+			#nullable enable
 			using System.Threading.Tasks;
 			using Work = System.Threading.Tasks.Task<int>;
 
 			class C
 			{
 				int Build(int value) => value;
+
+				async Work? LoadOptional(
+					int value) => Build(value);
 
 				async Work Load(
 					int value) => Build(value);
@@ -699,12 +890,19 @@ public sealed class UseBlockBodyForMultiLineMemberTests
 			""";
 
 		const string fixedSource = """
+			#nullable enable
 			using System.Threading.Tasks;
 			using Work = System.Threading.Tasks.Task<int>;
 
 			class C
 			{
 				int Build(int value) => value;
+
+				async Work? LoadOptional(
+					int value)
+				{
+					return Build(value);
+				}
 
 				async Work Load(
 					int value)
@@ -720,7 +918,7 @@ public sealed class UseBlockBodyForMultiLineMemberTests
 				TestRuleSets.Only(DiagnosticDescriptors.UseBlockBodyForMultiLineMember)
 			);
 
-		Assert.HasCount(1, result.Diagnostics);
+		Assert.HasCount(2, result.Diagnostics);
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
@@ -1304,7 +1502,10 @@ public sealed class UseBlockBodyForMultiLineMemberTests
 		AnalyzerRunResult result =
 			await RoslynTestHarness.ReportAsync<UseBlockBodyForMultiLineMemberAnalyzer>(
 				source,
-				TestRuleSets.OnSuppressingAllOthers([DiagnosticDescriptors.UseBlockBodyForMultiLineMember])
+
+				TestRuleSets.OnSuppressingAllOthers([
+					DiagnosticDescriptors.UseBlockBodyForMultiLineMember,
+				])
 			);
 
 		Assert.HasCount(1, result.Diagnostics);

@@ -1,0 +1,65 @@
+=== return-gaps ===
+unrelated
+=== before ===
+local function receiver()
+  result:normalize()
+  return result
+end
+
+local function argument()
+  validate(result)
+  return wrap(result)
+end
+
+local function assignment()
+  result = new()
+  return result
+end
+
+local function closure()
+  visit(function() result:save() end)
+  return result
+end
+
+local function several()
+  use_value(result); audit()
+  return other, result
+end
+
+local function ignored()
+  audit()
+  -- stanza: ignore separate-jump-statements
+  return result
+end
+
+local function bare()
+  audit()
+  return
+end
+
+while true do
+  audit()
+  break
+end
+
+local function declare(M, active)
+  if active then function M:foo() end end
+  return M
+end
+
+local function capture(M)
+  local fn = function() function M.foo() end end
+  return M
+end
+
+local function build(M)
+  use_value(M)
+  return function() function M:foo() end end
+end
+
+local function intentional_gap(result)
+  result:refresh()
+  result:normalize()
+
+  return result
+end

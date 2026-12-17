@@ -1,0 +1,34 @@
+=== before ===
+local a = 1
+-- stylua: ignore start
+local function one()
+  work()
+end
+local function two()
+  work()
+end
+-- stylua: ignore end
+local function three()
+  work()
+end
+local function four()
+  work()
+end
+=== after ===
+local a = 1
+-- stylua: ignore start
+local function one()
+  work()
+end
+local function two()
+  work()
+end
+-- stylua: ignore end
+
+local function three()
+  work()
+end
+
+local function four()
+  work()
+end

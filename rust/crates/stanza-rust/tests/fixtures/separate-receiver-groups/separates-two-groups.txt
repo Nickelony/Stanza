@@ -1,0 +1,17 @@
+=== receiver-roots ===
+item, other
+=== before ===
+fn run(item: &mut Item, other: &mut Item) {
+    item.call1();
+    item.call2();
+    other.call1();
+    other.call2();
+}
+=== after ===
+fn run(item: &mut Item, other: &mut Item) {
+    item.call1();
+    item.call2();
+
+    other.call1();
+    other.call2();
+}

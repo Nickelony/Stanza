@@ -53,7 +53,7 @@ internal static class NullCheckEdits
 	/// </remarks>
 	public static ImmutableArray<TextChange> CreatePattern(BinaryExpressionSyntax comparison)
 	{
-		if (FindComparedOperand(comparison) is not { } operand)
+		if (FindComparedOperand(comparison) is not { } operand || IsSplit(comparison))
 			return [];
 
 		string pattern = comparison.IsKind(SyntaxKind.NotEqualsExpression) ? "is not" : "is";
@@ -81,7 +81,7 @@ internal static class NullCheckEdits
 	/// </remarks>
 	public static ImmutableArray<TextChange> CreateEqualityCheck(IsPatternExpressionSyntax check)
 	{
-		if (FindNullTest(check.Pattern) is not { } inner)
+		if (FindNullTest(check.Pattern) is not { } inner || IsSplit(check))
 			return [];
 
 		bool negated = check.Pattern is UnaryPatternSyntax;
@@ -101,6 +101,29 @@ internal static class NullCheckEdits
 		TextChange change = new(TextSpan.FromBounds(check.IsKeyword.SpanStart, end), comparison);
 
 		return NeedsParentheses(check) ? [CreateInsertion(check.SpanStart, "("), change, CreateInsertion(check.Span.End, ")")] : [change];
+	}
+
+	/// <summary>A branch may hold the whole check, but a shared operator can bind to different operands.</summary>
+	private static bool IsSplit(ExpressionSyntax check)
+	{
+		if (!check.SyntaxTree.GetRoot().ContainsDirectives)
+			return false;
+
+		if (
+			check.ContainsDirectives
+			&& check.DescendantTrivia(check.Span, static child => child.ContainsDirectives).Any(StanzaSyntax.IsConditionalDirective)
+		)
+		{
+			return true;
+		}
+
+		// A disabled receiver can precede the first token, and a pattern can continue past the last.
+		return check.GetLeadingTrivia().LastOrDefault(StanzaSyntax.IsConditionalDirective).IsKind(SyntaxKind.EndIfDirectiveTrivia)
+			|| check
+				.GetLastToken()
+				.GetNextToken()
+				.LeadingTrivia.FirstOrDefault(StanzaSyntax.IsConditionalDirective)
+				.IsKind(SyntaxKind.IfDirectiveTrivia);
 	}
 
 	/// <summary>A space, unless whitespace or a line break stands right before the token.</summary>

@@ -1,6 +1,6 @@
 # separate-member-groups
 
-**Level: moderate.**
+**Level: stanza.**
 Separates a run of two or more neighboring members of one kind from the members beside it.
 
 ```ts
@@ -34,3 +34,7 @@ class Widget {
 ## C# counterpart
 
 [ZA0017 - Separate member groups](../../csharp/rules/ZA0017-Separate-member-groups.md).
+
+## Rust counterpart
+
+[`separate-item-groups`](../../rust/rules/separate-item-groups.md).

@@ -53,3 +53,11 @@ The [configuration page](../Configuration.md#receiver-groups) defines selector n
 ## JS counterpart
 
 [`keep-receiver-groups-together`](../../js/rules/keep-receiver-groups-together.md).
+
+## Rust counterpart
+
+[`keep-receiver-groups-together`](../../rust/rules/keep-receiver-groups-together.md).
+
+## Lua counterpart
+
+[`keep-receiver-groups-together`](../../lua/rules/keep-receiver-groups-together.md).

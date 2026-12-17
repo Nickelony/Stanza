@@ -11,19 +11,27 @@ import type { ImportedFile } from './types.ts';
 /** The button that opens the file picker, and applies the file it picks to the form after the visitor confirms. */
 export function ImportButton({ onImported }: { onImported(imported: ImportedFile): void }) {
 	const { catalog, store } = usePage();
-	const input = useRef<HTMLInputElement>(null);
 
-	const apply = async (file: File): Promise<void> => {
-		const config = store.get().config;
+	const input = useRef<HTMLInputElement>(null);
+	const latest = useRef(0);
+	const isCurrent = (choice: number) => input.current !== null && choice === latest.current;
+
+	const apply = async (file: File, choice: number): Promise<void> => {
 		const tooLarge = sizeRefusal(file.size);
 
 		if (tooLarge !== null) {
-			onImported({ name: file.name, result: refusal(config, tooLarge) });
+			onImported({ name: file.name, result: refusal(store.get().config, tooLarge) });
 			return;
 		}
 
-		// A file of bytes that are no text still reads as a string; the import refuses it by what it holds.
-		const result = importEditorConfig(catalog, await file.text(), config);
+		const text = await file.text();
+
+		if (!isCurrent(choice)) {
+			return;
+		}
+
+		const config = store.get().config;
+		const result = importEditorConfig(catalog, text, config);
 
 		if (result.refused !== null) {
 			onImported({ name: file.name, result });
@@ -49,7 +57,13 @@ export function ImportButton({ onImported }: { onImported(imported: ImportedFile
 		}
 
 		if (file) {
-			apply(file).catch(() => onImported({ name: file.name, result: refusal(store.get().config, 'The file could not be read.') }));
+			const choice = ++latest.current;
+
+			apply(file, choice).catch(() => {
+				if (isCurrent(choice)) {
+					onImported({ name: file.name, result: refusal(store.get().config, 'The file could not be read.') });
+				}
+			});
 		}
 	};
 

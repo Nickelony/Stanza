@@ -1,0 +1,33 @@
+=== before ===
+struct Buffer {
+    first: u8,
+    /// The size of the buffer.
+    size: usize,
+    // A plain comment.
+    /// The read position.
+    position: usize,
+}
+
+enum Shape {
+    Dot,
+    /// A square of one side.
+    Square(u32),
+}
+=== after ===
+struct Buffer {
+    first: u8,
+
+    /// The size of the buffer.
+    size: usize,
+
+    // A plain comment.
+    /// The read position.
+    position: usize,
+}
+
+enum Shape {
+    Dot,
+
+    /// A square of one side.
+    Square(u32),
+}

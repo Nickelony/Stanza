@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: separate-documented-siblings (InsertBlankLine { before: 2 })
+line 6: separate-documented-siblings (InsertBlankLine { before: 4 })

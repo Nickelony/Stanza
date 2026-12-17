@@ -1,0 +1,18 @@
+=== receiver-roots ===
+db
+=== before ===
+local function run(db)
+  prepare()
+  db.hits += 1
+  db.misses -= 1
+  finish()
+end
+=== after ===
+local function run(db)
+  prepare()
+
+  db.hits += 1
+  db.misses -= 1
+
+  finish()
+end

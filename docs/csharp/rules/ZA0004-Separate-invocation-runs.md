@@ -1,6 +1,6 @@
 # ZA0004 - Separate invocation runs
 
-**Suggestion, on by default.**
+**Suggestion, off by default.**
 Separates a [run](../../Terms.md) of two or more neighboring calls of one method from its neighbors.
 
 ```csharp

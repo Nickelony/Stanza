@@ -94,6 +94,7 @@ def test_a_named_call_binds_its_arguments_as_the_call_it_replaces() -> None:
 
     for case in range(1200):
         shape = _SHAPES[case % len(_SHAPES)]
+
         parameters, keywords = _random_parameters(rng)
         positional, chosen = _random_call(rng, keywords, "**extra" in parameters)
 
@@ -112,7 +113,6 @@ def test_a_named_call_binds_its_arguments_as_the_call_it_replaces() -> None:
 
         fixed = fix(text, Config.create("none", enable=["ZA3501", "ZA3502"], options=options)).text
         before = _run(text)
-
         if before is None or fixed == text:
             continue
 
@@ -173,6 +173,7 @@ def test_a_named_call_of_a_generated_record_binds_its_arguments_as_the_call_it_r
     for case in range(600):
         kind = "dataclass" if case % 2 else "named tuple"
         declaration, fields = _random_record(rng, kind)
+
         count = fields if rng.random() < 0.7 else rng.randint(1, 5)
         arguments = ", ".join(rng.choice(["True", "False", "1", "2", "'s'", "p0"]) for _ in range(count))
         text = f"from dataclasses import dataclass\nfrom typing import NamedTuple\n{_GLOBALS}{declaration}made = C({arguments})\n"
@@ -180,7 +181,6 @@ def test_a_named_call_of_a_generated_record_binds_its_arguments_as_the_call_it_r
 
         fixed = fix(text, Config.create("none", enable=["ZA3501", "ZA3502"], options=options)).text
         before = _run_record(text)
-
         if before is None or fixed == text:
             continue
 

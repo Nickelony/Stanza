@@ -9,16 +9,19 @@ so no tool undoes the lines another one wrote.
 The tool needs the .NET 8 runtime or a later one, git, and a .NET SDK that builds the solution.
 The SDK must meet the floor in the [analyzer package installation](https://github.com/Nickelony/Stanza/blob/main/dotnet/src/Nickelony.Stanza.Analyzers/README.md#installation), because below it the Stanza rules never load.
 
+Replace the example `1.0.0-rc.1` with a version published on NuGet.
+For the latest stable release, omit `--version 1.0.0-rc.1`.
+
 ```text
-dotnet tool install --global Nickelony.Stanza.Format
+dotnet tool install --global Nickelony.Stanza.Format --version 1.0.0-rc.1
 stanza-format
 ```
 
-As a local tool in a repository:
+For a local install, skip `dotnet new tool-manifest` if the repository already has a manifest.
 
 ```text
 dotnet new tool-manifest
-dotnet tool install Nickelony.Stanza.Format
+dotnet tool install Nickelony.Stanza.Format --version 1.0.0-rc.1
 dotnet stanza-format
 ```
 
@@ -28,7 +31,7 @@ the [command reference](https://github.com/Nickelony/Stanza/blob/main/docs/cshar
 
 ```text
 dotnet tool install csharpier
-dotnet tool install Nickelony.Stanza.Markup
+dotnet tool install Nickelony.Stanza.Markup --version 1.0.0-rc.1
 ```
 
 ## Usage
@@ -41,6 +44,8 @@ dotnet tool install Nickelony.Stanza.Markup
 - `stanza-format --include src/App` keeps any of these runs to a file or a directory,
   and `--all --include src/App` formats every file there;
   the [`--include` section](https://github.com/Nickelony/Stanza/blob/main/docs/csharp/Format-command-reference.md#include) says which files it selects.
+- `stanza-format --check --exclude "**/Generated/**"` skips directories named `Generated`.
+  Repeat [`--exclude`](https://github.com/Nickelony/Stanza/blob/main/docs/csharp/Format-command-reference.md#exclude) for more patterns.
 
 The path is a solution file or a directory that holds one, and the working directory is the default.
 The [command reference](https://github.com/Nickelony/Stanza/blob/main/docs/csharp/Format-command-reference.md) lists the steps, the options and the exit codes.

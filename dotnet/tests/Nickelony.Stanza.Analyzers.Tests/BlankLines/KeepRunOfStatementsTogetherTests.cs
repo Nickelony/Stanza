@@ -15,7 +15,6 @@ namespace Nickelony.Stanza.Analyzers.Tests.BlankLines;
 public sealed class KeepRunOfStatementsTogetherTests
 {
 	// Each row is two statements of one run that a blank line sets apart, with the rule it needs besides this one.
-	// The declaration, invocation and assertion rules ship on and need none, and every row turns the same-type rule on, which ships off.
 	public static IEnumerable<object[]> JoinedRuns { get; } =
 	[
 		[
@@ -370,6 +369,38 @@ public sealed class KeepRunOfStatementsTogetherTests
 				""",
 		],
 	];
+
+	[TestMethod]
+	public async Task MergingShapesPreservesTwoSectionsOfTwoDeclarations()
+	{
+		const string source = """
+			class C
+			{
+				void M()
+				{
+					var (a, b) = (1, 2);
+					var (c, d) = (3, 4);
+
+					var value = 5;
+					var other = 6;
+				}
+			}
+			""";
+
+		IReadOnlyDictionary<string, ReportDiagnostic> rules = TestRuleSets.Only(
+			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
+			DiagnosticDescriptors.KeepRunOfStatementsTogether
+		);
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.ReportAsync<KeepRunOfStatementsTogetherAnalyzer>(
+				source,
+				rules,
+				new Dictionary<string, string> { ["stanza_declaration_shapes"] = "merge" }
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
 
 	// The window of a run holds the blank lines that stand asked for beside it, so the run is charged only for those it adds.
 	// Here two blank lines go and one is written, though the window also holds the blank line asked for below the strings.
@@ -1039,6 +1070,49 @@ public sealed class KeepRunOfStatementsTogetherTests
 		AnalyzerRunResult result = await RunAsync(source, []);
 
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
+	}
+
+	[TestMethod]
+	public async Task ManyShortRunsShareOneListOfWrittenBoundaries()
+	{
+		const int groups = 64;
+
+		string BuildSource(string inside, string between)
+		{
+			IEnumerable<string> runs = Enumerable
+				.Range(0, groups)
+				.Select(index =>
+					string.Join(
+						inside,
+
+						Enumerable
+							.Range(0, 3)
+							.Select(item =>
+								index % 2 == 0
+									? $"int x{index}_{item} = 1;"
+									: $"string x{index}_{item} = \"\";"
+							)
+					)
+				);
+
+			return "class C\n{\nvoid Run()\n{\n" + string.Join(between, runs) + "\n}\n}\n";
+		}
+
+		string source = BuildSource(inside: "\n\n", between: "\n");
+		string fixedSource = BuildSource(inside: "\n", between: "\n\n");
+
+		AnalyzerRunResult result = await RoslynTestHarness.RunFixAllAsync(source, Rules([]));
+
+		Assert.HasCount(groups * 2, result.Diagnostics);
+		RoslynTestHarness.AssertFixedText(fixedSource, result);
+
+		// Count each string once, even where every gap carries a reference to it.
+		int characters = result
+			.Diagnostics.SelectMany(static diagnostic => diagnostic.Properties.Values)
+			.Distinct<string?>(ReferenceEqualityComparer.Instance)
+			.Sum(static value => value?.Length ?? 0);
+
+		Assert.IsLessThan(source.Length, characters);
 	}
 
 	// Two runs of a container are fixed together by a Fix All, and the blank line between them is written once.
@@ -1782,13 +1856,7 @@ public sealed class KeepRunOfStatementsTogetherTests
 		);
 
 		string fixedSource = Method(
-			string.Join(
-				"\n",
-
-				indexes.Select(index =>
-					Group(index, joined: index == 0)
-				)
-			)
+			string.Join("\n", indexes.Select(index => Group(index, joined: index == 0)))
 		);
 
 		string settledSource = Method(
@@ -1908,6 +1976,10 @@ public sealed class KeepRunOfStatementsTogetherTests
 		DiagnosticDescriptor[] on =
 		[
 			DiagnosticDescriptors.KeepRunOfStatementsTogether,
+			DiagnosticDescriptors.SeparateDeclarationRuns,
+			DiagnosticDescriptors.SeparateInvocationRuns,
+			DiagnosticDescriptors.SeparateAssertionRuns,
+			DiagnosticDescriptors.SeparateMultiLineConstructs,
 			DiagnosticDescriptors.SeparateSameTypeDeclarationRuns,
 			.. alsoOn,
 		];

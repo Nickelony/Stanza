@@ -118,6 +118,7 @@ def test_a_selected_call_and_await_share_one_receiver_run(receiver: str, selecte
 
 @pytest.mark.parametrize(
     "source",
+
     [
         "dbs[0].add()\n\ndbs[1].save()\n",
         "get_db().add()\n\nget_db().save()\n",
@@ -143,6 +144,7 @@ def test_supported_direct_owners_keep_their_calls(receiver: str) -> None:
 
 @pytest.mark.parametrize(
     ("roots", "receiver", "selected"),
+
     [
         (("self.db",), "self.db", True),
         (("*.db",), "self.db", False),
@@ -190,6 +192,7 @@ def test_selective_receiver_keeping_leaves_logger_gaps_alone() -> None:
 
 @pytest.mark.parametrize(
     "source",
+
     [
         "db.a()\ndb.b()\n\ndb.c()\ndb.d()\n",
         "db.a()\ndb.b()\n\ndb.c()\n\ndb.d()\ndb.e()\n",
@@ -222,7 +225,6 @@ def test_individual_receiver_fixes_and_batch_fixes_agree(reverse: bool) -> None:
 
     for _ in range(10):
         findings = lint(current, config)
-
         if not findings:
             break
 
@@ -295,6 +297,31 @@ def test_same_line_receiver_operations_do_not_form_a_run_across_a_joined_gap() -
         assert fix_with(source, *rules, options=receiver_options()) == source
 
 
+@pytest.mark.parametrize("comparison", ["root", "path"])
+def test_a_call_sharing_its_line_with_either_neighbor_stays_out_of_receiver_groups(
+    comparison: ReceiverComparison,
+) -> None:
+    options = receiver_options(comparison, ("item",))
+
+    for source in (
+        "start(); item.id.load()\nitem.id.save()\nfinish()\n",
+        "start()\nitem.id.load()\nitem.id.save(); finish()\n",
+    ):
+        spaced = source.replace("\nitem.id.save()", "\n\nitem.id.save()")
+
+        assert fix_with(source, "ZA3004", options=options) == source
+        assert fix_with(source, "ZA3010", options=options) == source
+        assert fix_with(spaced, "ZA3064", options=options) == spaced
+
+
+def test_a_selected_receiver_joins_different_subscription_calls_when_subscription_runs_are_off() -> None:
+    source = "start()\nsaved.connect(on_saved)\nsaved.disconnect(on_saved)\nfinish()\n"
+    expected = "start()\n\nsaved.connect(on_saved)\nsaved.disconnect(on_saved)\n\nfinish()\n"
+
+    assert fix_with(source, "ZA3004") == source
+    assert fix_with(source, "ZA3004", options=receiver_options(roots=("saved",))) == expected
+
+
 def test_factory_receiver_evaluations_do_not_override_ordinary_await_grouping() -> None:
     source = "async def f():\n    prepare()\n    get_db().add(x)\n    await get_db().flush()\n    done()\n"
 
@@ -308,7 +335,9 @@ def test_a_multiline_selected_call_cannot_invent_a_run_with_one_following_await(
     for root in ("db", "cache"):
         for multi in (False, True):
             config = Config.create(
-                "moderate", disable=[] if multi else ["ZA3001"], options=receiver_options(roots=(root,))
+                "recommended",
+                enable=["ZA3004", *(["ZA3001"] if multi else [])],
+                options=receiver_options(roots=(root,)),
             )
 
             assert fix(source, config).text == source
@@ -318,6 +347,7 @@ def test_a_multiline_selected_call_cannot_invent_a_run_with_one_following_await(
 @pytest.mark.parametrize("separator", [False, True])
 @pytest.mark.parametrize(
     "generic",
+
     [
         [],
         ["ZA3004"],
@@ -328,6 +358,7 @@ def test_a_multiline_selected_call_cannot_invent_a_run_with_one_following_await(
 )
 @pytest.mark.parametrize(
     "operations",
+
     [
         ("db.a()", "db.b()", "db.c()", "db.d()"),
         ("db.field = 1", "db.b()", "db.c()", "db.field = 2"),
@@ -407,9 +438,10 @@ def test_only_an_enabled_receiver_keeper_protects_a_section_of_a_run(keeper: boo
     )
 
 
-@pytest.mark.parametrize("level", ["none", "strong"])
+@pytest.mark.parametrize("level", ["none", "stanza"])
 @pytest.mark.parametrize(
     ("keeper", "group"),
+
     [
         ("ZA3064", "db.open()\n\ndb.count = 1\n\nawait db.flush()"),
         ("ZA3061", "text = await read()\n\nlines = text.split()\n\nwords = count(lines)"),

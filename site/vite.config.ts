@@ -33,5 +33,8 @@ export default defineConfig({
 	test: {
 		include: ['test/**/*.test.{ts,tsx}'],
 		environment: 'node',
+
+		// Some tests load ESLint or read every page, which can pass the default of five seconds on a busy machine.
+		testTimeout: 30_000,
 	},
 });

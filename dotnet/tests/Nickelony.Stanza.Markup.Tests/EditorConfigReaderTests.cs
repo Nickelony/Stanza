@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nickelony.Stanza.Markup.Configuration;
 using Nickelony.Stanza.Markup.Core.Options;
@@ -59,8 +60,131 @@ public sealed class EditorConfigReaderTests
 		Assert.AreEqual(3, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
 	}
 
+	// A header that runs out of time is reported once, and the next path skips it instead of paying another second.
 	[TestMethod]
-	public void APreSectionKeyIsOverriddenByANamedSection()
+	public void AHeaderThatRunsOutOfTimeIsReportedOnce()
+	{
+		using TempDirectory directory = new();
+
+		string glob = string.Concat(Enumerable.Repeat("*a", 120)) + "c";
+
+		_ = directory.Write(
+			".editorconfig",
+			MarkupFixtures.EditorConfig($"[{glob}]\nstanza_markup_max_blank_lines = 3\n")
+		);
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices notices
+		);
+
+		foreach (int length in new[] { 200, 201 })
+		{
+			string path = Path.Combine(directory.Root, new string('a', length));
+			Assert.AreEqual(1, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
+		}
+
+		Assert.HasCount(1, notices.Items);
+		Assert.Contains("ran out of time matching a path", notices.Items[0].Message);
+	}
+
+	// Each .editorconfig that holds the slow header reports it once, so a nested file's section is never skipped in silence.
+	[TestMethod]
+	public void TheSameSlowHeaderInTwoFilesIsReportedForEach()
+	{
+		using TempDirectory directory = new();
+
+		string glob = string.Concat(Enumerable.Repeat("*a", 120)) + "c";
+		string section = $"[{glob}]\nstanza_markup_max_blank_lines = 3\n";
+
+		// Only the outer file is the root, so the nested one is read on top of it.
+		_ = directory.Write(".editorconfig", MarkupFixtures.EditorConfig(section));
+		_ = directory.Write(Path.Combine("sub", ".editorconfig"), section);
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices notices
+		);
+
+		foreach (int length in new[] { 200, 201 })
+		{
+			string path = Path.Combine(directory.Root, "sub", new string('a', length));
+			Assert.AreEqual(1, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
+		}
+
+		Assert.HasCount(2, notices.Items);
+		Assert.AreNotEqual(notices.Items[0].DisplayPath, notices.Items[1].DisplayPath);
+	}
+
+	// One file that holds the slow header twice reports it once, and its second section never pays the second either.
+	[TestMethod]
+	public void TheSameSlowHeaderTwiceInOneFileIsReportedOnce()
+	{
+		using TempDirectory directory = new();
+
+		string glob = string.Concat(Enumerable.Repeat("*a", 120)) + "c";
+		string section = $"[{glob}]\nstanza_markup_max_blank_lines = 3\n";
+
+		_ = directory.Write(
+			".editorconfig",
+			MarkupFixtures.EditorConfig($"{section}[*.json]\nindent_size = 4\n{section}")
+		);
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices notices
+		);
+
+		foreach (int length in new[] { 200, 201 })
+		{
+			string path = Path.Combine(directory.Root, new string('a', length));
+			Assert.AreEqual(1, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
+		}
+
+		Assert.HasCount(1, notices.Items);
+	}
+
+	// A file reached through a link is the same file, so its slow header is reported once and skipped through either spelling.
+	[TestMethod]
+	public void ASlowHeaderReachedThroughALinkIsReportedOnce()
+	{
+		using TempDirectory directory = new();
+
+		string glob = string.Concat(Enumerable.Repeat("*a", 120)) + "c";
+
+		_ = directory.Write(".editorconfig", MarkupFixtures.EditorConfig(string.Empty));
+
+		string nested = directory.Write(
+			Path.Combine("real", ".editorconfig"),
+			$"[{glob}]\nstanza_markup_max_blank_lines = 3\n"
+		);
+
+		string link = Path.Combine(directory.Root, "link");
+
+		if (!TempDirectory.TryCreateDirectoryLink(link, Path.GetDirectoryName(nested)!))
+		{
+			Assert.Inconclusive(
+				"This machine allows neither a symbolic link nor a junction for a directory."
+			);
+		}
+
+		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
+			directory.Root,
+			out MarkupNotices notices
+		);
+
+		foreach (string parent in new[] { "real", "link" })
+		{
+			string path = Path.Combine(directory.Root, parent, new string('a', 200));
+			Assert.AreEqual(1, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
+		}
+
+		Assert.HasCount(1, notices.Items);
+	}
+
+	// Roslyn reads no key above the first section but root and the two of a global config, so the tool warns and ignores it.
+	[TestMethod]
+	public void AKeyAboveTheFirstSectionIsReportedAndAppliesToNoFile()
 	{
 		using TempDirectory directory = new();
 
@@ -71,20 +195,27 @@ public sealed class EditorConfigReaderTests
 			".editorconfig",
 
 			MarkupFixtures.EditorConfig(
-				"stanza_markup_max_blank_lines = 0\n[*.xml]\n"
+				"is_global = false\nglobal_level = 1\nstanza_markup_max_blank_lines = 0\n[*.xml]\n"
 					+ "stanza_markup_max_blank_lines = 3\n"
 			)
 		);
 
 		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
 			directory.Root,
-			out _
+			out MarkupNotices notices
 		);
 
 		Assert.AreEqual(3, configuration.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
+		Assert.AreEqual(1, configuration.GetOptions(other, MarkupProfiles.Xml).MaxBlankLines);
 
-		// A file the section does not match keeps the key written before it.
-		Assert.AreEqual(0, configuration.GetOptions(other, MarkupProfiles.Xml).MaxBlankLines);
+		Assert.HasCount(1, notices.Items);
+
+		Assert.Contains(
+			"sets stanza_markup_max_blank_lines above its first section",
+			notices.Items[0].Message
+		);
+
+		Assert.AreEqual(5, notices.Items[0].Line);
 	}
 
 	[TestMethod]
@@ -575,7 +706,7 @@ public sealed class EditorConfigReaderTests
 	}
 
 	[TestMethod]
-	public void ASectionGlobIgnoresCaseAndReadsABackslashAsAnEscape()
+	public void ASectionGlobMatchesLetterCaseAndReadsABackslashAsAnEscape()
 	{
 		using TempDirectory directory = new();
 
@@ -598,7 +729,8 @@ public sealed class EditorConfigReaderTests
 
 		MarkupConfiguration upperCase = MarkupFixtures.CreateConfiguration(directory.Root, out _);
 
-		Assert.AreEqual(5, upperCase.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
+		// Roslyn matches letter case exactly, so the upper-case header reaches no lower-case path.
+		Assert.AreEqual(1, upperCase.GetOptions(path, MarkupProfiles.Xml).MaxBlankLines);
 	}
 
 	[TestMethod]
@@ -607,7 +739,7 @@ public sealed class EditorConfigReaderTests
 		using TempDirectory directory = new();
 		string path = directory.Write("sample.xml", string.Empty);
 
-		_ = directory.Write(".editorconfig", MarkupFixtures.EditorConfig("[file[^abc].xml]\n"));
+		_ = directory.Write(".editorconfig", MarkupFixtures.EditorConfig("[file[abc.xml]\n"));
 
 		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(
 			directory.Root,
@@ -619,15 +751,19 @@ public sealed class EditorConfigReaderTests
 		Assert.Contains("whose pattern is refused", notices.Items[0].Message);
 	}
 
+	// Roslyn reads a comma outside braces as no glob, so the section matches no file in the build either.
 	[TestMethod]
-	public void AnUndocumentedSectionClassIsReported()
+	public void ACommaOutsideBracesInASectionIsReported()
 	{
 		using TempDirectory directory = new();
 		string path = directory.Write("sample.xml", string.Empty);
 
 		_ = directory.Write(
 			".editorconfig",
-			MarkupFixtures.EditorConfig("[file[^abc].xml]\nstanza_markup_max_blank_lines = 7\n")
+
+			MarkupFixtures.EditorConfig(
+				"[sample.xml,other.xml]\nstanza_markup_max_blank_lines = 7\n"
+			)
 		);
 
 		MarkupConfiguration configuration = MarkupFixtures.CreateConfiguration(

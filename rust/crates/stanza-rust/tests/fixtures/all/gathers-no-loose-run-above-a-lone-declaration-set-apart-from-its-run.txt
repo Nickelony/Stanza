@@ -1,0 +1,25 @@
+=== before ===
+fn t(helpers: &H) {
+    CLI.set(false);
+
+    let conf = copy(&helpers.conf);
+
+    flag.set(true);
+
+    let db = Db::new(conf);
+    assert!(db.is_ok());
+    assert!(db.ready());
+}
+=== after ===
+fn t(helpers: &H) {
+    CLI.set(false);
+
+    let conf = copy(&helpers.conf);
+
+    flag.set(true);
+
+    let db = Db::new(conf);
+
+    assert!(db.is_ok());
+    assert!(db.ready());
+}

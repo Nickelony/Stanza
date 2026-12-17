@@ -10,6 +10,7 @@ import random
 import subprocess
 import sys
 import tokenize
+
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import cache
@@ -25,32 +26,31 @@ from nickelony_stanza.rules import ALL_RULES, CALL_RULES
 
 CORPUS = Path(__file__).parent / "corpus"
 SCRIPTS = Path(sys.executable).parent
-
-
 OPT_IN = [rule.code for rule in ALL_RULES if rule.level == "opt-in"]
 
-# The levels, and the strong level with every opt-in rule in three ways:
-# with the tight half of each pair, with the separating half of the clause pair, and with both halves of both pairs.
+# The levels, and the Stanza level with every opt-in rule in three ways:
+# with the tight half of each pair, with the separating half of the clause and docstring pairs,
+# and with both halves of every pair.
 CONFIGS = {
     "minimal": Config.create("minimal"),
-    "moderate": Config.create("moderate"),
-    "strong": Config.create("strong"),
-    "everything": Config.create("strong", enable=[code for code in OPT_IN if code != "ZA3201"]),
-    "everything separating": Config.create("strong", enable=OPT_IN),
-    "everything both halves": Config.create("strong", enable=[*OPT_IN, "ZA3111", "ZA3202"]),
+    "recommended": Config.create("recommended"),
+    "stanza": Config.create("stanza"),
+    "everything": Config.create("stanza", enable=[code for code in OPT_IN if code not in ("ZA3201", "ZA3801")]),
+    "everything separating": Config.create("stanza", enable=OPT_IN),
+    "everything both halves": Config.create("stanza", enable=[*OPT_IN, "ZA3111", "ZA3202", "ZA3905"]),
 }
-
 
 # The settings that change how the relationship rules group statements; a formatter owns none of those gaps,
 # so the tests of how a fix settles run them on every corpus file and the formatter tests on one.
 OPTION_VARIANTS = {
     "receiver roots": Options(receiver_roots=("*",)),
-    "receiver paths": Options(receiver_roots=("*",), receiver_comparison="path", declaration_shapes="split"),
-    "named receivers": Options(receiver_roots=("db",), receiver_comparison="path", declaration_shapes="split"),
+    "receiver paths": Options(receiver_roots=("*",), receiver_comparison="path", declaration_shapes="merge"),
+    "named receivers": Options(receiver_roots=("db",), receiver_comparison="path", declaration_shapes="merge"),
 }
 
 SETTLING_CONFIGS = {
     **CONFIGS,
+
     **{
         f"everything {name}": replace(CONFIGS["everything"], options=options)
         for name, options in OPTION_VARIANTS.items()
@@ -61,6 +61,18 @@ SETTLING_CONFIGS = {
 def without_call_rules(config: Config) -> Config:
     """Leaves the call rules out of a configuration, for a check that a formatter keeps every line as the fix wrote it."""
     return replace(config, rules=tuple(rule for rule in config.rules if rule not in CALL_RULES))
+
+
+def with_the_formatter_last(config: Config) -> Config:
+    """Gives a configuration the last word of the formatter, which swaps each rule the formatter undoes for its tight half."""
+    return Config.create(
+        config.level,
+        enable=config.enable,
+        disable=config.disable,
+        options=config.options,
+        report_only=config.report_only,
+        last_word="formatter",
+    )
 
 
 def config_for(rules: Iterable[str], options: Options | None = None) -> Config:
@@ -114,7 +126,6 @@ def fix_in_steps(text: str, config: Config, mode: str, rounds: int = 4) -> str:
     """
     for _ in range(rounds):
         findings = lint(text, config)
-
         if not findings:
             break
 
@@ -196,7 +207,6 @@ def _same_node(before: object, after: object) -> bool:
         kept = len(after.args)
         moved = len(before.args) - kept
         named = after.keywords[: max(moved, 0)]
-
         if moved < 0 or len(after.keywords) != moved + len(before.keywords) or any(k.arg is None for k in named):
             return False
 

@@ -1,0 +1,11 @@
+=== before ===
+local order = load(1)
+
+assert(order)
+-- Then the order ships.
+assert(order.id == 1)
+=== after ===
+local order = load(1)
+assert(order)
+-- Then the order ships.
+assert(order.id == 1)

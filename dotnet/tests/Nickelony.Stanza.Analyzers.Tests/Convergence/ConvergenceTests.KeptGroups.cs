@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nickelony.Stanza.Analyzers.Tests.Guards;
 using Nickelony.Stanza.Tests.Shared;
 
 namespace Nickelony.Stanza.Analyzers.Tests.Convergence;
@@ -26,13 +25,18 @@ public sealed partial class ConvergenceTests
 			.. PresetFiles
 				.ReadTable()
 				.ReadEnabled(level)
-				.Where(id => string.CompareOrdinal(id, "ZA0001") >= 0 && string.CompareOrdinal(id, "ZA0051") <= 0),
+				.Where(id =>
+					string.CompareOrdinal(id, "ZA0001") >= 0
+					&& string.CompareOrdinal(id, "ZA0051") <= 0
+				),
 
 			.. rules.Select(rule => rule.Id),
 		];
 
 		return TestRuleSets.OnSuppressingAllOthers([
-			.. TestRuleSets.Declared.Select(rule => rule.Descriptor).Where(rule => enabled.Contains(rule.Id)),
+			.. TestRuleSets
+				.Declared.Select(rule => rule.Descriptor)
+				.Where(rule => enabled.Contains(rule.Id)),
 		]);
 	}
 
@@ -41,8 +45,8 @@ public sealed partial class ConvergenceTests
 	public static IEnumerable<object[]> KeptGroupRows { get; } =
 	[
 		[
-			"a multi-line boundary moved above a kept pair is no loose gap for the gather rule",
-			"strong",
+			"a multi-line border displaced above a kept pair is no loose gap for the gather rule",
+			"stanza",
 			"ZA0058",
 			"stanza_max_loose_run_size=1",
 			"Audit();\nstring o = Find(id);\nif (o == null)\n{\n\tthrow new InvalidOperationException();\n}\n\nreturn o;",
@@ -50,8 +54,8 @@ public sealed partial class ConvergenceTests
 		],
 
 		[
-			"a multi-line boundary moved above a kept pair ends the declaration run there",
-			"strong",
+			"a multi-line border displaced above a kept pair ends the declaration run there",
+			"stanza",
 			"ZA0058",
 			"",
 			"Audit();\nvar name = id.ToString();\nvar order = Find(id);\n\nif (order == null)\n{\n\treturn null;\n}\n\nreturn order + name;",
@@ -60,7 +64,7 @@ public sealed partial class ConvergenceTests
 
 		[
 			"the declaration rule reads a dependent gap as joined before the keeper removes its blank line",
-			"strong",
+			"stanza",
 			"ZA0002,ZA0061",
 			"",
 			"var a = Find(id);\nstring b = a + text;\nstring c = Parse(text);\n\nstring d = c + text;\nreturn d;",
@@ -69,7 +73,7 @@ public sealed partial class ConvergenceTests
 
 		[
 			"the jump rule reads the stanza above a jump with the dependent gaps joined",
-			"strong",
+			"stanza",
 			"ZA0013,ZA0061",
 			"",
 			"var v = Find(id);\n\nvar w = Parse(v);\n\nvar x = Parse(w);\nif (w == null) return null;\nreturn w;",
@@ -78,7 +82,7 @@ public sealed partial class ConvergenceTests
 
 		[
 			"the assignment rule reads a receiver group as joined before the keeper removes its blank line",
-			"strong",
+			"stanza",
 			"ZA0009,ZA0064",
 			"stanza_receiver_roots=db",
 			"_total = id;\ndb.Count = 1;\n\ndb.Count = 2;\nreturn text;",
@@ -87,8 +91,8 @@ public sealed partial class ConvergenceTests
 
 		[
 			"the dependent bindings keeper writes no blank line inside a checked stanza",
-			"strong",
-			"ZA0012,ZA0061",
+			"stanza",
+			"ZA0023,ZA0061",
 			"",
 			"Audit();\nvar a = Parse(text);\n\nvar b = a.Trim();\nvar order = Find(id);\nif (order == null) return null;\nAudit();\nreturn order + b;",
 			"Audit();\n\nvar a = Parse(text);\nvar b = a.Trim();\n\nvar order = Find(id);\nif (order == null) return null;\n\nAudit();\nreturn order + b;",
@@ -96,8 +100,8 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a stanza that ends where the next starts asks for their shared gap once",
-			"strong",
-			"ZA0012",
+			"stanza",
+			"ZA0023,ZA0024",
 			"",
 			"Audit();\nArgumentNullException.ThrowIfNull(text);\nvar s = Find(id);\nDebug.Assert(s != null);\nAudit();\nreturn s;",
 			"Audit();\n\nArgumentNullException.ThrowIfNull(text);\n\nvar s = Find(id);\nDebug.Assert(s != null);\nAudit();\n\nreturn s;",
@@ -105,8 +109,8 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a body that opens with a throw helper asks for the gap below it once",
-			"moderate",
-			"ZA0012",
+			"recommended",
+			"ZA0023",
 			"",
 			"ArgumentNullException.ThrowIfNull(text);\nvar s = Find(id);\nDebug.Assert(s != null);\nAudit();\nreturn s;",
 			"ArgumentNullException.ThrowIfNull(text);\n\nvar s = Find(id);\nDebug.Assert(s != null);\nAudit();\nreturn s;",
@@ -114,7 +118,7 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a jump below a guard chain the chain keeper joins asks for its blank line",
-			"strong",
+			"stanza",
 			"ZA0057",
 			"stanza_guard_roots=Guard",
 			"var v = Find(id);\nif (v == null)\n{\n\treturn null;\n}\nGuard.NotNull(v);\nreturn v;",
@@ -124,7 +128,7 @@ public sealed partial class ConvergenceTests
 		[
 			"the checked stanza rule owns the gap above a kept group that the receiver rule asks for too",
 			"minimal",
-			"ZA0012,ZA0010,ZA0061",
+			"ZA0023,ZA0010,ZA0061",
 			"stanza_receiver_roots=*",
 			"var svc = new Svc();\nsvc.Write(id);\nsvc.Close();\nvar a = Find(id);\nstring b = a + text;\nif (b == null)\n{\n\treturn null;\n}\nreturn b;",
 			"var svc = new Svc();\n\nsvc.Write(id);\nsvc.Close();\n\nvar a = Find(id);\nstring b = a + text;\nif (b == null)\n{\n\treturn null;\n}\n\nreturn b;",
@@ -132,25 +136,25 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a declaration a keeper joins to the unit above it is no lone one, so its group gets no blank line above it",
-			"moderate",
-			"ZA0061",
+			"recommended",
+			"ZA0002,ZA0061",
 			"",
 			"Audit();\nvar a = Find(id);\nstring b = a + text;\nvar c = Parse(text);\nvar d = Parse(text);\nreturn d;",
 			"Audit();\nvar a = Find(id);\nstring b = a + text;\n\nvar c = Parse(text);\nvar d = Parse(text);\n\nreturn d;",
 		],
 
 		[
-			"a lone declaration above multi-line seeds is set apart at the moderate level whichever blank line is written first",
-			"moderate",
-			"ZA0063",
+			"a lone declaration above multi-line seeds is set apart with the declaration and multi-line rules whichever blank line is written first",
+			"recommended",
+			"ZA0001,ZA0002,ZA0063",
 			"",
 			"string v6 = id + text;\nvar v7 = Find(id);\nint n = 0;\nint m = 1;\nforeach (char item in v7)\n{\n\tn += item;\n\tm += n;\n}\nreturn null;",
 			"string v6 = id + text;\n\nvar v7 = Find(id);\n\nint n = 0;\nint m = 1;\nforeach (char item in v7)\n{\n\tn += item;\n\tm += n;\n}\n\nreturn null;",
 		],
 
 		[
-			"a lone declaration above multi-line seeds is set apart at the strong level whichever blank line is written first",
-			"strong",
+			"a lone declaration above multi-line seeds is set apart at the Stanza level whichever blank line is written first",
+			"stanza",
 			"ZA0063",
 			"",
 			"string v6 = id + text;\nvar v7 = Find(id);\nint n = 0;\nint m = 1;\nforeach (char item in v7)\n{\n\tn += item;\n\tm += n;\n}\nreturn null;",
@@ -159,7 +163,7 @@ public sealed partial class ConvergenceTests
 
 		[
 			"a lone declaration above a guarded dependent group is set apart whichever blank line is written first",
-			"strong",
+			"stanza",
 			"ZA0058,ZA0061",
 			"",
 			"Audit();\nstring v7 = id + text;\nvar a = Find(id);\nvar b = Parse(a);\nif (b == null)\n{\n\treturn null;\n}\nreturn v7;",
@@ -189,22 +193,44 @@ public sealed partial class ConvergenceTests
 		{
 			DiagnosticOptions = AtLevelWith(
 				level,
-				[.. ids.Split(',').Select(id => TestRuleSets.Declared.Single(rule => rule.Descriptor.Id == id).Descriptor)]
+
+				[
+					.. ids.Split(',')
+						.Select(id =>
+							TestRuleSets
+								.Declared.Single(rule => rule.Descriptor.Id == id)
+								.Descriptor
+						),
+				]
 			),
 
-			AnalyzerConfigOptions = keys.Length == 0
-				? null
-				: keys.Split(';').Select(pair => pair.Split('=')).ToDictionary(keySelector: pair => pair[0], elementSelector: pair => pair[1]),
+			AnalyzerConfigOptions =
+				keys.Length == 0
+					? null
+					: keys.Split(';')
+						.Select(pair => pair.Split('='))
+						.ToDictionary(
+							keySelector: pair => pair[0],
+							elementSelector: pair => pair[1]
+						),
 		};
 
-		RoslynTestHarness.AssertEachGapIsClaimedOnce(await RoslynTestHarness.ReportAsync(source, options));
-		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(expected: fixedSource, source, options, name);
+		RoslynTestHarness.AssertEachGapIsClaimedOnce(
+			await RoslynTestHarness.ReportAsync(source, options)
+		);
+
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: fixedSource,
+			source,
+			options,
+			name
+		);
 	}
 
-	// The example of the ZA0012 page, which the rule writes alone at either level that holds the rules beside it.
+	// The example of the ZA0023 page, which the rule writes alone at either level that holds the rules beside it.
 	[TestMethod]
-	[DataRow("moderate")]
-	[DataRow("strong")]
+	[DataRow("recommended")]
+	[DataRow("stanza")]
 	public async Task TheCheckedStanzaPageExampleIsWhatTheLevelWrites(string level)
 	{
 		const string source = """
@@ -264,13 +290,19 @@ public sealed partial class ConvergenceTests
 			DiagnosticOptions = AtLevelWith(level, DiagnosticDescriptors.SeparateCheckedStanza),
 		};
 
-		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(expected: fixedSource, source, options, name: level);
+		await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+			expected: fixedSource,
+			source,
+			options,
+			name: level
+		);
 	}
 
 	// The rules that keep groups together or separate stanzas, which a generated case enables a random subset of.
 	private static readonly DiagnosticDescriptor[] s_keptGroupRules =
 	[
 		DiagnosticDescriptors.SeparateCheckedStanza,
+		DiagnosticDescriptors.SeparateNarrowingAssertionStanza,
 		DiagnosticDescriptors.SeparateReceiverGroups,
 		DiagnosticDescriptors.KeepGuardClausesTogether,
 		DiagnosticDescriptors.KeepGuardWithBinding,
@@ -286,7 +318,7 @@ public sealed partial class ConvergenceTests
 	private static (string Label, string Source, RunOptions Options) ReadKeptGroupCase(int seed)
 	{
 		var random = new Random(seed);
-		string level = random.Next(2) == 0 ? "moderate" : "strong";
+		string level = random.Next(2) == 0 ? "recommended" : "stanza";
 
 		DiagnosticDescriptor[] named = [.. s_keptGroupRules.Where(_ => random.Next(2) == 0)];
 		Dictionary<string, string> keys = new() { ["stanza_guard_roots"] = "Guard" };
@@ -300,7 +332,10 @@ public sealed partial class ConvergenceTests
 		if (limit > 0)
 			keys["stanza_max_loose_run_size"] = limit.ToString(CultureInfo.InvariantCulture);
 
-		string source = SourceGenerators.WrapKeptGroupBody(SourceGenerators.CreateKeptGroupBody(random));
+		string source = SourceGenerators.WrapKeptGroupBody(
+			SourceGenerators.CreateKeptGroupBody(random)
+		);
+
 		Dictionary<string, ReportDiagnostic> rules = AtLevelWith(level, named);
 
 		string label =
@@ -326,17 +361,31 @@ public sealed partial class ConvergenceTests
 		if (report.Diagnostics.IsEmpty)
 			return 0;
 
+		AssertFailedException? failure = null;
+
 		try
 		{
 			RoslynTestHarness.AssertEachGapIsClaimedOnce(report);
-			AnalyzerRunResult topFirst = await RoslynTestHarness.RunIterativelyAsync(source, options);
 
-			await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(expected: topFirst.FixedText, source, options);
+			AnalyzerRunResult topFirst = await RoslynTestHarness.RunIterativelyAsync(
+				source,
+				options
+			);
+
+			await RoslynTestHarness.AssertSettlesInEveryFixOrderAsync(
+				expected: topFirst.FixedText,
+				source,
+				options
+			);
 		}
 		catch (AssertFailedException exception)
 		{
-			throw new AssertFailedException($"{label} {exception.Message}\n{source}", exception);
+			failure = exception;
 		}
+
+		// The failure is rethrown outside the catch block, where MSTEST0058 expects an assertion.
+		if (failure is not null)
+			throw new AssertFailedException($"{label} {failure.Message}\n{source}", failure);
 
 		return report.Diagnostics.Length;
 	}
@@ -355,7 +404,11 @@ public sealed partial class ConvergenceTests
 		for (int trial = 0; trial < 8; trial++)
 			findings += await AssertKeptGroupsSettleAsync((seed * 1000) + trial);
 
-		Assert.IsGreaterThan(0, findings, "The generated bodies needed no fix, so they prove nothing.");
+		Assert.IsGreaterThan(
+			0,
+			findings,
+			"The generated bodies needed no fix, so they prove nothing."
+		);
 	}
 
 	[TestMethod]
@@ -398,18 +451,23 @@ public sealed partial class ConvergenceTests
 		return body.Append("return text;").ToString();
 	}
 
-	// Each rule that judges a block shares its readings with the others, so the kept-group rules cost a few times the strong level
+	// Each rule that judges a block shares its readings with the others, so the kept-group rules cost a few times the Stanza level
 	// on one large block, where a read of the block for each rule would cost several times that.
 	[TestMethod]
 	[DoNotParallelize]
-	public async Task TheKeptGroupRulesCostFewTimesTheStrongLevelOnOneLargeBlock()
+	public async Task TheKeptGroupRulesCostFewTimesTheStanzaLevelOnOneLargeBlock()
 	{
 		static RunOptions With(DiagnosticDescriptor[] rules)
 		{
 			return new RunOptions(RoslynTestHarness.AllAnalyzers)
 			{
-				DiagnosticOptions = AtLevelWith("strong", rules),
-				AnalyzerConfigOptions = new Dictionary<string, string> { ["stanza_receiver_roots"] = "*" },
+				DiagnosticOptions = AtLevelWith("stanza", rules),
+
+				AnalyzerConfigOptions = new Dictionary<string, string>
+				{
+					["stanza_receiver_roots"] = "*",
+				},
+
 				BothEndings = false,
 			};
 		}
@@ -456,30 +514,34 @@ public sealed partial class ConvergenceTests
 
 		_ = await RoslynTestHarness.ReportAsync(
 			source: """
-				class C
+			class C
+			{
+				int M(int a)
 				{
-					int M(int a)
-					{
-						int b = a;
-						int c = b;
-						int d = c;
-						return d;
-					}
+					int b = a;
+					int c = b;
+					int d = c;
+					return d;
 				}
-				""",
+			}
+			""",
 
 			options
 		);
 
 		Assert.HasCount(2, owned);
 		Assert.IsNotNull(owned[DiagnosticDescriptors.KeepGuardClausesTogether.Id]);
-		Assert.AreSame(owned[DiagnosticDescriptors.KeepGuardClausesTogether.Id], owned[DiagnosticDescriptors.KeepJumpWithBinding.Id]);
+
+		Assert.AreSame(
+			owned[DiagnosticDescriptors.KeepGuardClausesTogether.Id],
+			owned[DiagnosticDescriptors.KeepJumpWithBinding.Id]
+		);
 	}
 
 	public static IEnumerable<object[]> LargeBlockRuleSets { get; } =
 	[
-		["the strong level", Array.Empty<DiagnosticDescriptor>(), 400],
-		["the strong level and the kept-group rules", s_keptGroupRules, 50],
+		["the Stanza level", Array.Empty<DiagnosticDescriptor>(), 400],
+		["the Stanza level and the kept-group rules", s_keptGroupRules, 50],
 	];
 
 	// Selected receivers make each statement ask whether it shares a line with a neighbor, and the kept groups read the whole block,
@@ -499,13 +561,20 @@ public sealed partial class ConvergenceTests
 	{
 		var options = new RunOptions(RoslynTestHarness.AllAnalyzers)
 		{
-			DiagnosticOptions = AtLevelWith("strong", rules),
-			AnalyzerConfigOptions = new Dictionary<string, string> { ["stanza_receiver_roots"] = "*" },
+			DiagnosticOptions = AtLevelWith("stanza", rules),
+
+			AnalyzerConfigOptions = new Dictionary<string, string>
+			{
+				["stanza_receiver_roots"] = "*",
+			},
+
 			BothEndings = false,
 		};
 
 		await LinearCost.AssertAnalysisLinearAsync(
-			buildSource: count => SourceGenerators.WrapKeptGroupBody(BuildLargeKeptGroupBody(count)),
+			buildSource: count =>
+				SourceGenerators.WrapKeptGroupBody(BuildLargeKeptGroupBody(count)),
+
 			units: groups,
 			options,
 			message: name

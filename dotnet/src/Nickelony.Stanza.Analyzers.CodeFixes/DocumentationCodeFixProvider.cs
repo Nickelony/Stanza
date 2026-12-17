@@ -13,7 +13,8 @@ using Nickelony.Stanza.Analyzers.Documentation;
 
 namespace Nickelony.Stanza.Analyzers.CodeFixes;
 
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(DocumentationCodeFixProvider)), Shared]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(DocumentationCodeFixProvider))]
+[Shared]
 internal sealed class DocumentationCodeFixProvider : StanzaCodeFixProvider
 {
 	private static readonly FixTable s_fixes = new([
@@ -34,7 +35,7 @@ internal sealed class DocumentationCodeFixProvider : StanzaCodeFixProvider
 		),
 
 		FixRow.For(DiagnosticDescriptors.LayOutItemsOfDocumentationList, "Lay out the items of the documentation list", FromSync(CreateListLayout)),
-		FixRow.For(DiagnosticDescriptors.OrderItemsOfDocumentationList, "Order the items of the documentation list", FromSync(CreateListOrder)),
+		FixRow.For(DiagnosticDescriptors.OrderElementsOfDocumentationList, "Order the elements of the documentation list", FromSync(CreateListOrder)),
 
 		FixRow.For(
 			DiagnosticDescriptors.WriteEmptyElementAsSelfClosingTag,
@@ -127,7 +128,7 @@ internal sealed class DocumentationCodeFixProvider : StanzaCodeFixProvider
 	{
 		if (
 			!TryReadDocComment(document, diagnostic, out SyntaxTrivia trivia, out DocumentationCommentTriviaSyntax comment)
-			|| DocCommentLists.CreateListItemOrderEdits(trivia, comment, sourceText: document.Text, cancellationToken) is not { Count: > 0 } edits
+			|| DocCommentLists.CreateListElementOrderEdits(trivia, comment, sourceText: document.Text, cancellationToken) is not { Count: > 0 } edits
 		)
 		{
 			return [];

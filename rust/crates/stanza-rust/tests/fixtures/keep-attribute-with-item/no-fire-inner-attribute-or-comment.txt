@@ -1,0 +1,7 @@
+=== before ===
+#![allow(dead_code)]
+
+#[derive(Debug)]
+// Why it derives.
+
+struct Point;

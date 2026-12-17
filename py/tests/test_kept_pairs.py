@@ -53,18 +53,19 @@ def test_the_seeds_a_loop_builds_form_one_group_with_it(prefix: str) -> None:
     if prefix:
         expected = expected.replace("    log()\n", "    log()\n\n")
 
-    assert fix(source, Config.create("strong", enable=["ZA3063"])).text == expected
+    assert fix(source, Config.create("stanza", enable=["ZA3063"])).text == expected
 
 
 def test_a_seed_the_loop_does_not_build_stays_outside_the_group() -> None:
     source = function_of("count = 0\ntotal = 0\n\nfor x in xs:\n    total += x\nreturn total, count")
     expected = function_of("count = 0\n\ntotal = 0\nfor x in xs:\n    total += x\n\nreturn total, count")
 
-    assert fix(source, Config.create("strong", enable=["ZA3063"])).text == expected
+    assert fix(source, Config.create("stanza", enable=["ZA3063"])).text == expected
 
 
 @pytest.mark.parametrize(
     "statement",
+
     [
         "values[total] = x",
         "values[total], other = x, 1",
@@ -88,6 +89,7 @@ def test_reads_element_writes_annotations_and_nested_scopes_do_not_build_an_accu
 
 @pytest.mark.parametrize(
     "statement",
+
     [
         "total += x",
         "total = x",
@@ -122,7 +124,7 @@ SILENCED = {
 def test_a_noqa_on_a_seed_loop_moves_no_separation_above_the_seed() -> None:
     source = function_of("log()\ntotal = 0\n\nfor x in xs:  # noqa: ZA3063\n    total += x\nreturn total")
     expected = source.replace("    return", "\n    return")
-    config = Config.create("moderate", enable=["ZA3063"])
+    config = Config.create("recommended", enable=["ZA3001", "ZA3063"])
 
     assert [(finding.line, finding.code) for finding in lint(source, config)] == [(7, "ZA3001")]
     assert fix(source, config).text == expected
@@ -134,8 +136,9 @@ def test_a_noqa_on_a_seed_loop_moves_no_separation_above_the_seed() -> None:
 
 @pytest.mark.parametrize(
     ("rule", "source", "third"),
+
     [
-        ("ZA3011", "def f(value):\n    if not value: return\n    use(value)\n", "    done()\n"),
+        ("ZA3012", "def f(value):\n    if not value: return\n    use(value)\n", "    done()\n"),
         ("ZA3014", "class A(B):\n    def f(self):\n        super().f()\n        x = 1\n", "        y = 2\n"),
     ],
 )
@@ -172,7 +175,7 @@ def test_a_multi_line_assertion_stays_apart_from_a_guard_chain_whatever_else_is_
     multi_rule: bool, checked: bool
 ) -> None:
     source = "def f(a, b):\n    assert a is not None\n\n    assert (\n        b is not None\n    )\n    use(a, b)\n"
-    rules = ["ZA3057", *(["ZA3001"] if multi_rule else []), *(["ZA3012"] if checked else [])]
+    rules = ["ZA3057", *(["ZA3001"] if multi_rule else []), *(["ZA3023"] if checked else [])]
     expected = source.replace("    use(a, b)", "\n    use(a, b)") if multi_rule else source
 
     assert fix_with(source, *rules) == expected
@@ -231,15 +234,15 @@ def test_a_noqa_on_a_keeper_writes_what_the_level_writes_with_the_keeper_off(kee
     silenced = function_of(body.replace("{noqa}", f"  # noqa: {keeper}"))
     neutral = function_of(body.replace("{noqa}", "  # noqa: ZA0000"))
 
-    for level in ("moderate", "strong"):
+    for level in ("recommended", "stanza"):
         keeping = Config.create(level, enable=[keeper], options=options)
-        off = Config.create(level, options=options)
+        off = Config.create(level, disable=[keeper], options=options)
 
         assert fix(silenced, keeping).text.replace(keeper, "ZA0000") == fix(neutral, off).text
 
     if gap == "blank":
         assert keeper in {
-            finding.code for finding in lint(neutral, Config.create("strong", enable=[keeper], options=options))
+            finding.code for finding in lint(neutral, Config.create("stanza", enable=[keeper], options=options))
         }
 
 
@@ -250,7 +253,7 @@ def test_a_noqa_on_a_keeper_is_a_comment_that_keeps_the_blank_line_below_its_sta
 
     expected = source.replace("()\n\n", "()\n").replace("(1)\n\n", "(1)\n")
 
-    assert fix(source, Config.create("strong", enable=["ZA3062"])).text == expected
+    assert fix(source, Config.create("stanza", enable=["ZA3062"])).text == expected
 
 
 def test_a_noqa_on_a_guard_above_a_tight_binding_hands_the_gap_to_the_multi_line_rule() -> None:
@@ -261,7 +264,7 @@ def test_a_noqa_on_a_guard_above_a_tight_binding_hands_the_gap_to_the_multi_line
 
     expected = source.replace("    if not", "\n    if not")
 
-    assert fix(source, Config.create("strong", enable=["ZA3058"])).text == expected
+    assert fix(source, Config.create("stanza", enable=["ZA3058"])).text == expected
 
 
 @pytest.mark.parametrize("keeper", SILENCED)
@@ -269,7 +272,7 @@ def test_a_file_wide_noqa_on_a_keeper_is_the_keeper_turned_off(keeper: str) -> N
     source = "# ruff: noqa: " + keeper + "\n" + function_of(SILENCED[keeper].replace("{noqa}", ""))
     options = Options(receiver_roots=("db",))
 
-    for level in ("none", "strong"):
+    for level in ("none", "stanza"):
         keeping = Config.create(level, enable=[keeper, "ZA3059"], options=options)
         off = Config.create(level, enable=["ZA3059"], disable=[keeper], options=options)
 
@@ -284,11 +287,19 @@ HANDED_ON = {
         "if a:\n    x()\nelse:{noqa}\n    y()\n",
         "if a:\n    x()\n\nelse:{noqa}\n    y()\n",
     ),
+
     "ZA3112": (
         "ZA3111",
         "match v:\n    case 1:\n        a()\n        b()\n    case 2:{noqa}\n        c()\n        d()\n",
         "match v:\n    case 1:\n        a()\n        b()\n\n    case 2:{noqa}\n        c()\n        d()\n",
     ),
+
+    "ZA3905": (
+        "ZA3801",
+        'def f():\n    """Doc."""\n    y = 2{noqa}\n',
+        'def f():\n    """Doc."""\n\n    y = 2{noqa}\n',
+    ),
+
     "ZA3054": (
         "ZA3060",
         "def f():\n    value = get()\n\n    assert value is not None{noqa}\n",
@@ -320,6 +331,7 @@ BLANK_GAPS = {
     "ZA3113": "match v:\n    case 1: a()\n\n    case 2: b(){noqa}\n",
     "ZA3112": "match v:\n    case 1:\n        a()\n        b()\n\n    case 2:{noqa}\n        c()\n        d()\n",
     "ZA3054": "def f():\n    x = 1\n\n    y = 2{noqa}\n",
+    "ZA3905": 'def f():\n    """Doc."""\n\n    y = 2{noqa}\n',
     "ZA3202": "if a:\n    x()\n\nelse:{noqa}\n    y()\n",
 }
 
@@ -351,11 +363,12 @@ def test_a_kept_pair_among_loose_statements_is_no_loose_run_and_its_neighbors_st
     keeper: str, above: int, below: int
 ) -> None:
     first, second = LOOSE_PAIRS[keeper]
+
     above_pair = ["audit()", "log.flush()", "print(1)"][:above]
     below_pair = ["log.write(1)", "print(2)", "notify()"][:below]
 
     source = function_of("\n\n".join([*above_pair, first, second, *below_pair]), "text, a, xs, db")
-    config = Config.create("strong", enable=[keeper], options=Options(receiver_roots=("db",)))
+    config = Config.create("stanza", enable=[keeper], options=Options(receiver_roots=("db",)))
 
     assert [finding.code for finding in lint(source, config)] == [keeper]
     assert fix(source, config).text == source.replace(f"{first}\n\n", f"{first}\n")
@@ -375,14 +388,18 @@ def test_a_binding_above_a_guard_chain_that_an_assert_opens_belongs_to_the_asser
 
 @pytest.mark.parametrize(
     ("code", "body", "enable", "written"),
+
     [
         (
             "ZA3014",
+
             "class A(B):\n    def __init__(self):\n        super().__init__()\n        self.a = 1\n"
             "        self.b = 2\n        log()\n",
+
             [],
             "        log()",
         ),
+
         (
             "ZA3002",
             'def f():\n    a: int = 1\n    b: int = 2\n    c: str = "x"\n    d: str = "y"\n    log()\n',
@@ -397,7 +414,7 @@ def test_a_file_wide_noqa_on_a_rule_that_adds_a_blank_line_silences_its_findings
     source = f"# ruff: noqa: {code}\n" + body
     expected = source.replace(written, "\n" + written)
 
-    assert fix(source, Config.create("strong", enable=[code, *enable])).text == expected
+    assert fix(source, Config.create("stanza", enable=[code, *enable])).text == expected
 
 
 def test_a_file_wide_noqa_on_the_chain_keeper_leaves_the_jump_keeper_its_binding() -> None:
@@ -422,6 +439,7 @@ def test_seeds_apart_from_each_other_form_one_group_with_the_loop_that_builds_th
 
 @pytest.mark.parametrize(
     ("imports", "value", "seeds"),
+
     [
         ("import collections\n", "collections.Counter()", True),
         ("import decimal\n", "decimal.Decimal('0')", True),

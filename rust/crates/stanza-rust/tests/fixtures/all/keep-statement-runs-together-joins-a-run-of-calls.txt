@@ -1,0 +1,14 @@
+=== before ===
+fn report() {
+    log("first");
+
+    log("second");
+
+    log("third");
+}
+=== after ===
+fn report() {
+    log("first");
+    log("second");
+    log("third");
+}

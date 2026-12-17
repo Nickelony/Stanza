@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -249,8 +250,11 @@ public sealed class RemoveDirectiveBlockPaddingTests
 	[TestMethod]
 	public async Task ABlankLineWithWhitespaceGoesToo()
 	{
-		const string source = "class C\n{\n\tprivate int _total;\n\n#if TRACE\n \t \n\tprivate int _trace;\n#endif\n}\n";
-		const string fixedSource = "class C\n{\n\tprivate int _total;\n\n#if TRACE\n\tprivate int _trace;\n#endif\n}\n";
+		const string source =
+			"class C\n{\n\tprivate int _total;\n\n#if TRACE\n \t \n\tprivate int _trace;\n#endif\n}\n";
+
+		const string fixedSource =
+			"class C\n{\n\tprivate int _total;\n\n#if TRACE\n\tprivate int _trace;\n#endif\n}\n";
 
 		AnalyzerRunResult result =
 			await RoslynTestHarness.RunAsync<RemoveDirectiveBlockPaddingAnalyzer>(
@@ -547,7 +551,12 @@ public sealed class RemoveDirectiveBlockPaddingTests
 				AllTight
 			);
 
-		Assert.HasCount(1, result.Diagnostics, "Only the gap above the closing marker holds no comment.");
+		Assert.HasCount(
+			1,
+			result.Diagnostics,
+			"Only the gap above the closing marker holds no comment."
+		);
+
 		RoslynTestHarness.AssertFixedText(fixedSource, result);
 	}
 
@@ -695,7 +704,10 @@ public sealed class RemoveDirectiveBlockPaddingTests
 				PaddingRuleOnly
 			);
 
-		Assert.IsEmpty(result.Diagnostics, "A directive inside an expression is no block between units.");
+		Assert.IsEmpty(
+			result.Diagnostics,
+			"A directive inside an expression is no block between units."
+		);
 	}
 
 	[TestMethod]
@@ -726,7 +738,10 @@ public sealed class RemoveDirectiveBlockPaddingTests
 				PaddingRuleOnly
 			);
 
-		Assert.IsEmpty(result.Diagnostics, "The block opens a brace that another block closes, so it holds no whole units.");
+		Assert.IsEmpty(
+			result.Diagnostics,
+			"The block opens a brace that another block closes, so it holds no whole units."
+		);
 	}
 
 	[TestMethod]
@@ -922,7 +937,7 @@ public sealed class RemoveDirectiveBlockPaddingTests
 	}
 
 	[TestMethod]
-	public async Task TheRuleShipsOnAsASuggestion()
+	public async Task TheRuleShipsOff()
 	{
 		const string source = """
 			class C
@@ -939,11 +954,9 @@ public sealed class RemoveDirectiveBlockPaddingTests
 			}
 			""";
 
-		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<RemoveDirectiveBlockPaddingAnalyzer>(source);
+		AnalyzerRunResult result = await RoslynTestHarness.ReportAllAsync(source);
 
-		Assert.HasCount(2, result.Diagnostics);
-		Assert.AreEqual(DiagnosticSeverity.Info, result.Diagnostics[0].Severity);
+		Assert.IsEmpty(result.Diagnostics);
 	}
 
 	[TestMethod]
@@ -965,7 +978,10 @@ public sealed class RemoveDirectiveBlockPaddingTests
 			""";
 
 		AnalyzerRunResult result =
-			await RoslynTestHarness.ReportAsync<RemoveDirectiveBlockPaddingAnalyzer>(source);
+			await RoslynTestHarness.ReportAsync<RemoveDirectiveBlockPaddingAnalyzer>(
+				source,
+				TestRuleSets.Only(DiagnosticDescriptors.RemoveDirectiveBlockPadding)
+			);
 
 		RoslynTestHarness.AssertEachGapIsClaimedOnce(result);
 
@@ -1035,11 +1051,34 @@ public sealed class RemoveDirectiveBlockPaddingTests
 				AllTight
 			);
 
-		Assert.IsEmpty(result.Diagnostics, "The gap beside the other marker belongs to the rule that removes the region.");
+		Assert.IsEmpty(
+			result.Diagnostics,
+			"The gap beside the other marker belongs to the rule that removes the region."
+		);
 	}
 
+	private static readonly DiagnosticDescriptor[] s_cleanupRules =
+	[
+		DiagnosticDescriptors.RemoveDirectiveBlockPadding,
+		DiagnosticDescriptors.SeparateRegionMarker,
+		DiagnosticDescriptors.SeparateConditionalBlock,
+		DiagnosticDescriptors.SeparateSuppressionBlock,
+		DiagnosticDescriptors.RemoveEmptyRegions,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf, int Padding)> CleanupStates =>
+		from state in RuleStates.BuildRows(s_cleanupRules)
+		from padding in Enumerable.Range(0, new[] { AllTight, AllPadded }.Length)
+		select (state.Enabled, state.CrLf, padding);
+
 	[TestMethod]
-	public async Task TheRulesOfTheDirectivesAndTheCleanupRulesSettleOnOneTextInEveryFixOrder()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(CleanupStates))]
+	public async Task TheRulesOfTheDirectivesAndTheCleanupRulesSettleOnOneTextInEveryFixOrder(
+		string enabled,
+		bool crlf,
+		int padding
+	)
 	{
 		const string source = """
 			class C
@@ -1072,28 +1111,38 @@ public sealed class RemoveDirectiveBlockPaddingTests
 			}
 			""";
 
-		foreach (Dictionary<string, string> options in new[] { AllTight, AllPadded })
-		{
-			await RoslynTestHarness.AssertEveryStateSettlesAsync(
-				source,
+		Dictionary<string, string> options = new[] { AllTight, AllPadded }.ElementAt(padding);
 
-				toggled:
-				[
-					DiagnosticDescriptors.RemoveDirectiveBlockPadding,
-					DiagnosticDescriptors.SeparateRegionMarker,
-					DiagnosticDescriptors.SeparateConditionalBlock,
-					DiagnosticDescriptors.SeparateSuppressionBlock,
-					DiagnosticDescriptors.RemoveEmptyRegions,
-				],
-
-				alwaysOn: [DiagnosticDescriptors.CollapseExtraBlankLines],
-				analyzerConfigOptions: options
-			);
-		}
+		await RoslynTestHarness.AssertStateSettlesAsync(
+			source,
+			selection: (enabled, crlf),
+			toggled: s_cleanupRules,
+			alwaysOn: [DiagnosticDescriptors.CollapseExtraBlankLines],
+			analyzerConfigOptions: options
+		);
 	}
 
+	private static readonly DiagnosticDescriptor[] s_directiveRules =
+	[
+		DiagnosticDescriptors.RemoveDirectiveBlockPadding,
+		DiagnosticDescriptors.SeparateRegionMarker,
+		DiagnosticDescriptors.SeparateConditionalBlock,
+		DiagnosticDescriptors.SeparateSuppressionBlock,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf, int Padding)> DirectiveStates =>
+		from state in RuleStates.BuildRows(s_directiveRules)
+		from padding in Enumerable.Range(0, PaddingChoices().Count())
+		select (state.Enabled, state.CrLf, padding);
+
 	[TestMethod]
-	public async Task EveryMixOfPaddingOptionsSettlesWithTheRulesBesideTheBlocks()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(DirectiveStates))]
+	public async Task EveryMixOfPaddingOptionsSettlesWithTheRulesBesideTheBlocks(
+		string enabled,
+		bool crlf,
+		int padding
+	)
 	{
 		const string source = """
 			class C
@@ -1125,23 +1174,15 @@ public sealed class RemoveDirectiveBlockPaddingTests
 			}
 			""";
 
-		foreach (Dictionary<string, string> options in PaddingChoices())
-		{
-			await RoslynTestHarness.AssertEveryStateSettlesAsync(
-				source,
+		Dictionary<string, string> options = PaddingChoices().ElementAt(padding);
 
-				toggled:
-				[
-					DiagnosticDescriptors.RemoveDirectiveBlockPadding,
-					DiagnosticDescriptors.SeparateRegionMarker,
-					DiagnosticDescriptors.SeparateConditionalBlock,
-					DiagnosticDescriptors.SeparateSuppressionBlock,
-				],
-
-				alwaysOn: [DiagnosticDescriptors.SeparateDeclarationRuns],
-				analyzerConfigOptions: options
-			);
-		}
+		await RoslynTestHarness.AssertStateSettlesAsync(
+			source,
+			selection: (enabled, crlf),
+			toggled: s_directiveRules,
+			alwaysOn: [DiagnosticDescriptors.SeparateDeclarationRuns],
+			analyzerConfigOptions: options
+		);
 	}
 
 	[TestMethod]
@@ -1220,7 +1261,13 @@ public sealed class RemoveDirectiveBlockPaddingTests
 	}
 
 	[TestMethod]
-	public async Task TheDirectiveRulesSettleBesideTheNamingBraceAndSwitchLabelRules()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(DirectiveStates))]
+	public async Task TheDirectiveRulesSettleBesideTheNamingBraceAndSwitchLabelRules(
+		string enabled,
+		bool crlf,
+		int padding
+	)
 	{
 		const string source = """
 			class C
@@ -1256,37 +1303,48 @@ public sealed class RemoveDirectiveBlockPaddingTests
 			}
 			""";
 
-		foreach (Dictionary<string, string> options in PaddingChoices())
-		{
-			options["stanza_min_lines_to_name_endif"] = "0";
+		Dictionary<string, string> options = PaddingChoices().ElementAt(padding);
+		options["stanza_min_lines_to_name_endif"] = "0";
 
-			await RoslynTestHarness.AssertEveryStateSettlesAsync(
-				source,
+		await RoslynTestHarness.AssertStateSettlesAsync(
+			source,
+			selection: (enabled, crlf),
+			toggled: s_directiveRules,
 
-				toggled:
-				[
-					DiagnosticDescriptors.RemoveDirectiveBlockPadding,
-					DiagnosticDescriptors.SeparateRegionMarker,
-					DiagnosticDescriptors.SeparateConditionalBlock,
-					DiagnosticDescriptors.SeparateSuppressionBlock,
-				],
+			alwaysOn:
+			[
+				DiagnosticDescriptors.NameClosingRegionDirective,
+				DiagnosticDescriptors.NameClosingConditionalDirective,
+				DiagnosticDescriptors.RemoveBracePadding,
+				DiagnosticDescriptors.RemoveSwitchLabelPadding,
+				DiagnosticDescriptors.CollapseExtraBlankLines,
+			],
 
-				alwaysOn:
-				[
-					DiagnosticDescriptors.NameClosingRegionDirective,
-					DiagnosticDescriptors.NameClosingConditionalDirective,
-					DiagnosticDescriptors.RemoveBracePadding,
-					DiagnosticDescriptors.RemoveSwitchLabelPadding,
-					DiagnosticDescriptors.CollapseExtraBlankLines,
-				],
-
-				analyzerConfigOptions: options
-			);
-		}
+			analyzerConfigOptions: options
+		);
 	}
 
+	private static readonly DiagnosticDescriptor[] s_groupingRules =
+	[
+		DiagnosticDescriptors.SeparateMultiLineConstructs,
+		DiagnosticDescriptors.SeparateDeclarationRuns,
+		DiagnosticDescriptors.GatherRunOfLooseStatements,
+		DiagnosticDescriptors.KeepRunOfStatementsTogether,
+	];
+
+	public static IEnumerable<(string Enabled, bool CrLf, int Padding)> GroupingStates =>
+		from state in RuleStates.BuildRows(s_groupingRules)
+		from padding in Enumerable.Range(0, PaddingChoices().Count())
+		select (state.Enabled, state.CrLf, padding);
+
 	[TestMethod]
-	public async Task TheDirectiveRulesSettleBesideTheRunAndSeparationRulesInEveryFixOrder()
+	[TestCategory(RuleStates.Category)]
+	[DynamicData(nameof(GroupingStates))]
+	public async Task TheDirectiveRulesSettleBesideTheRunAndSeparationRulesInEveryFixOrder(
+		string enabled,
+		bool crlf,
+		int padding
+	)
 	{
 		const string source = """
 			class C
@@ -1322,32 +1380,25 @@ public sealed class RemoveDirectiveBlockPaddingTests
 			}
 			""";
 
-		foreach (Dictionary<string, string> options in PaddingChoices())
-		{
-			await RoslynTestHarness.AssertEveryStateSettlesAsync(
-				source,
+		Dictionary<string, string> options = PaddingChoices().ElementAt(padding);
 
-				toggled:
-				[
-					DiagnosticDescriptors.SeparateMultiLineConstructs,
-					DiagnosticDescriptors.SeparateDeclarationRuns,
-					DiagnosticDescriptors.GatherRunOfLooseStatements,
-					DiagnosticDescriptors.KeepRunOfStatementsTogether,
-				],
+		await RoslynTestHarness.AssertStateSettlesAsync(
+			source,
+			selection: (enabled, crlf),
+			toggled: s_groupingRules,
 
-				alwaysOn:
-				[
-					DiagnosticDescriptors.SeparateInvocationRuns,
-					DiagnosticDescriptors.CollapseExtraBlankLines,
-					DiagnosticDescriptors.RemoveDirectiveBlockPadding,
-					DiagnosticDescriptors.SeparateRegionMarker,
-					DiagnosticDescriptors.SeparateConditionalBlock,
-					DiagnosticDescriptors.SeparateSuppressionBlock,
-				],
+			alwaysOn:
+			[
+				DiagnosticDescriptors.SeparateInvocationRuns,
+				DiagnosticDescriptors.CollapseExtraBlankLines,
+				DiagnosticDescriptors.RemoveDirectiveBlockPadding,
+				DiagnosticDescriptors.SeparateRegionMarker,
+				DiagnosticDescriptors.SeparateConditionalBlock,
+				DiagnosticDescriptors.SeparateSuppressionBlock,
+			],
 
-				analyzerConfigOptions: options
-			);
-		}
+			analyzerConfigOptions: options
+		);
 	}
 
 	[TestMethod]

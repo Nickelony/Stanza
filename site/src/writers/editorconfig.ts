@@ -3,7 +3,9 @@ import {
 	differsFromDefault,
 	differsFromDefaultIn,
 	isReporting,
+	isRuleChanged,
 	readsOption,
+	ruleAssignmentIn,
 	ruleDeltaIn,
 	ruleStateIn,
 	type Config,
@@ -16,35 +18,18 @@ const ruleLine = (id: string, severity: string): string => `dotnet_diagnostic.${
 /** The note that stands where the markup section would have been, so a changed key does not vanish without a word. */
 const leftOutNote = '# stanza-markup settings are left out because Markup section is off.';
 
-/** Whether the package, or for the markup section the tool, applies the rule while no line sets it. */
-function onByDefault<S>(rule: Rule<S>, context: Context): boolean {
-	return context === 'markup' ? rule.csharp?.markupOnByDefault === true : rule.onByDefault;
-}
-
-/**
- * The line the configuration writes for a rule in the section of a tool, or `null` when it writes none.
- * Without every setting, that is the delta: against the level for the analyzer, which the package applies,
- * and against the tool's own default for `stanza-markup`, which reads only the file.
- * With every setting, it is every rule of the level, and a rule that is off is a comment.
- */
 function ruleLineIn<S>(rule: Rule<S>, config: Config, context: Context): string | null {
-	if (context === 'markup' && !rule.csharp?.readByMarkup) {
+	const assignment = ruleAssignmentIn(rule, config, context);
+
+	if (assignment !== null) {
+		return ruleLine(rule.id, assignment);
+	}
+
+	if (!config.everySetting || (context === 'markup' && !rule.csharp?.readByMarkup) || isReporting(ruleStateIn(rule, config, context))) {
 		return null;
 	}
 
-	if (!config.everySetting) {
-		const delta = ruleDeltaIn(rule, config, context);
-		return delta === null ? null : ruleLine(rule.id, delta);
-	}
-
-	const state = ruleStateIn(rule, config, context);
-
-	if (isReporting(state)) {
-		return ruleLine(rule.id, state);
-	}
-
-	// A line of `none` enables nothing, so it stands where the rule would otherwise be on, or where the visitor set it. Any other rule stays a comment.
-	return state === 'none' || onByDefault(rule, context) ? ruleLine(rule.id, 'none') : `# ${ruleLine(rule.id, config.severity)}`;
+	return `# ${ruleLine(rule.id, config.severity)}`;
 }
 
 function ruleLines<S>(catalog: Catalog<S>, config: Config, context: Context): string[] {
@@ -76,6 +61,13 @@ function ruleLines<S>(catalog: Catalog<S>, config: Config, context: Context): st
 
 /** The line the configuration writes for an option in the section of a tool, or `null` when it writes none. */
 function optionLineIn<S>(option: Option<S>, config: Config, context: Context): string | null {
+	// An imported profile can tell stanza-markup to read files outside the usual markup extensions.
+	const imported = config.imported?.[option.key];
+
+	if (imported) {
+		return imported.section === context || imported.section === 'both' ? `${option.key} = ${imported.value}` : null;
+	}
+
 	if (!readsOption(option, context)) {
 		return null;
 	}
@@ -87,7 +79,8 @@ function optionLineIn<S>(option: Option<S>, config: Config, context: Context): s
 		return `${option.key} = ${value}`;
 	}
 
-	return config.everySetting && fallback !== null ? `${option.key} = ${fallback}` : null;
+	// Adding an experimental default in [*.cs] would outrank the global config that turns it on for a survey.
+	return config.everySetting && fallback !== null && option.experimental !== true ? `${option.key} = ${fallback}` : null;
 }
 
 /** Every distinct line the configuration writes for a rule, across the sections it writes. */
@@ -119,7 +112,7 @@ function optionLines<S>(catalog: Catalog<S>, config: Config, context: Context): 
 		}
 
 		// A section matches many files, and a key that picks something per file would give every one of them the same pick.
-		if (option.csharp?.perFile && differsFromDefaultIn(option, config.options[option.key], context)) {
+		if (option.csharp?.perFile && differsFromDefault(option, config.options[option.key])) {
 			lines.push(`# ${option.key} applies to every file this section matches, so narrow the glob to the files that need it.`);
 		}
 
@@ -151,25 +144,33 @@ function section(header: string, comment: string | null, rules: string[], option
 	return lines;
 }
 
-/** Whether an option is changed only for `stanza-markup`, so it reaches no line while the markup section is off. */
+/** Whether a rule or option is changed only for `stanza-markup`, so it reaches no line while the markup section is off. */
 function leavesOutMarkup<S>(catalog: Catalog<S>, config: Config): boolean {
-	return catalog.options.some((option) => {
-		const value = config.options[option.key];
-		return differsFromDefault(option, value) && !differsFromDefaultIn(option, value, 'analyzer');
-	});
+	if (
+		catalog.rules.some(
+			(rule) => rule.csharp?.readByMarkup && config.rules[rule.id] && isRuleChanged(rule, config) && ruleDeltaIn(rule, config, 'analyzer') === null,
+		)
+	) {
+		return true;
+	}
+
+	return catalog.options.some(
+		(option) => differsFromDefault(option, config.options[option.key]) && optionLineIn(option, config, 'analyzer') === null,
+	);
 }
 
 /**
  * Writes the `.editorconfig` text for a configuration.
- * Explicit pair choices retain both severity lines; other preset-equivalent choices write nothing unless every setting is requested.
+ * A severity that matches the preset still gets a line on import, for an explicit pair choice or with Every setting on.
  * The markup section repeats the level's rules that `stanza-markup` reads, because the tool cannot see the package.
  */
 export function generateEditorConfig<S>(catalog: Catalog<S>, config: Config): string {
 	const analyzer = section('[*.cs]', null, ruleLines(catalog, config, 'analyzer'), optionLines(catalog, config, 'analyzer'));
+	const extensions = config.markupExtensions ?? catalog.markupExtensions;
 
 	const markup = config.markupSection
 		? section(
-				`[*.{${catalog.markupExtensions.join(',')}}]`,
+				extensions.length === 1 ? `[*.${extensions[0]}]` : `[*.{${extensions.join(',')}}]`,
 				'# The section stanza-markup reads for markup files.',
 				ruleLines(catalog, config, 'markup'),
 				optionLines(catalog, config, 'markup'),

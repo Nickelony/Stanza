@@ -14,6 +14,66 @@ namespace Nickelony.Stanza.Analyzers.Tests.Bodies;
 public sealed class UseExpressionBodyForSingleLineMemberTests
 {
 	[TestMethod]
+	[DataRow("flag ? a : b")]
+	[DataRow("a = b")]
+	public async Task AThrowThatNeedsParenthesesKeepsItsBlock(string expression)
+	{
+		string source = $$"""
+			using System;
+			class C
+			{
+				void Fail(bool flag, Exception a, Exception b)
+				{
+					throw {{expression}};
+				}
+			}
+			""";
+
+		AnalyzerRunResult result =
+			await RoslynTestHarness.RunAsync<UseExpressionBodyForSingleLineMemberAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			);
+
+		Assert.IsEmpty(result.Diagnostics);
+	}
+
+	[TestMethod]
+	[DataRow("(flag ? a : b)")]
+	[DataRow("(a = b)")]
+	[DataRow("a ?? b")]
+	public async Task AThrowThatFitsAnExpressionTakesAnArrow(string expression)
+	{
+		string source = $$"""
+			using System;
+			class C
+			{
+				int Fail(bool flag, Exception a, Exception b)
+				{
+					throw {{expression}};
+				}
+			}
+			""";
+
+		string fixedSource = $$"""
+			using System;
+			class C
+			{
+				int Fail(bool flag, Exception a, Exception b) => throw {{expression}};
+			}
+			""";
+
+		RoslynTestHarness.AssertFixedText(
+			fixedSource,
+
+			await RoslynTestHarness.RunAsync<UseExpressionBodyForSingleLineMemberAnalyzer>(
+				source,
+				TestRuleSets.StandaloneRulesEnabled
+			)
+		);
+	}
+
+	[TestMethod]
 	public async Task ThePlacementDecidesTheShapeOfABrokenBody()
 	{
 		const string source = """
@@ -544,8 +604,17 @@ public sealed class UseExpressionBodyForSingleLineMemberTests
 		AnalyzerRunResult wideName = await ReportNamedMemberAsync(wide);
 
 		Assert.AreEqual(wide.Length, "abcdef".Length);
-		Assert.HasCount(1, narrow.Diagnostics, "Both signatures with the arrow are 15 code units and the indentation, which fits the width of 19.");
-		Assert.IsEmpty(wideName.Diagnostics, "The ideographs make the signature with the arrow 24 columns wide.");
+
+		Assert.HasCount(
+			1,
+			narrow.Diagnostics,
+			"Both signatures with the arrow are 15 code units and the indentation, which fits the width of 19."
+		);
+
+		Assert.IsEmpty(
+			wideName.Diagnostics,
+			"The ideographs make the signature with the arrow 24 columns wide."
+		);
 	}
 
 	// The 35 check marks are 35 code units of one column each for CSharpier, so the member is 75 columns wide with its tab.

@@ -1,0 +1,6 @@
+---
+source: crates/stanza-lua/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 2: separate-assignment-runs (InsertBlankLine { before: 1 })
+line 4: separate-assignment-runs (InsertBlankLine { before: 3 })

@@ -1,0 +1,6 @@
+---
+source: crates/stanza-rust/tests/fixtures.rs
+expression: describe(&findings)
+---
+line 4: separate-assertion-runs (InsertBlankLine { before: 3 })
+line 7: separate-assertion-runs (InsertBlankLine { before: 6 })

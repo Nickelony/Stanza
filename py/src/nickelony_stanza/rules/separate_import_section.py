@@ -18,7 +18,7 @@ def _claim(container: Container, index: int, context: ClaimContext) -> bool:
 RULE = Rule(
     code="ZA3019",
     name="separate-import-section",
-    level="minimal",
+    level="recommended",
     message="Add a blank line below the imports.",
     description="Separate a run of imports from the first statement below it.",
     claim=_claim,

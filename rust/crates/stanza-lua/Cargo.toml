@@ -1,0 +1,24 @@
+[package]
+name = "stanza-lua"
+description = "Blank-line rules for Lua and Luau source, built on full-moon's lossless syntax tree."
+version = "1.0.0-rc.1"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "stanza_lua"
+
+[[bin]]
+name = "stanza-lua"
+path = "src/main.rs"
+
+[dependencies]
+full_moon.workspace = true
+stanza-core.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true

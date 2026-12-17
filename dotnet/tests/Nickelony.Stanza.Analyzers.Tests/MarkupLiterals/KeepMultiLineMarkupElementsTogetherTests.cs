@@ -110,7 +110,7 @@ public sealed class KeepMultiLineMarkupElementsTogetherTests
 	}
 
 	[TestMethod]
-	public async Task AFileEnablingBothHalvesLeavesTheGapToTheTightOne()
+	public async Task AFileEnablingBothHalvesLeavesTheGapToTheSeparatingOne()
 	{
 		const string source = """"
 			class C
@@ -145,9 +145,11 @@ public sealed class KeepMultiLineMarkupElementsTogetherTests
 						  <a>
 						    one
 						  </a>
+
 						  <b>
 						    two
 						  </b>
+
 						  <c>
 						    three
 						  </c>
@@ -169,7 +171,7 @@ public sealed class KeepMultiLineMarkupElementsTogetherTests
 		Assert.HasCount(1, result.Diagnostics);
 
 		Assert.AreEqual(
-			DiagnosticDescriptors.KeepMultiLineMarkupElementsTogether.Id,
+			DiagnosticDescriptors.SeparateMultiLineMarkupElements.Id,
 			result.Diagnostics[0].Id
 		);
 

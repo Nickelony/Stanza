@@ -5,7 +5,8 @@ using Nickelony.Stanza.Analyzers.Regions;
 
 namespace Nickelony.Stanza.Analyzers.CodeFixes;
 
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(RegionCodeFixProvider)), Shared]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(RegionCodeFixProvider))]
+[Shared]
 internal sealed class RegionCodeFixProvider : StanzaCodeFixProvider
 {
 	private static readonly FixTable s_fixes = new([

@@ -1,0 +1,6 @@
+=== before ===
+local total = 0
+
+for _, item in ipairs(items) do
+  print(total, item)
+end

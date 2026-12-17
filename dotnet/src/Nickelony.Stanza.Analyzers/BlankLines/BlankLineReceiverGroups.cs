@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
 
@@ -51,7 +50,7 @@ internal static class BlankLineReceiverGroups
 		return
 		[
 			.. BlankLineKeptPairs
-				.ReadOuterBoundaries(container, active)
+				.ReadDisplacedBoundaries(container, active)
 				.Where(boundary =>
 					!StanzaRuleState.IsOffAt(
 						scope: container,
@@ -71,7 +70,7 @@ internal static class BlankLineReceiverGroups
 		for (int index = 0; index < keys.Length; index++)
 		{
 			container.CancellationToken.ThrowIfCancellationRequested();
-			keys[index] = FindKey(container, siblings[index]);
+			keys[index] = BlankLineReceiverCalls.FindConfiguredOwner(container, siblings[index], includeWrites: true);
 		}
 
 		bool CanJoin(int boundary)
@@ -141,33 +140,5 @@ internal static class BlankLineReceiverGroups
 		}
 
 		return new Groups(joined, outer.ToImmutable(), sections.ToImmutable());
-	}
-
-	private static string? FindKey(ContainerContext container, SyntaxNode unit)
-	{
-		if (
-			unit is not ExpressionStatementSyntax statement
-			|| StanzaSyntax.IsMultiLine(unit)
-			|| BlankLineReceiverCalls.IsJoinedStatement(unit)
-			|| BlankLineGuards.IsGuard(unit, container.Options)
-		)
-		{
-			return null;
-		}
-
-		if (BlankLineExpressions.FindInvocation(statement.Expression) is { } invocation)
-		{
-			ExpressionSyntax callee = BlankLineExpressions.GetRootInvocation(invocation).Expression;
-
-			if (
-				BlankLineExpressions.FindRoot(callee, container.Options.AssertionRoots) is not null
-				|| BlankLineKeptPairs.ReadNarrowedNames(unit, container.Context.SemanticModel).Count > 0
-			)
-			{
-				return null;
-			}
-		}
-
-		return BlankLineReceiverCalls.FindConfiguredOwner(statement.Expression, container.Options);
 	}
 }

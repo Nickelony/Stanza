@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeHash, encodeHash, patchFromHash } from '../../src/address/hash.ts';
+import { decodeHash, encodeHash, openingState, patchFromHash, withoutView } from '../../src/address/hash.ts';
 import { csharp } from '../../src/languages/csharp.ts';
 import { javascript } from '../../src/languages/javascript.ts';
 import { markup } from '../../src/languages/markup.ts';
@@ -9,7 +9,7 @@ import { python } from '../../src/languages/python.ts';
 import { emptyConfig } from '../../src/state/config.ts';
 import type { AppState } from '../../src/state/store.ts';
 import { generateEslintConfig } from '../../src/writers/eslint-config.ts';
-import { generatePyproject } from '../../src/writers/pyproject.ts';
+import { generatePyproject } from '../../src/writers/toml.ts';
 import { markupConfig, realCatalog, realJavascript, realMarkup, realPython, sample } from '../fixtures.ts';
 
 describe('the address hash', () => {
@@ -29,12 +29,12 @@ describe('the address hash', () => {
 	});
 
 	it('carries the level, the formatter and the severity, and drops each that is the default', () => {
-		const config = { ...emptyConfig(), level: 'strong' as const, formatter: 'csharpier' as const, severity: 'error' as const };
+		const config = { ...emptyConfig(), level: 'stanza' as const, formatter: 'csharpier' as const, severity: 'error' as const };
 		const hash = encodeHash(sample, { config, selection: null }, csharp);
 
-		expect(hash).toBe('level=strong&formatter=csharpier&severity=error');
-		expect(decodeHash(sample, `#${hash}`, csharp).config).toMatchObject({ level: 'strong', formatter: 'csharpier', severity: 'error' });
-		expect(encodeHash(sample, { config: { ...emptyConfig(), level: 'moderate' }, selection: null }, csharp)).toBe('');
+		expect(hash).toBe('level=stanza&formatter=csharpier&severity=error');
+		expect(decodeHash(sample, `#${hash}`, csharp).config).toMatchObject({ level: 'stanza', formatter: 'csharpier', severity: 'error' });
+		expect(encodeHash(sample, { config: { ...emptyConfig(), level: 'recommended' }, selection: null }, csharp)).toBe('');
 		expect(decodeHash(sample, '#level=huge&formatter=other&severity=info', csharp).config).toMatchObject(emptyConfig());
 	});
 
@@ -58,6 +58,9 @@ describe('an address the visitor edits', () => {
 		query: 'blank',
 		changedOnly: true,
 		variant: 1,
+		view: 'form',
+		survey: null,
+		threshold: 95,
 	};
 
 	it('replaces the configuration and opens the selection it names on the first variant', () => {
@@ -101,7 +104,7 @@ describe('the address hash of JS and Python', () => {
 	it('round-trips a JS configuration, with the severity warn written only when it is not the default', () => {
 		const config = {
 			...emptyConfig('error'),
-			level: 'strong' as const,
+			level: 'stanza' as const,
 			severity: 'warning' as const,
 			rules: { 'separate-await-runs': 'none' as const },
 			options: { 'separate-import-groups.typeImports': 'true', assertionRoots: 'expect, should' },
@@ -110,7 +113,7 @@ describe('the address hash of JS and Python', () => {
 		const hash = encodeHash(realJavascript, { config, selection: { kind: 'option', id: 'separate-import-groups.typeImports' } }, javascript);
 
 		expect(hash).toBe(
-			'separate-await-runs=n&assertionRoots=expect%2C+should&separate-import-groups.typeImports=true&level=strong&severity=warning&sel=separate-import-groups.typeImports',
+			'separate-await-runs=n&assertionRoots=expect%2C+should&separate-import-groups.typeImports=true&level=stanza&severity=warning&sel=separate-import-groups.typeImports',
 		);
 
 		expect(decodeHash(realJavascript, hash, javascript)).toEqual({
@@ -121,19 +124,22 @@ describe('the address hash of JS and Python', () => {
 		expect(encodeHash(realJavascript, { config: emptyConfig('error'), selection: null }, javascript)).toBe('');
 	});
 
-	it('round-trips the option of each rule that takes the same name, under the rule it belongs to', () => {
-		const keep = 'keep-single-line-elements-together.objectMembers';
-		const separate = 'separate-multi-line-elements.objectMembers';
-		const config = { ...emptyConfig('error'), options: { [keep]: 'false' } };
-		const hash = encodeHash(realJavascript, { config, selection: { kind: 'option', id: keep } }, javascript);
+	it.each(['multiline-or-unrelated', 'unrelated'])('round-trips returnGaps through a link and writes %s in the shared settings', (returnGaps) => {
+		const config = { ...emptyConfig('error'), options: { returnGaps } };
+		const hash = encodeHash(realJavascript, { config, selection: null }, javascript);
+		const restored = decodeHash(realJavascript, hash, javascript);
 
-		expect(hash).toBe(`${keep}=false&sel=${keep}`);
-		expect(decodeHash(realJavascript, hash, javascript)).toEqual({ config, selection: { kind: 'option', id: keep } });
+		expect(restored.config).toEqual(config);
+		expect(generateEslintConfig(realJavascript, restored.config)).toContain(`returnGaps: '${returnGaps}',`);
+	});
 
-		const other = decodeHash(realJavascript, `${separate}=false`, javascript);
+	it('round-trips independent severities for the list rules', () => {
+		const keep = 'keep-single-line-object-members-together';
+		const separate = 'separate-multi-line-arguments';
+		const config = { ...emptyConfig('error'), rules: { [keep]: 'none', [separate]: 'warning' } } as const;
+		const hash = encodeHash(realJavascript, { config, selection: { kind: 'rule', id: keep } }, javascript);
 
-		expect(other.config.options).toEqual({ [separate]: 'false' });
-		expect(decodeHash(realJavascript, 'objectMembers=false', javascript).config.options).toEqual({});
+		expect(decodeHash(realJavascript, hash, javascript)).toEqual({ config, selection: { kind: 'rule', id: keep } });
 	});
 
 	it('drops what only the C# page has, and a severity the language lacks', () => {
@@ -180,18 +186,25 @@ describe('the address hash of JS and Python', () => {
 		expect(state.config.rules).toEqual({ 'declaration-empty-line-before': 'none' });
 	});
 
+	it.each(['multiline-or-unrelated', 'unrelated'])('round-trips the Python return gap %s without enabling the rule', (value) => {
+		const state = decodeHash(realPython, `return-gaps=${value}`, python);
+
+		expect(encodeHash(realPython, state, python)).toBe(`return-gaps=${value}`);
+		expect(generatePyproject(realPython, state.config)).toBe(`[tool.stanza]\nreturn-gaps = "${value}"\n`);
+	});
+
 	it('round-trips a Python configuration, which has a level, rules that are on or off, and keys', () => {
 		const config = {
 			...emptyConfig('error'),
 			level: 'minimal' as const,
-			rules: { ZA3011: 'error' as const, ZA3001: 'none' as const },
+			rules: { ZA3012: 'error' as const, ZA3001: 'none' as const },
 			options: { 'max-loose-run-size': '5' },
 		};
 
-		const hash = encodeHash(realPython, { config, selection: { kind: 'rule', id: 'ZA3011' } }, python);
+		const hash = encodeHash(realPython, { config, selection: { kind: 'rule', id: 'ZA3012' } }, python);
 
-		expect(hash).toBe('ZA3001=n&ZA3011=e&max-loose-run-size=5&level=minimal&sel=ZA3011');
-		expect(decodeHash(realPython, hash, python)).toEqual({ config, selection: { kind: 'rule', id: 'ZA3011' } });
+		expect(hash).toBe('ZA3001=n&ZA3012=e&max-loose-run-size=5&level=minimal&sel=ZA3012');
+		expect(decodeHash(realPython, hash, python)).toEqual({ config, selection: { kind: 'rule', id: 'ZA3012' } });
 		expect(decodeHash(realPython, '#ZA3001=w&severity=warning', python).config).toMatchObject({ rules: {}, severity: 'error' });
 	});
 });
@@ -223,7 +236,7 @@ describe('the address hash of the Markup page', () => {
 	});
 
 	it('keeps the none level whatever the address says, and drops the picks it lacks', () => {
-		const state = decodeHash(realMarkup, '#level=strong&formatter=csharpier&severity=error&ZA2002=s', markup);
+		const state = decodeHash(realMarkup, '#level=stanza&formatter=csharpier&severity=error&ZA2002=s', markup);
 
 		expect(state.config).toMatchObject({ level: 'none', formatter: 'stanza-format', severity: 'suggestion' });
 		expect(state.config.rules).toEqual({ ZA2002: 'suggestion' });
@@ -253,8 +266,8 @@ describe('the address hash of the Markup page', () => {
 
 	it('has its own address among the pages, and takes the level only where there is one', () => {
 		expect(pages.find((page) => page.id === 'markup')).toEqual({ id: 'markup', name: 'Markup', path: 'markup/' });
-		expect(decodeHash(realCatalog, '#level=strong', csharp).config.level).toBe('strong');
-		expect(decodeHash(realMarkup, '#level=strong', markup).config.level).toBe('none');
+		expect(decodeHash(realCatalog, '#level=stanza', csharp).config.level).toBe('stanza');
+		expect(decodeHash(realMarkup, '#level=stanza', markup).config.level).toBe('none');
 	});
 
 	it.each([
@@ -279,4 +292,77 @@ describe('the address hash of the Markup page', () => {
 			expect(decodeHash(catalog, `#${key}=`, language).config.options).toEqual({});
 		},
 	);
+});
+
+describe('the survey screen in the address', () => {
+	const form = { config: { ...emptyConfig(), level: 'stanza' as const }, selection: null };
+
+	const loaded = {
+		name: 'stanza-survey.json',
+		data: { format: 1, files: 1, lines: 1, rules: {}, variants: {}, lineLengths: { bucket: 10, counts: [], over: 0 }, receivers: [] },
+	};
+
+	const stateIn = (view: AppState['view'], survey: AppState['survey'] = null): AppState => ({
+		config: form.config,
+		selection: null,
+		query: '',
+		changedOnly: false,
+		variant: 0,
+		view,
+		survey,
+		threshold: 95,
+	});
+
+	it('is written as survey=<screen> after the form, and the form alone as before', () => {
+		expect(encodeHash(sample, { ...form, view: 'proposal' }, csharp)).toBe('level=stanza&survey=proposal');
+		expect(encodeHash(sample, { ...form, view: 'form' }, csharp)).toBe('level=stanza');
+		expect(encodeHash(sample, form, csharp)).toBe('level=stanza');
+	});
+
+	it('is read back, and a screen the page does not know reads as the form', () => {
+		expect(decodeHash(sample, 'level=stanza&survey=check', csharp).view).toBe('check');
+		expect(decodeHash(sample, 'survey=run', csharp).view).toBe('run');
+		expect(decodeHash(sample, 'survey=form', csharp).view).toBeUndefined();
+		expect(decodeHash(sample, 'survey=other', csharp).view).toBeUndefined();
+	});
+
+	it('is neither written nor read by a page with no survey', () => {
+		expect(encodeHash(sample, { ...form, view: 'run' }, markup)).not.toContain('survey');
+		expect(decodeHash(sample, 'survey=run', markup).view).toBeUndefined();
+		expect(decodeHash(sample, 'survey=run', javascript).view).toBeUndefined();
+	});
+
+	it('is stripped to leave the form alone', () => {
+		expect(withoutView('level=stanza&survey=check&sel=ZA0002')).toBe('level=stanza&sel=ZA0002');
+		expect(withoutView('#survey=run')).toBe('');
+	});
+
+	it('opens a page on the screen that loads the file when the address names one that reads it', () => {
+		expect(openingState(sample, 'survey=proposal', csharp).view).toBe('load');
+		expect(openingState(sample, 'survey=check', csharp).view).toBe('load');
+		expect(openingState(sample, 'survey=run', csharp).view).toBe('run');
+		expect(openingState(sample, 'survey=load', csharp)).toMatchObject({ view: 'load', survey: null, threshold: 95 });
+		expect(openingState(sample, '', csharp).view).toBe('form');
+	});
+
+	it('changes only the screen when the address differs from the form by its screen alone', () => {
+		const current = stateIn('form', loaded);
+		const hash = `${encodeHash(sample, current, csharp)}&survey=proposal`;
+
+		// A change of the configuration or the filter would show as more than the view in the patch.
+		expect(patchFromHash(sample, hash, csharp, current)).toEqual({ view: 'proposal' });
+		expect(patchFromHash(sample, withoutView(hash), csharp, stateIn('proposal', loaded))).toEqual({ view: 'form' });
+	});
+
+	it('changes the form too when the visitor types another one', () => {
+		const patch = patchFromHash(sample, 'ZA0002=e&survey=run', csharp, stateIn('form'));
+
+		expect(patch.view).toBe('run');
+		expect(patch.config?.rules).toEqual({ ZA0002: 'error' });
+	});
+
+	it('falls back to the screen that loads the file while none is loaded', () => {
+		expect(patchFromHash(sample, 'level=stanza&survey=check', csharp, stateIn('form'))).toEqual({ view: 'load' });
+		expect(patchFromHash(sample, 'level=stanza&survey=check', csharp, stateIn('form', loaded))).toEqual({ view: 'check' });
+	});
 });

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Nickelony.Stanza.Analyzers.BlankLines;
@@ -10,6 +11,10 @@ internal sealed class SeparateReceiverGroupsAnalyzer() : StanzaRuleAnalyzer(Stan
 {
 	protected override void Analyze(SyntaxNodeAnalysisContext context)
 	{
+		// A survey counts the calls of each receiver where the rule reads them, before the rule judges the gaps.
+		if (context.Options is SurveyOptions survey)
+			CountReceivers(survey, siblings: StanzaSyntax.ReadSiblings(context.Node));
+
 		if (
 			!RequiredBlankLineAnalysis.TryReadContainer(context, rule: Rule, out ContainerContext container, out GapOwners gapOwners)
 			|| BlankLineOwnership.IsGapOwnedByTwoUnitRule(container, Rule)
@@ -37,5 +42,16 @@ internal sealed class SeparateReceiverGroupsAnalyzer() : StanzaRuleAnalyzer(Stan
 		];
 
 		RequiredBlankLineAnalysis.ReportGroupingBoundaries(container, boundaries, rule: Rule, excludedBoundaries: owned);
+	}
+
+	private static void CountReceivers(SurveyOptions survey, ImmutableArray<SyntaxNode> siblings)
+	{
+		foreach (SyntaxNode unit in siblings)
+		{
+			SyntaxNode statement = unit is GlobalStatementSyntax global ? global.Statement : unit;
+
+			if (statement is ExpressionStatementSyntax call && BlankLineReceiverCalls.FindReceiverRoot(call.Expression) is { } receiver)
+				survey.AddCall(receiver);
+		}
 	}
 }

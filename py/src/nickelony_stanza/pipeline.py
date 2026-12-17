@@ -1,4 +1,4 @@
-"""Runs the formatter and then the rules, and checks that the formatter leaves the result as it is."""
+"""Runs the formatter and then the rules, and checks that the two leave the result as it is."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from nickelony_stanza.formatter import Formatter
 
 @dataclass(frozen=True)
 class PipelineResult:
-    """The text after the formatter and the fix, and whether the formatter would leave it as it is."""
+    """The text after the formatter and the fix, and whether the run settled, as `run_pipeline` defines it."""
 
     text: str
     is_settled: bool
@@ -39,7 +39,11 @@ def run_pipeline(
 
     The formatter runs first because it can join a statement onto one line or drop a blank line the fix wrote.
     A name the fix writes into a call can push a line past the formatter's width, so the formatter wraps it,
-    and the fix runs once more over the wrapped text. A text is settled when the last formatter run changes nothing.
+    and the fix runs once more over the wrapped text.
+
+    Under `last-word = "formatter"` the formatter runs last, and a text is settled when that run changes nothing.
+    Under `last-word = "stanza"` the fix runs last, so it writes back the blank lines the formatter removes,
+    and a text is settled when formatting and fixing it again gives the same text.
     """
     text = document.text
 
@@ -52,8 +56,18 @@ def run_pipeline(
         return formatter.format(source.encode(encoding), filename).decode(encoding)
 
     fixed = fix(run_formatter(text), config, path=path, projects=projects).text
-    formatted = run_formatter(fixed)
 
+    if config.last_word == "stanza":
+        for _ in range(2):
+            again = fix(run_formatter(fixed), config, path=path, projects=projects).text
+            if again == fixed:
+                return PipelineResult(fixed, is_settled=True)
+
+            fixed = again
+
+        return PipelineResult(fixed, is_settled=False)
+
+    formatted = run_formatter(fixed)
     if formatted == fixed:
         return PipelineResult(fixed, is_settled=True)
 

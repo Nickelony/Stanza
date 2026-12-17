@@ -260,8 +260,8 @@ describe('keep-guard-with-binding beside the rules that add a blank line', () =>
 		);
 	});
 
-	it('settles at the strong level with the rule enabled', () => {
-		const rules = { ...readPresetRules('strong'), 'keep-guard-with-binding': 'error' } as const;
+	it('settles at the Stanza level with the rule enabled', () => {
+		const rules = { ...readPresetRules('stanza'), 'keep-guard-with-binding': 'error' } as const;
 		const fixed = stable(apart, rules);
 
 		assert.ok(fixed.includes('  const user = load(id);\n  if (!user) {'), fixed);
@@ -413,7 +413,7 @@ describe('keep-guard-with-binding beside the checked stanza', () => {
 		);
 
 		const expected = source.replace('find(id);\n', 'find(id);\n\n').replace('  }\n', '  }\n\n');
-		const config = createConfig({ ...readPresetRules('strong'), ...keeper }).map((entry) => ({ ...entry, linterOptions: {} }));
+		const config = createConfig({ ...readPresetRules('stanza'), ...keeper }).map((entry) => ({ ...entry, linterOptions: {} }));
 		const linter = new Linter();
 		const result = linter.verifyAndFix(source, config, { filename: 'file.ts' });
 

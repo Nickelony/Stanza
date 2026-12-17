@@ -49,12 +49,11 @@ internal static class StanzaKinds
 		SyntaxKind.WithInitializerExpression,
 	];
 
-	/// <summary>Lists the nodes whose last element may end in a comma.</summary>
+	public static readonly ImmutableArray<SyntaxKind> TrailingPatternCommaKinds = [SyntaxKind.ListPattern, SyntaxKind.PropertyPatternClause];
+
 	public static readonly ImmutableArray<SyntaxKind> TrailingCommaKinds =
 	[
 		SyntaxKind.EnumDeclaration,
-		SyntaxKind.ListPattern,
-		SyntaxKind.PropertyPatternClause,
 		SyntaxKind.SwitchExpression,
 
 		// The braces of a complex element hold the arguments of an `Add` call, which take no trailing comma.
