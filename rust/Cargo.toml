@@ -11,10 +11,10 @@ publish = false
 # StyLua 2.6.0 builds on exactly this parser version.
 # The features are the dialects the Lua corpus needs: Lua 5.2 to 5.4, LuaJIT and Luau (`luau` enables `roblox`).
 # Its default `serde` feature stays on, because full_moon 3.0.0 does not build without it.
-full_moon = { version = "=3.0.0", features = ["lua54", "luajit", "luau"] }
+full_moon = { version = "=3.1.0", features = ["lua54", "luajit", "luau"] }
 stanza-core = { path = "crates/stanza-core" }
 # rust-analyzer releases this crate about weekly as 0.0.N and treats every bump as breaking, so the version is exact.
-ra_ap_syntax = "=0.0.369"
+ra_ap_syntax = "=0.0.371"
 same-file = "=1.0.6"
 thiserror = "2"
 # Reads the stanza.toml of a project. Pinned exactly, as the parsers are, so a release cannot change what a file means.
