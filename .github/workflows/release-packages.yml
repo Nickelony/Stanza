@@ -102,7 +102,7 @@ jobs:
           persist-credentials: false
 
       # The published packages build from a fresh install, so no cache stands between the registry and what ships.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: js/.node-version
           package-manager-cache: false
@@ -251,7 +251,7 @@ jobs:
           path: packages
 
       # Trusted publishing needs npm 11.5.1 or later, which Node.js 24 ships.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
